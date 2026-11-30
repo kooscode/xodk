@@ -6,6 +6,7 @@
 // condition variables with timed waits, system_clock's date, steady_clock past 12.6 s (where a 32-bit tick product
 // would overflow), floating-point formatting, std::format and iostreams.
 
+#include <cfenv>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -204,6 +205,20 @@ void CheckClocks()
 
 // --- Numbers and text
 
+void CheckRoundingModes()
+{
+    std::fenv_t original;
+    if (std::fegetenv(&original) != 0) {
+        Report("fegetenv", false);
+        return;
+    }
+    const int originalMode = std::fegetround();
+    for (int mode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
+        Report("rounding mode", std::fesetround(mode) == 0 && std::fegetround() == mode, std::format("mode {}", mode));
+    }
+    Report("fesetenv restores rounding", std::fesetenv(&original) == 0 && std::fegetround() == originalMode);
+}
+
 void CheckFormatting()
 {
     std::string pi = std::to_string(3.14159);
@@ -228,6 +243,7 @@ int main()
     CheckThreads();
     CheckConditionVariables();
     CheckClocks();
+    CheckRoundingModes();
     CheckFormatting();
     xodk::debug::screen::Print("\n%d failed\n", failures);
 

@@ -67,7 +67,8 @@ XODK_HEADER_SOURCES := $(shell find $(XODK)/sdk/include $(XODK)/src/engines/open
 # headers as the libraries were built with them. zconf.h says unistd.h is there, as zlib's build does (z_off_t is off_t).
 XODK_BUNDLED_HEADERS := $(addprefix $(XODK)/,third_party/zlib/zlib.h third_party/libpng/png.h third_party/libpng/pngconf.h make/libpng/pnglibconf.h \
     third_party/libjpeg-turbo/jpeglib.h third_party/libjpeg-turbo/jmorecfg.h third_party/libjpeg-turbo/jerror.h make/libjpeg/jconfig.h)
-XODK_HEADER_SOURCES += $(XODK_BUNDLED_HEADERS) $(XODK)/third_party/zlib/zconf.h
+XODK_FENV_HEADER := $(XODK)/third_party/picolibc/libc/machine/x86/machine/fenv.h
+XODK_HEADER_SOURCES += $(XODK_FENV_HEADER) $(XODK_BUNDLED_HEADERS) $(XODK)/third_party/zlib/zconf.h
 
 $(XODK_STAGED_HEADERS): $(XODK_HEADER_SOURCES) $(XODK)/make/sdk.mk
 	@echo "[ HDR  ] SDK headers"
@@ -86,6 +87,8 @@ $(XODK_STAGED_HEADERS): $(XODK_HEADER_SOURCES) $(XODK)/make/sdk.mk
 	    $(XODK_INCLUDE)/SDL3/SDL_mixer.h $(XODK_INCLUDE)/SDL3/SDL_net.h
 	$(QUIET)$(STAGE) $(XODK)/src/runtime/c/include/ $(XODK)/src/network/include/ $(XODK_STDLIB_INCLUDE)/
 	$(QUIET)$(STAGE) $(XODK)/make/picolibc/picolibc.h $(XODK)/third_party/picolibc/libc/include/ $(XODK_STDLIB_INCLUDE)/c/
+	# Match the x86 floating-point environment that picolibc builds into libc.a.
+	$(QUIET)cp -p $(XODK_FENV_HEADER) $(XODK_STDLIB_INCLUDE)/c/machine/fenv.h
 	$(QUIET)cp -p $(XODK_BUNDLED_HEADERS) $(XODK_INCLUDE)/
 	$(QUIET)sed 's|^#ifdef HAVE_UNISTD_H .*|#if 1    /* XODK: zlib is built with HAVE_UNISTD_H */|' $(XODK)/third_party/zlib/zconf.h >$(XODK_INCLUDE)/zconf.h
 	$(QUIET)touch $@
