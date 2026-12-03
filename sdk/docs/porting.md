@@ -55,22 +55,22 @@ What the console does not have:
 ## Bundled libraries
 
 Inside libxodk.a, built as their authors ship them, headers in `include/`. Use them rather than your own copy: a second
-zlib, libpng or libjpeg in the same title is a duplicate symbol at link time.
+zlib, libpng, libjpeg or FreeType in the same title is a duplicate symbol at link time.
 
 | Library | Version | Header | Notes |
 |---|---|---|---|
 | zlib | 1.3.1 | `<zlib.h>` | all of it, gzip file functions too (`gzopen` takes `D:\...` paths); built with `HAVE_UNISTD_H`: `z_off_t` is `off_t`, 64 bits, and the shipped `zconf.h` says so |
 | libpng | 1.6.37 | `<png.h>` | reading and writing, on the bundled zlib |
 | libjpeg-turbo | 2.0.4 | `<jpeglib.h>` | the libjpeg 6.2 API, C code paths (no SIMD); `jpeg_mem_src` and `jpeg_mem_dest` included; include `<stdio.h>` first |
+| FreeType | 9973564 | `<ft2build.h>`, then `FT_FREETYPE_H` and the others | its default modules (TrueType, OpenType/CFF, Type 1, bitmap fonts, the cache, the stroker, the glyph and outline APIs), shared with SDL_ttf; `FT_New_Face` reads through the C library (`D:\...` paths) |
 
 Private libraries inside XODK:
 
 - **Renamed or static, so a title may link its own copies:** the single-file libraries inside SDL_mixer and SDL_image
   (stb_vorbis, dr_flac, dr_mp3, TinySoundFont, qoi, tiny_jpeg). SDL_mixer's stb_vorbis is patched, with SDL's streams in
   its API.
-- **Keep their own names, no shipped headers, so a title must not link another copy:** FreeType (inside SDL_ttf), lwIP and
-  Mbed TLS (inside `xodk::network`), the USB host stack. Use SDL_ttf, `xodk::network` (and the standard socket headers)
-  and `xodk::input`.
+- **Keep their own names, no shipped headers, so a title must not link another copy:** lwIP and Mbed TLS (inside
+  `xodk::network`), the USB host stack. Use `xodk::network` (and the standard socket headers) and `xodk::input`.
 
 ## The main thread's stack
 
@@ -83,6 +83,15 @@ extern "C" const unsigned long xodk_main_thread_stack_size = 1024 * 1024;  // 1 
 ```
 
 - A stack overflow shows as bug check 0x1E (an access violation) inside `__chkstk`, the stack probe.
+
+## Other threads' stacks
+
+- Every other thread made without a size (`std::thread`, SDL's threads, C11 threads) gets **128 KB**. A stack is memory
+  the thread holds from its start to its end (the PE default of 1 MB would cost 1 MB a thread).
+- A port whose threads need more sets it in its Makefile, before including `xodk.mk`:
+  `XODK_THREAD_STACK_SIZE := 262144`. SDL threads can also be given their own size (`SDL_CreateThreadWithStackSize`).
+- Priorities: `xodk::runtime::threads::SetPriority(thread.native_handle(), Priority::ABOVE_NORMAL)` or
+  `SetCurrentThreadPriority`, with Win32's levels.
 
 ## Title size
 

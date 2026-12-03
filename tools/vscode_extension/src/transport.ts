@@ -7,7 +7,7 @@
 // and the launcher still go over the network. No VS Code here, so the unit tests run it (test/transport.test.js).
 
 import { DebuggerAnswer } from './answers';
-import { ConsoleState, titleNameFrom } from './registry';
+import { ConsoleState, drivePath, titleNameFrom } from './registry';
 
 // Whether a failed step's output says the network debugger went quiet (the title took the card): worth offering serial.
 export function debuggerWentQuiet(output: string): boolean {
@@ -46,7 +46,7 @@ export function withSerialPort(target: ConsoleState, device: string, port: numbe
         debuggerAnswering: port !== undefined,
         details: target.details.map((line) => line.startsWith('Debugger:') ? (port !== undefined ? `Debugger: Serial (${device})` : 'Debugger: Not Connected')
             : known(known(known(line, 'Active:', titleName ?? (port !== undefined ? 'unknown until a title starts (the serial log names it)' : undefined)),
-                'Location:', facts.titlePath), 'Kernel:', facts.kernel)),
+                'Location:', facts.titlePath !== undefined ? drivePath(facts.titlePath) : undefined), 'Kernel:', facts.kernel)),
     };
 }
 

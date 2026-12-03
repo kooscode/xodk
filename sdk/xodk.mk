@@ -15,7 +15,11 @@
 #
 #     XODK_TITLE_ID := XO-001                 the title ID (two letters and a number, or eight hex digits), which names the
 #                                             title's saves folder E:\UDATA\<ID> (<xodk/console/saves.hpp>); FFFF0002 if unset
-#     XODK_DISC_FILES := assets music.ogg       files and folders (relative to the Makefile) copied into build/xbox/
+#     XODK_DISC_FILES := assets music.ogg       files and folders (relative to the Makefile) copied into build/xbox/; files
+#                                             inside the folders may have spaces in their names, the names listed here not
+#     XODK_THREAD_STACK_SIZE := 262144        the stack of each thread made without a size (std::thread, SDL's threads, C11
+#                                             threads), in bytes: 128 KB by default. Each stack is memory set aside for the
+#                                             whole life of the thread. main's stack is set apart (docs/porting.md)
 #     XODK_CA_BUNDLE := yes                   Mozilla's certificate authorities (share/certificates, MPL-2.0) copied to
 #                                             build/xbox/ca_bundle.pem, D:\ca_bundle.pem for xodk::network::tls
 #     XODK_EXCEPTIONS := yes                  C++ exceptions in the title's code (off by default)
@@ -127,6 +131,10 @@ TITLE_EXCEPTIONS := -fno-exceptions -funwind-tables
 endif
 $(TITLE_OBJECTS): EXTRA_CXXFLAGS := $(TITLE_EXCEPTIONS) $(XODK_CXXFLAGS_EXTRA)
 
+# The stack of each thread made without a size. Every byte of it is physical memory the thread holds from start to end,
+# so it is kept small: the PE default (1 MB) cost a title 1 MB for each of SDL's audio, timer and I/O threads.
+XODK_THREAD_STACK_SIZE ?= 131072
+
 XBOX_DIR := $(OUTPUT)/xbox
 # The disc image is named after the title, with spaces and the characters a file name cannot hold made underscores.
 XODK_SPACE := $(subst ,, )
@@ -162,7 +170,7 @@ endif
 # keeps every object's tables whole).
 $(BUILD)/main.exe: $(TITLE_OBJECTS) $(XODK_LINKED) $(XODK_LIBRARIES_EXTRA) $(XODK_HOST_TOOLS)/compact_unwind_tables.py
 	@echo "[ LINK ] main.exe"
-	$(QUIET)$(LINKER) $(XODK_LINKFLAGS) $(XODK_SDL_OPENGL_FLAG) -out:$@ $(TITLE_OBJECTS) $(XODK_LIBRARIES_EXTRA) $(XODK_LINKED)
+	$(QUIET)$(LINKER) $(XODK_LINKFLAGS) -stack:$(XODK_THREAD_STACK_SIZE) $(XODK_SDL_OPENGL_FLAG) -out:$@ $(TITLE_OBJECTS) $(XODK_LIBRARIES_EXTRA) $(XODK_LINKED)
 	$(QUIET)python3 -I $(XODK_HOST_TOOLS)/check_kernel_imports.py $(READOBJ) $@ $(if $(filter yes,$(XODK_DEBUG_KERNEL)),--debug-kernel) \
 	    || { rm -f $@; exit 1; }
 	$(QUIET)python3 -I $(XODK_HOST_TOOLS)/compact_unwind_tables.py $@ || { rm -f $@; exit 1; }
@@ -184,10 +192,11 @@ $(XBOX_DIR)/ca_bundle.pem: $(XODK)/share/certificates/mozilla_ca_bundle.pem
 	$(QUIET)cp $< $@
 
 # The title's data files, copied as they are (folders with everything in them).
-$(XBOX_DIR)/%: $(CURDIR)/% $(shell find $(XODK_DISC_FILES) -type f 2>/dev/null)
+# A copied folder is copied again when any file in it changes; spaces in those files' names are escaped for make.
+$(XBOX_DIR)/%: $(CURDIR)/% $(shell find $(XODK_DISC_FILES) -type f 2>/dev/null | sed 's/ /\\ /g')
 	@mkdir -p $(@D)
 	@echo "[ COPY ] $*"
-	$(QUIET)rm -rf $@ && cp -R $< $@
+	$(QUIET)rm -rf "$@" && cp -R "$<" "$@"
 
 # extract-xiso loses its way in symlinked folders, so the image is made from a copy of build/xbox/ with the links
 # followed (hard links where the files allow it). It is made again at every `make iso`: files put into build/xbox/ by

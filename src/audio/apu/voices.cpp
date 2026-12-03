@@ -24,8 +24,6 @@ namespace {
 // The hardware voice words a 3D voice may take (voices 0-63), and the rest.
 constexpr uint32_t WORDS_3D = MAX_3D_VOICES / 32;
 
-// The attenuation that gives a 6 dB floor of headroom when many voices sum in a mixbin.
-constexpr float HEADROOM_DECIBELS = 6.0f;
 
 bool IsThreeD(VoiceType type)
 {
@@ -67,7 +65,7 @@ uint32_t AttenuationOf(float gain)
     if (gain <= 0.0f)
         return VOLUME_MUTE;
     // -20 log10(gain) = -6.0206 log2(gain)
-    float decibels = -6.0206f * std::log2(gain) + HEADROOM_DECIBELS;
+    float decibels = -6.0206f * std::log2(gain);
     auto units = static_cast<int32_t>(decibels * 64.0f);
     if (units <= 0)
         return 0;

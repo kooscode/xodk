@@ -17,6 +17,7 @@
 #include <array>
 #include <bitset>
 #include <chrono>
+#include <cmath>
 #include <mutex>
 #include <algorithm>
 #include <optional>
@@ -124,6 +125,7 @@ struct EffectsState {
     EffectRecord reverb;
     SpeakerMode consoleMode = SpeakerMode::STEREO;
     SpeakerMode mode = SpeakerMode::STEREO;
+    float outputGainDecibels = DEFAULT_OUTPUT_GAIN_DECIBELS;
     // The program's frame counter when last read and the frames since the start; the frames it was short of the
     // frame rate in the CPU's clock, counted over intervals of at least SKIP_INTERVAL (0x200C is a sample counter on
     // a console but not in xemu).
@@ -388,6 +390,7 @@ bool StartEffects()
     state.consoleMode = static_cast<SpeakerMode>(settings.speakers);
     state.mode = state.consoleMode;
     ShadowWord(gp::LIVE + gp::CONFIGURATION_OUTPUT_MODE) = OutputModeWord(state.mode);
+    ShadowWord(gp::LIVE + gp::CONFIGURATION_OUTPUT_GAIN) = design::OutputGainWord(state.outputGainDecibels);
     for (uint32_t chain = 0; chain < EFFECT_CHAIN_COUNT; chain++)
         BuildChain(chain);
     state.lastFrames = ReadGpX(gp::HOST_FRAMES);
@@ -585,6 +588,25 @@ Result SetSpeakerMode(SpeakerMode mode)
         return Result::INVALID_PARAMETER;
     state.mode = mode;
     ShadowWord(gp::LIVE + gp::CONFIGURATION_OUTPUT_MODE) = OutputModeWord(mode);
+    return Commit();
+}
+
+float GetOutputGain()
+{
+    std::lock_guard guard(lock);
+    return state.outputGainDecibels;
+}
+
+Result SetOutputGain(float decibels)
+{
+    if (std::isnan(decibels))
+        return Result::INVALID_PARAMETER;
+    std::lock_guard guard(lock);
+    // Kept for the next start when the program is not running.
+    state.outputGainDecibels = std::min(decibels, 24.0f);
+    if (!state.running)
+        return Result::UNSUPPORTED;
+    ShadowWord(gp::LIVE + gp::CONFIGURATION_OUTPUT_GAIN) = design::OutputGainWord(state.outputGainDecibels);
     return Commit();
 }
 

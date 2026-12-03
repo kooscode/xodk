@@ -5,7 +5,7 @@
 // region the console was made for, its video standard, the locale they make and the time zone's names
 // (xodk::console::settings); the date and time in the console's time zone and its offset from UTC (SDL's clock); the
 // memory, in all and free (xodk::runtime::memory); the AV pack (xodk::graphics::video) and video mode (SDL's display);
-// the hard disk's free space (xodk::console::storage) and the kernel's version (xodk::console::system); the network
+// the hard disk's free space (xodk::console::storage), the kernel's version, the CPU's use and the temperatures (xodk::console::system); the network
 // settings the dashboard saved (xodk::network::LoadNetworkSettings), and, after X starts the network, the addresses it
 // got; the title's own ID, name, image path and how it was started (xodk::title). Leaving the title: Y goes back to the
 // dashboard, B reboots the console (both ask first). BACK ends the title.
@@ -110,6 +110,20 @@ std::optional<console::storage::DriveSpace> UserDriveSpace()
     return console::storage::GetDriveSpace("E:");
 }
 
+// The CPU's use since the last report (a second ago) and the temperatures.
+void AddProcessor(std::vector<std::string> &lines)
+{
+    static console::system::ProcessorTimes previous = console::system::GetProcessorTimes();
+    console::system::ProcessorTimes now = console::system::GetProcessorTimes();
+    float use = console::system::GetProcessorUse(previous, now);
+    previous = now;
+    std::optional<console::system::Temperatures> temperatures = console::system::GetTemperatures();
+    if (temperatures)
+        lines.push_back(Format("CPU        %.0f%% busy, %d C; board %d C", use, temperatures->cpu, temperatures->board));
+    else
+        lines.push_back(Format("CPU        %.0f%% busy; the temperature sensor did not answer", use));
+}
+
 void AddMemoryAndVideo(std::vector<std::string> &lines)
 {
     lines.push_back(Format("Memory     %s in all, %s free", Megabytes(runtime::memory::GetTotalMemoryBytes()).c_str(),
@@ -125,6 +139,7 @@ void AddMemoryAndVideo(std::vector<std::string> &lines)
     else
         lines.push_back("Hard disk  E: could not be read");
     lines.push_back(Format("Kernel     %s", console::system::FormatKernelVersion(console::system::GetKernelVersion()).c_str()));
+    AddProcessor(lines);
 }
 
 // What the dashboard saved, then what the running network has.

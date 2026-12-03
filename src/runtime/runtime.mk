@@ -1,6 +1,6 @@
 # The runtime area: what code runs on. The start-up and XODK's additions to the C
 # library (c/), the Win32 subset (win32/), the kernel's imports (kernel/), the heap (dlmalloc) and contiguous memory for
-# devices (memory/, xodk::runtime::memory). libxodk_runtime.a; the kernel import library is libxboxkrnl.a.
+# devices (memory/, xodk::runtime::memory), thread priorities (threads/, xodk::runtime::threads). libxodk_runtime.a; the kernel import library is libxboxkrnl.a.
 
 # --- Kernel imports
 
@@ -48,6 +48,7 @@ RUNTIME_SOURCES := \
     src/runtime/win32/synchronization.cpp \
     src/runtime/memory/contiguous_memory.cpp \
     src/runtime/memory/memory_statistics.cpp \
+    src/runtime/threads/priorities.cpp \
     src/runtime/c_api.cpp
 
 RUNTIME_ARCHIVE := $(LIBRARIES)/libxodk_runtime.a
@@ -61,7 +62,7 @@ $(call xodk_objects,src/runtime/c/msvc_names.cpp): EXTRA_FLAGS += -D_GNU_SOURCE
 # The memory functions and the heap must not be turned into calls to themselves.
 $(call xodk_objects,src/runtime/c/memory_functions.cpp): EXTRA_FLAGS += -ffreestanding -fno-builtin
 # The C++ threading layer is built against libc++'s headers.
-$(call xodk_objects,src/runtime/c/cxx_threads.cpp): $(LIBCXX_HEADERS)
+$(call xodk_objects,src/runtime/c/cxx_threads.cpp src/runtime/threads/priorities.cpp): $(LIBCXX_HEADERS)
 # The heap: dlmalloc, upstream C (make/dlmalloc.mk).
 include $(XODK)/make/dlmalloc.mk
 $(RUNTIME_ARCHIVE): $(RUNTIME_OBJECTS) $(DLMALLOC_OBJECTS)
@@ -70,4 +71,6 @@ XODK_ARCHIVES += $(RUNTIME_ARCHIVE)
 # The area's public headers (beside their code) and where they go in the SDK's include folder.
 XODK_PUBLIC_HEADERS += \
     src/runtime/memory/memory.h:xodk/runtime/memory.h \
-    src/runtime/memory/memory.hpp:xodk/runtime/memory.hpp
+    src/runtime/memory/memory.hpp:xodk/runtime/memory.hpp \
+    src/runtime/threads/threads.h:xodk/runtime/threads.h \
+    src/runtime/threads/threads.hpp:xodk/runtime/threads.hpp

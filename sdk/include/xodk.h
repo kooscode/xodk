@@ -28,6 +28,7 @@
 #include <xodk/debug/screen.h>
 #include <xodk/console/front_panel.h>
 #include <xodk/runtime/memory.h>
+#include <xodk/runtime/threads.h>
 #include <xodk/console/saves.h>
 #include <xodk/console/storage.h>
 #include <xodk/console/system.h>

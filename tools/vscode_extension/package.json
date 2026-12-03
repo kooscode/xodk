@@ -70,6 +70,11 @@
                 "category": "XODK"
             },
             {
+                "command": "xodk.buildMenu",
+                "title": "Launch or delete the build",
+                "category": "XODK"
+            },
+            {
                 "command": "xodk.deployAndLaunch",
                 "title": "Deploy & Launch",
                 "category": "XODK",
@@ -77,7 +82,7 @@
             },
             {
                 "command": "xodk.launchBuild",
-                "title": "Launch the dev build",
+                "title": "Launch",
                 "category": "XODK",
                 "icon": "$(play)"
             },
@@ -89,7 +94,7 @@
             },
             {
                 "command": "xodk.deleteBuild",
-                "title": "Delete the dev build",
+                "title": "Delete the folder…",
                 "category": "XODK",
                 "icon": "$(trash)"
             },
@@ -270,6 +275,10 @@
                 },
                 {
                     "command": "xodk.deleteBuild",
+                    "when": "false"
+                },
+                {
+                    "command": "xodk.buildMenu",
                     "when": "false"
                 },
                 {

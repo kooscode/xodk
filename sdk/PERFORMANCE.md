@@ -128,7 +128,8 @@ source tree: 8.7 to 26 microseconds a draw on a 1.6.
 - **Size and start-up:** exceptions cost nothing until thrown, but `<iostream>`, `std::format` and SDL's full start-up cost
   XBE size and start-up time ([`docs/porting.md`](docs/porting.md), "Title size"). A title calling `SDL_Init` links all SDL subsystems (about
   950 KB); at run time start only those it uses.
-- **Stack:** the main thread has 256 KB; ports with large stack buffers need more ([`docs/porting.md`](docs/porting.md)).
+- **Stack:** the main thread has 256 KB, every other thread 128 KB (`XODK_THREAD_STACK_SIZE`); ports with large stack
+  buffers need more ([`docs/porting.md`](docs/porting.md)).
 
 ## 9. The NV2A's hardware rules
 
@@ -162,3 +163,35 @@ must too. Each was found on a console; xemu checks none.
   "Use DSP" on.
 - **Video** through `xodk::media::video`, colour conversion in the combiners: 720p MPEG-1 or MPEG-2 at 30 fps on a 1.6 with
   CPU to spare.
+
+## 11. Memory: where it goes
+
+A retail console has 64 MB for everything: the kernel, the title's image, its heap, and every buffer the GPU and APU
+read. `xodk::runtime::memory::GetAvailableMemoryBytes()` gives what is left; `tests/memory_use` prints each step's cost.
+Measured with XODK's own start-up on OXOS (xemu; the kernel and the image differ on other kernels and titles):
+
+| What | Costs |
+|---|---|
+| free at the start of `main` (a title linking SDL and OpenGL, 1.8 MB of image) | 62.6 of 64 MB free |
+| a thread made without a size (`std::thread`, SDL's audio, timer and I/O threads) | 116 KB: its 128 KB stack (`XODK_THREAD_STACK_SIZE`; the PE default of 1 MB cost 1 MB a thread) |
+| SDL's renderer at 640 x 480, 32-bit | 5.3 MB: three colour buffers (3.5 MB), the push buffer, the first GPU heap region |
+| OpenGL at 640 x 480 with a depth buffer | 5.9 MB, 2 MB of it the staging ring for client arrays (`XODK_GL_STAGING_BYTES`) |
+| SDL audio, one 48 kHz stream | 330 KB, its thread included |
+
+- **The display mode is the largest choice.** 32-bit colour buffers cost 1.2 MB each at 640 x 480, 3.5 MB at 720p and
+  7.9 MB at 1080i. A UI that picks the largest mode the console allows (as Kodi did) spends 16 MB at 1080i on two colour
+  buffers alone, 32 MB on three and a depth buffer: offer 1080i as a setting rather than the default.
+- **No depth buffer you do not draw with:** SDL's renderer has none by default (it draws no depth); set
+  `XODK_DEPTH_BUFFER` to `"1"` only when drawing with depth beside it. A GPU or OpenGL title without depth can turn it off
+  (`gpu::SetDepthBufferEnabled(false)`, `SDL_GL_DEPTH_SIZE` 0).
+- **Textures in the format they need:** a grey picture as `GL_LUMINANCE` or `GL_LUMINANCE_ALPHA` (one or two bytes a
+  texel, stored as such), not RGBA: a quarter or half of the memory. A UI's glyph caches, masks and many skin pictures
+  are grey.
+- **The staging ring** for client arrays is 2 MB; a title drawing from buffer objects or display lists needs little of it
+  (Kodi runs with 512 KB): `SDL_SetHint("XODK_GL_STAGING_BYTES", "524288")` before creating the context.
+- **Threads:** each costs its stack for as long as it lives. Join or reuse workers instead of keeping idle ones, and give
+  a thread that needs a big stack its own size (`SDL_CreateThreadWithStackSize`) instead of raising every thread's.
+- **Unwind tables** are kept for code built with exceptions: Kodi's C++ carries 2.1 MB of `.eh_frame`. Code that throws
+  nothing builds without `XODK_EXCEPTIONS`.
+- **Parsed data stays parsed:** loading a 5 MB XML or JSON document into a DOM costs several times its size while it lives;
+  read what is needed and free the document.

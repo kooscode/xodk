@@ -49,6 +49,20 @@ export interface ConsoleState extends Console {
 
 // The running title's name: the debugger's title_name, XODK Dash when it answers, else from its path: the title ID of a
 // path in TDATA, "the disc" for the DVD drive, else its folder's name.
+// The drive letters the stock kernel's titles use for the hard disk's partitions and the DVD drive.
+const DRIVE_LETTERS: Record<string, string> = {
+    'harddisk0\\partition1': 'E', 'harddisk0\\partition2': 'C', 'harddisk0\\partition3': 'X', 'harddisk0\\partition4': 'Y',
+    'harddisk0\\partition5': 'Z', 'harddisk0\\partition6': 'F', 'harddisk0\\partition7': 'G', 'cdrom0': 'D',
+};
+
+// A kernel path as a drive path: \Device\Harddisk0\Partition2\OXOS\apps\xodk_dash.xbe is C:\OXOS\apps\xodk_dash.xbe. A path
+// on no drive letter stays as it came.
+export function drivePath(path: string): string {
+    const match = /^\\Device\\(Harddisk0\\Partition\d+|CdRom0)(\\.*)?$/i.exec(path);
+    const letter = match ? DRIVE_LETTERS[match[1].toLowerCase()] : undefined;
+    return letter ? `${letter}:${match![2] || '\\'}` : path;
+}
+
 export function titleNameFrom(debuggerAnswer: DebuggerAnswer | undefined, dashAnswering: boolean): string | undefined {
     if (dashAnswering) {
         return 'XODK Dash';
@@ -201,7 +215,7 @@ export class ConsoleRegistry {
         return {
             ...console,
             label: titleName ? `${console.name} (${titleName})` : console.name,
-            details: [`Active: ${titleName ?? 'unknown'}`, `Location: ${location ?? 'unknown'}`, debuggerLine,
+            details: [`Active: ${titleName ?? 'unknown'}`, `Location: ${location !== undefined ? drivePath(location) : 'unknown'}`, debuggerLine,
                 `Kernel: ${console.kernel || 'unknown'}`],
             stale,
             secondsSinceSeen,

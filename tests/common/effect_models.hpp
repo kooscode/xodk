@@ -48,6 +48,9 @@ enum class OutputMode : uint32_t {
 // main += 2 gain x chain (chain_mix: a Q2.22 gain applied with two macs).
 void MixChain(StereoFrame &main, const StereoFrame &chain, int32_t gain);
 
+// main x the output gain (the gain divided by 16 as a fraction): multiplied, shifted left 4 bits, saturated.
+void ApplyOutputGain(StereoFrame &main, int32_t gainWord);
+
 // A delay line as the program's DMA makes it: every sample written, read back delay samples later (zero before).
 class DelayLine {
 public:

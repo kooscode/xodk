@@ -140,7 +140,23 @@ void TestDevices()
 
 // --- Hotplug
 
-// Pads that finish enumerating after SDL_Init come as joystick added events; waits up to 3 s for the first.
+// Counts the gamepad added events for joystick that arrive within milliseconds (counted already: given).
+int CountGamepadAdded(SDL_JoystickID joystick, int counted, Uint64 milliseconds)
+{
+    Uint64 end = SDL_GetTicks() + milliseconds;
+    while (SDL_GetTicks() < end) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_EVENT_GAMEPAD_ADDED && event.gdevice.which == joystick)
+                counted++;
+        }
+        SDL_Delay(10);
+    }
+    return counted;
+}
+
+// Pads that finish enumerating after SDL_Init come as joystick added events; waits up to 5 s for the first. A pad
+// that comes then must be announced as a gamepad once (the first of its kind came twice in v0.1.4).
 void TestHotplug(Uint64 start)
 {
     int count = 0;
@@ -151,19 +167,28 @@ void TestHotplug(Uint64 start)
         Report(true, "hotplug", detail);
         return;
     }
-    while (SDL_GetTicks() - start < 3000) {
+    int gamepadAdded = 0;
+    while (SDL_GetTicks() - start < 5000) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
+                gamepadAdded++;
+                continue;
+            }
             if (event.type != SDL_EVENT_JOYSTICK_ADDED)
                 continue;
-            std::snprintf(detail, sizeof(detail), "joystick %u added %llu ms after SDL_Init began", static_cast<unsigned>(event.jdevice.which),
+            SDL_JoystickID joystick = event.jdevice.which;
+            std::snprintf(detail, sizeof(detail), "joystick %u added %llu ms after SDL_Init began", static_cast<unsigned>(joystick),
                           static_cast<unsigned long long>(SDL_GetTicks() - start));
             Report(true, "hotplug", detail);
+            int added = CountGamepadAdded(joystick, gamepadAdded, 500);
+            std::snprintf(detail, sizeof(detail), "%d gamepad added event(s) for joystick %u", added, static_cast<unsigned>(joystick));
+            Report(added == 1, "hotplug gamepad added once", detail);
             return;
         }
         SDL_Delay(10);
     }
-    Report("SKIP", "hotplug", "no joystick came within 3 s");
+    Report("SKIP", "hotplug", "no joystick came within 5 s");
 }
 
 // --- Virtual joysticks

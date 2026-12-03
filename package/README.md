@@ -33,3 +33,8 @@ Copy `hello_world/` anywhere to start your own title; point its `include` line a
 4. Pick a console in **XODK Consoles** and press **F5**: build, deploy, stop at your breakpoints.
 
 Consoles need OXOS with its debugger (`oxos_gdb`); set-up for consoles and xemu: `xodk/docs/debugging.md`.
+
+## Licences
+
+XODK is MIT (`LICENSE`). The third-party code inside it keeps its own licences: `xodk/THIRD_PARTY.md` lists them, and
+`xodk/LICENSES/` holds their texts and notices.

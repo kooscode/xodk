@@ -255,6 +255,15 @@ enum class SpeakerMode : uint32_t {
 [[nodiscard]] SpeakerMode GetSpeakerMode();
 [[nodiscard]] Result SetSpeakerMode(SpeakerMode mode);
 
+// The gain of the whole mix, the last step before the speakers, in decibels (-96 to +24; below -96 is silence). The
+// voice processor sums voices into its mixbins at half their level (6 dB of headroom, so that loud voices add up without
+// clipping); the default, DEFAULT_OUTPUT_GAIN_DECIBELS, makes that up, so one voice at full scale and a gain of 1.0
+// plays at full scale. A louder mix is clipped at full scale: a title with many loud voices at once lowers it (or the
+// voices' gains). Without the DSP program (xemu without its "Use DSP" setting) the mix plays without it, 6 dB lower.
+inline constexpr float DEFAULT_OUTPUT_GAIN_DECIBELS = 6.0f;
+[[nodiscard]] float GetOutputGain();
+[[nodiscard]] Result SetOutputGain(float decibels);
+
 // --- The DSP's load
 
 struct EffectStatistics {

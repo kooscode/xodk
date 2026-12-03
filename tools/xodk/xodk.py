@@ -595,10 +595,34 @@ def launch_through_debugger(arguments, path):
     say(f"started {path} through {debugger_name(host, port)}")
 
 
+def release_debugger_wait(arguments):
+    """Turns the debugger's wait for gdb off (`monitor wait off`), so a title started without gdb runs: a debug session
+    leaves it on for its title's next start. Nothing happens when no debugger is named or it does not answer."""
+    if not arguments.console:
+        return
+    host, port = host_and_port(arguments.console, DEBUGGER_PORT)
+    try:
+        debugger = RemoteDebugger(host, port, timeout=3)
+    except OSError:
+        return
+    try:
+        debugger.stop()
+        text, accepted = debugger.monitor("wait off")
+        if not accepted:
+            say(f"the debugger refused `monitor wait off`: {text.strip()}; the title may wait for gdb")
+        debugger.detach()
+    except (OSError, ConnectionError) as error:
+        say(f"the debugger did not take `monitor wait off` ({error or 'timed out'}); the title may wait for gdb")
+    finally:
+        debugger.close()
+
+
 def console_launch(arguments):
-    """Starts a dev build (by its name) or any XBE or folder on the console (by its path): through the launcher's FTP
-    server (SITE LAUNCH) while it answers, else through the debugger."""
+    """Starts a dev build (by its name) or any XBE or folder on the console (by its path), without gdb: through the
+    launcher's FTP server (SITE LAUNCH) while it answers, else through the debugger. The debugger's wait for gdb is turned
+    off first (--console), so the title runs at once."""
     path = drive_path(arguments.name) if is_console_path(arguments.name) else None
+    release_debugger_wait(arguments)
     if arguments.ftp:
         try:
             ftp = open_ftp(*host_and_port(arguments.ftp, FTP_PORT), arguments.active_address)
@@ -649,7 +673,9 @@ def host_is_this_pc(host):
 
 def console_dash(arguments):
     """Starts XODK Debug Dash, which ends the title that runs: through the launcher's FTP server while it answers, else
-    through the debugger, then OXOS's FTP server when the dash does not come up (a console without the dash)."""
+    through the debugger, then OXOS's FTP server when the dash does not come up (a console without the dash). The
+    debugger's wait for gdb is turned off first (--console): the debug session is over, so the title's next start runs."""
+    release_debugger_wait(arguments)
     if arguments.ftp:
         try:
             # A short wait: while a title runs, nothing answers there.

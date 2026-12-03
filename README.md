@@ -234,6 +234,7 @@ Needs Linux x86-64 (or WSL), LLVM 21, GNU make, Python 3, rsync, and a host C/C+
 git clone --recursive <this repository> xodk && cd xodk
 make -j16                     # the SDK, in build/sdk/xodk
 make samples                  # every sample
+make sample_screenshots       # before a release: every sample in xemu on OXOS, photographed (a black screen fails)
 make package VERSION=0.1.0    # the SDK zip
 ```
 

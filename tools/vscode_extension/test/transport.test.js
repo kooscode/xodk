@@ -38,7 +38,7 @@ test("a serial console's details come from its serial log when the network says 
     const unknown = { ...base, label: 'xbox', details: ['Active: unknown', 'Location: unknown', 'Debugger: Not Connected', 'Kernel: unknown'] };
     const shown = withSerialPort(unknown, '/dev/ttyUSB0', 40001, facts);
     assert.equal(shown.label, 'xbox (Tool)');
-    assert.deepEqual(shown.details, ['Active: Tool', 'Location: \\Device\\Harddisk0\\Partition1\\Apps\\Tool\\default.xbe',
+    assert.deepEqual(shown.details, ['Active: Tool', 'Location: E:\\Apps\\Tool\\default.xbe',
         'Debugger: Serial (/dev/ttyUSB0)', 'Kernel: OXOS (Nov 29 2026 17:59:23)']);
     assert.deepEqual(takeSerialLine(facts, 'OXOS kernel (Nov 30 2026 09:00:00): cold boot'), { kernel: 'OXOS (Nov 30 2026 09:00:00)' },
         'a boot forgets the title');

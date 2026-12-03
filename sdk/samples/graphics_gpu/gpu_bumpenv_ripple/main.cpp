@@ -174,7 +174,7 @@ int main()
     static shader::PixelSetup rippleSetup;
     image::Image picture;
     image::Image waves;
-    bool loaded = image::Load("D:\\media\\xgu.png", &picture) == image::LoadResult::SUCCESS
+    bool loaded = image::Load("D:\\media\\xodk.png", &picture) == image::LoadResult::SUCCESS
                   && image::Load("D:\\media\\waves.png", &waves) == image::LoadResult::SUCCESS && picture.width == TEXTURE_SIZE
                   && waves.width == TEXTURE_SIZE;
     void *pictureTexture = loaded ? image::CreateTexture(picture, image::TextureLayout::SWIZZLED) : nullptr;

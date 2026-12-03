@@ -100,5 +100,11 @@ samples: sdk dash
 	    $(MAKE) --no-print-directory -C $$sample || exit 1; \
 	done
 
+# Before a release: every sample booted in an xemu window on OXOS and photographed (build/sample_screenshots/index.html);
+# a black screen fails. Needs OXOS beside XODK (or XODK_TEST_OXOS) and ffmpeg.
+.PHONY: sample_screenshots
+sample_screenshots: samples
+	$(QUIET)python3 -I $(XODK)/tools/sample_screenshots.py
+
 clean:
 	rm -rf $(XODK_BUILD)/objects $(XODK_BUILD)/generated $(XODK_BUILD)/sdk $(XODK_BUILD)/libraries $(XODK_BUILD)/tools $(XODK_BUILD)/bin $(XODK_BUILD)/llvm/include

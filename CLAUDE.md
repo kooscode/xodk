@@ -97,6 +97,8 @@ on a console (what changed, the numbers, which title), so title developers and l
   with in the notes. Titles (and OXOS's own apps) pin an XODK release rather than building XODK from source.
 - Build a release package from a clean clone (`make package VERSION=X.Y.Z`), so nothing uncommitted gets in, and check the zip holds no
   personal paths.
+- Before a release, run `make sample_screenshots` and look at `build/sample_screenshots/index.html`: every sample booted on OXOS in
+  xemu; a black screen fails. Register tests cannot see a video output that is off (v0.1.2 shipped a black `gpu_mesh` that way).
 - **lld-link keeps an object's `.eh_frame` whole under `-opt:ref`**; `tools/compact_unwind_tables.py` drops the dead FDEs after the link and
   must keep every FDE right after the CIE it names (libunwind stops at the first FDE whose CIE is not the last one read; merging CIEs broke
   every exception).

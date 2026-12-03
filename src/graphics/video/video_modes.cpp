@@ -380,8 +380,10 @@ void StartMode(uint32_t avMode, int width, int height, int bitsPerPixel, StartPi
         linear[index] = GammaRampEntry{value, value, value};
     }
     SetGammaRamp(0, linear);
-    if (shown == nullptr)
-        SetOutputEnabled(true);
+    // Switched on even when it was left on: the screen's registers can describe a picture of this layout while the
+    // output is off (OXOS leaves its splash mode set with the output off), and turning on an output that is on changes
+    // nothing on screen.
+    SetOutputEnabled(true);
 }
 
 }  // namespace

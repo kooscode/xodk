@@ -10,4 +10,5 @@ with `xodk::graphics::shader` (docs/shaders.md); the bump matrix, which text can
 (`textureStages[1].bumpMatrix`). No controls.
 
 A port of `bumpenv_ripple` from Voxel9's [xbox-xgu-examples](https://github.com/Voxel9/xbox-xgu-examples) (2020,
-CC0-1.0), its Cg and nvparse shaders rewritten as text; `media/xgu.png` and `media/waves.png` come from there too (CC0-1.0).
+CC0-1.0), its Cg and nvparse shaders rewritten as text; `media/waves.png` comes from there too (CC0-1.0).
+`media/xodk.png` is XODK's own, drawn by `gen_logo.py`.

@@ -16,7 +16,7 @@ import { answersFor, Console, ManualConsole, manualConsole, withPort } from './c
 import { addRecent, childPath, consolePath, isXbe, launchArguments, launchWay, parentFolder } from './launch';
 import { ConsoleRegistry, ConsoleState } from './registry';
 import { readXemuFolder, scanNetwork } from './discovery';
-import { Helpers, planSession, SessionSettings, TitlePaths } from './session';
+import { DEFAULT_DEPLOY_FOLDER, Helpers, planSession, SessionSettings, TitlePaths } from './session';
 import { lastJson, run } from './tool';
 import { bridgeLine, debuggerWentQuiet, SerialFacts, takeSerialLine, withSerialPort } from './transport';
 import { Answer, parseAnswer } from './answers';
@@ -383,10 +383,17 @@ class BuildsItem extends vscode.TreeItem {
 }
 
 class BuildItem extends vscode.TreeItem {
-    constructor(readonly entry: Console, readonly build: string) {
+    // The build's folder on the console (E:\XODK-DEV\NAME): the deploy folder setting, else the console's, else the default.
+    readonly folder: string;
+
+    constructor(readonly entry: ConsoleState, readonly build: string) {
         super(build, vscode.TreeItemCollapsibleState.None);
         this.contextValue = 'xodkBuild';
         this.iconPath = new vscode.ThemeIcon('package');
+        this.folder = childPath(settings().get<string>('deployFolder', '') || entry.deployFolderShown || DEFAULT_DEPLOY_FOLDER, build);
+        this.tooltip = this.folder;
+        // A click opens the build's own menu, which names it (a right-click menu's entries cannot carry the item's name).
+        this.command = { command: 'xodk.buildMenu', title: 'Launch or delete', arguments: [this] };
     }
 }
 
@@ -849,8 +856,8 @@ async function removeConsole(item: ConsoleItem): Promise<void> {
     await settings().update('consoles', entries.filter((entry) => manualConsole(entry).id !== item.entry.id), vscode.ConfigurationTarget.Global);
 }
 
-async function confirm(question: string): Promise<boolean> {
-    return (await vscode.window.showWarningMessage(question, { modal: true }, 'Yes')) === 'Yes';
+async function confirm(question: string, detail?: string, answer = 'Yes'): Promise<boolean> {
+    return (await vscode.window.showWarningMessage(question, { modal: true, detail }, answer)) === answer;
 }
 
 // --- Activation
@@ -908,10 +915,24 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
     register('xodk.attachWithoutSymbols', (item: ConsoleItem) => startDebugging(item, 'attach', false));
     register('xodk.deployAndLaunch', (item: ConsoleItem) => startDebugging(item, 'launch'));
     register('xodk.launchXbe', (item: ConsoleItem) => launchXbe(item, view));
-    register('xodk.launchBuild', (item: BuildItem) => needsFtp(item) && exclusive(item.entry, () => toolAction(`starting ${item.build}`,
-        ['console', 'launch', item.build, ...ftpArguments(item.entry)], view)));
-    register('xodk.deleteBuild', async (item: BuildItem) => needsFtp(item) && await confirm(`Delete ${item.build} from ${item.entry.name}?`) &&
-        toolAction(`deleting ${item.build}`, ['console', 'delete', item.build, ...ftpArguments(item.entry)], view));
+    const launchBuild = (item: BuildItem) => needsFtp(item) && exclusive(item.entry, () => toolAction(`starting ${item.folder}`,
+        ['console', 'launch', item.build, ...ftpArguments(item.entry), ...(item.entry.debuggerAddress ? ['--console', item.entry.debuggerAddress] : [])],
+        view));
+    const deleteBuild = async (item: BuildItem) => needsFtp(item)
+        && await confirm(`Delete ${item.folder} on ${item.entry.name}?`, 'Deletes the folder and all its contents. This cannot be undone.', 'Delete')
+        && toolAction(`deleting ${item.folder}`, ['console', 'delete', item.build, ...ftpArguments(item.entry)], view);
+    register('xodk.launchBuild', launchBuild);
+    register('xodk.deleteBuild', deleteBuild);
+    register('xodk.buildMenu', async (item: BuildItem) => {
+        const launch = { label: `$(play) Launch ${item.build}`, detail: `Run it on ${item.entry.name} (no debugger and no deployment)` };
+        const remove = { label: `$(trash) Delete ${item.build}`, detail: `Delete folder and all its contents: ${item.folder}` };
+        const picked = await vscode.window.showQuickPick([launch, remove], { title: `${item.build} (${item.folder})` });
+        if (picked === launch) {
+            await launchBuild(item);
+        } else if (picked === remove) {
+            await deleteBuild(item);
+        }
+    });
     register('xodk.reboot', async (item: ConsoleItem) => needsFtp(item) && await confirm(`Restart ${item.entry.name}?`) &&
         exclusive(item.entry, () => toolAction('restarting the console', ['console', 'reboot', ...ftpArguments(item.entry)], view)));
     register('xodk.startDash', (item: ConsoleItem) => startDash(item.entry, view));

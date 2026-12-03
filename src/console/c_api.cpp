@@ -34,6 +34,8 @@ static_assert(XODK_CONSOLE_TV_STANDARD_PAL_M == static_cast<uint32_t>(settings::
 static_assert(XODK_CONSOLE_SPEAKERS_SURROUND == static_cast<uint32_t>(settings::SpeakerSetting::SURROUND));
 static_assert(XODK_CONSOLE_TIME_ZONE_NAME_CHARACTERS == settings::TIME_ZONE_NAME_CHARACTERS);
 static_assert(sizeof(xodk_console_kernel_version) == sizeof(system::KernelVersion));
+static_assert(sizeof(xodk_console_temperatures) == sizeof(system::Temperatures));
+static_assert(sizeof(xodk_console_processor_times) == sizeof(system::ProcessorTimes));
 static_assert(XODK_CONSOLE_DEFAULT_CLUSTER_BYTES == storage::DEFAULT_CLUSTER_BYTES);
 static_assert(XODK_CONSOLE_LED_COLOR_OFF == static_cast<uint8_t>(front_panel::LedColor::OFF));
 static_assert(XODK_CONSOLE_LED_COLOR_GREEN == static_cast<uint8_t>(front_panel::LedColor::GREEN));
@@ -284,4 +286,25 @@ extern "C" size_t xodk_console_format_kernel_version(const xodk_console_kernel_v
 extern "C" void *xodk_console_find_kernel_export(uint32_t ordinal)
 {
     return system::FindKernelExport(ordinal);
+}
+
+extern "C" bool xodk_console_get_temperatures(xodk_console_temperatures *temperatures)
+{
+    std::optional<system::Temperatures> read = system::GetTemperatures();
+    if (!read)
+        return false;
+    *temperatures = xodk_console_temperatures{read->cpu, read->board};
+    return true;
+}
+
+extern "C" xodk_console_processor_times xodk_console_get_processor_times(void)
+{
+    system::ProcessorTimes times = system::GetProcessorTimes();
+    return xodk_console_processor_times{times.elapsedMilliseconds, times.idleMilliseconds};
+}
+
+extern "C" float xodk_console_get_processor_use(const xodk_console_processor_times *earlier, const xodk_console_processor_times *later)
+{
+    return system::GetProcessorUse(system::ProcessorTimes{earlier->elapsedMilliseconds, earlier->idleMilliseconds},
+                                   system::ProcessorTimes{later->elapsedMilliseconds, later->idleMilliseconds});
 }

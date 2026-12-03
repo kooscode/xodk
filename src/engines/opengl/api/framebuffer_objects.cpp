@@ -537,6 +537,12 @@ extern "C" void APIENTRY glGenerateMipmapEXT(GLenum target)
     });
 }
 
+// The same under its OpenGL 3.0 and OpenGL ES 2.0 name, which code written for later versions calls.
+extern "C" void APIENTRY glGenerateMipmap(GLenum target)
+{
+    glGenerateMipmapEXT(target);
+}
+
 // --- Draw and read buffers
 
 extern "C" void APIENTRY glDrawBuffer(GLenum buffer)

@@ -113,6 +113,17 @@ void MixChain(StereoFrame &main, const StereoFrame &chain, int32_t gain)
     }
 }
 
+void ApplyOutputGain(StereoFrame &main, int32_t gainWord)
+{
+    for (int side = 0; side < 2; side++) {
+        for (int sample = 0; sample < FRAME_SAMPLES; sample++) {
+            Accumulator accumulator = Multiply(main[side][sample], gainWord);
+            accumulator.value *= 16;
+            main[side][sample] = Store(accumulator);
+        }
+    }
+}
+
 // --- Delay lines
 
 void DelayLine::Write(int32_t value)

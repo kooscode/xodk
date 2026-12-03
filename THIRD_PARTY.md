@@ -1,10 +1,13 @@
 # Third-party code in XODK
 
-XODK's own code is MIT (`LICENSES/MIT.txt`). This file lists everything else in the tree: where it comes from, at which
+XODK's own code is MIT (`LICENSE`, with its copyright holders). This file lists everything else in the tree: where it comes from, at which
 version, under which licence, and what it is linked into. Code that ends up in a title is marked **title**; host tools
 that only run on the build machine are marked **host**. All **title** code is inside the SDK's `lib/` (libxodk.a and
 the standard libraries); of the third-party headers, only SDL3's, SDL_image's, SDL_ttf's, SDL_mixer's and SDL_net's, and
-zlib's, libpng's and libjpeg-turbo's (the bundled libraries, sdk/docs/porting.md), ship for titles to include.
+zlib's, libpng's, libjpeg-turbo's and FreeType's (the bundled libraries, sdk/docs/porting.md), ship for titles to include.
+
+The SDK ships each component's own licence and copyright notice in `LICENSES/third_party/`, and the licence texts in
+`LICENSES/`.
 
 For OXOS (GPLv2), whose apps link XODK: every **title** component must be GPLv2-compatible. The exceptions still open are
 marked **open** below.
@@ -29,7 +32,7 @@ marked **open** below.
 | Mbed TLS | 3.6.8 LTS (`third_party/mbedtls`, unchanged) | Apache-2.0 OR GPL-2.0-or-later (dual; its `LICENSE`) | title | XODK's TLS (`src/network/tls`), built with plain make and XODK's configuration (`make/mbedtls`); its headers stay private. Under the dual licence each user picks one: MIT titles may take it under Apache-2.0; OXOS and other GPLv2 code take it under GPL-2.0-or-later, since plain Apache-2.0 is not GPLv2-compatible |
 | Mozilla's root certificates | curl's extraction of Mozilla's `certdata.txt` as of 2026-11-05 (`third_party/ca_certificates/cacert.pem`, SHA-256 427c0642...7285, from curl.se/ca/cacert.pem) | MPL-2.0 (`LICENSES/MPL-2.0.txt`) | data | Not compiled into any code: shipped as the data file `share/certificates/mozilla_ca_bundle.pem`, which a title puts on its disc as it is (`XODK_CA_BUNDLE = yes`), so MPL-2.0 covers only that file. A title that ships it passes it on unmodified with its notice |
 | SDL_net | release-3.2.0 (`third_party/SDL_net`) | Zlib | title | On lwIP's sockets through `src/engines/sdl3/net` (XODK, MIT) |
-| FreeType | 9973564 (`third_party/freetype`) | FTL or GPL-2.0 (dual) | title | Used under the FTL with SDL_ttf |
+| FreeType | 9973564 (`third_party/freetype`) | FTL or GPL-2.0 (dual) | title | Used under the FTL, by SDL_ttf and titles. Public headers ship (not `internal/`) |
 | zlib | 1.3.1 (`third_party/zlib`) | Zlib | title | Headers ship (`zconf.h` with `HAVE_UNISTD_H` set, as the library is built) |
 | libpng | 1.6.37 (`third_party/libpng`) | libpng licence | title | Old pin; to update. Headers ship |
 | libjpeg-turbo | 2.0.4 (`third_party/libjpeg-turbo`) | IJG + BSD-3-Clause + Zlib | title | Old pin; to update. Headers ship |
@@ -77,7 +80,7 @@ Removed on the way in, and not to come back:
 |---|---|---|
 | unscii-16 font (debug screen) | Public domain | title |
 | pbkit's 8 x 8 overlay font | MIT | title |
-| HRTF filter tables (`src/audio/apu/hrtf_*.inc`): SONICOM measurements, converted by Ryzee119 | CC-BY-4.0 (attribution in the files) | title; **open**: compatibility with GPLv2 OXOS apps to confirm |
+| HRTF filter tables (`src/audio/apu/hrtf_*.inc`): SONICOM measurements, converted by Ryzee119 | CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/ (attribution in the files) | title; **open**: compatibility with GPLv2 OXOS apps to confirm |
 | GP DSP effects program (`src/audio/dsp/effects.out`) | MIT (XODK, assembled from `effects.a56`) | title |
 | nxdk-audio's GP pass-through program (`tests/apu_effects_host/passthrough.a56`, Ryzee119) | MIT | test only: the reference the effects program's output is compared with |
 | Roboto-Regular.ttf, version 3.015 ("Copyright 2011 The Roboto Project Authors", https://github.com/googlefonts/roboto-classic), as nxdk-sdl3's example ships it (tests/sdl_renderer_compare; the neon_alley, saves, sdl_game and video_modes samples) | OFL-1.1 (`LICENSES/OFL-1.1.txt`; the font's own name table says so) | sample only: built into those XBEs |
@@ -87,13 +90,14 @@ Removed on the way in, and not to come back:
 | adpcm_stereo.wav (audio_stream sample): Xbox ADPCM, 22 kHz stereo, as nxdk-audio's example ships it, credited there to https://mauvecloud.net/sounds/ (sound test files made from a public-domain sound bite) | Public domain (as nxdk-audio credits it; the page itself states no licence) | sample only: built into the XBE |
 | The gpu_mesh sample's `texture.h` (256 x 256 RGBA brushed steel; the gl_mesh sample uses it too): made by `gen_texture.py` from seeded noise | MIT (XODK's own; replaced nxdk's mesh texture, 2026-11-27) | sample only |
 | The gpu_mesh sample's `verts.h` (the gl_mesh sample uses it too): "XODK" in block letters drawn by `gen_text_mesh.py` from lines and ellipse arcs, no font | MIT (XODK's own; replaced the DejaVu-glyph model, 2026-11-27) | sample only |
-| Voxel9's xbox-xgu-examples (80a98aa): `xgu.png` and `waves.png` | CC0-1.0 | sample `gpu_bumpenv_ripple` only |
+| Voxel9's xbox-xgu-examples (80a98aa): `waves.png` | CC0-1.0 | sample `gpu_bumpenv_ripple` only |
+| The gpu_bumpenv_ripple sample's `media/xodk.png`: "XODK" drawn by `gen_logo.py` with Noto Sans Black (the picture only; no font ships) | MIT (XODK's own; replaced xgu.png, 2026-12-01) | sample only |
 | "Cyberpunk Moonlight Sonata" by Joth, https://opengameart.org/content/cyberpunk-moonlight-sonata (its "v2" file, re-encoded to OGG Vorbis 96 kbit/s as `sdk/samples/showcase/neon_alley/music/cyberpunk_moonlight_sonata.ogg`) | CC0-1.0 (as the page lists it, 2026-11-26) | samples `neon_alley`, `sdl_game` and `audio_effects` (a copy in each one's `music` folder) only: on their discs, streamed at run time |
 
 ## Host tools
 
 | Tool | Licence | Notes |
 |---|---|---|
-| cxbe (`tools/cxbe`) | GPL-2.0-or-later (from Cxbx) | Turns the linked EXE into an XBE; host only, never linked into a title |
+| cxbe (`tools/cxbe`) | GPL-2.0-or-later (from Cxbx) | Turns the linked EXE into an XBE; host only, never linked into a title. Its source ships in the SDK's `source/cxbe` |
 | dsp56300-asm 1.0.0 (Matt Borgerson, https://github.com/mborgerson/dsp56300; cargo installs it into `build/tools/cargo`) | MIT | Assembles the GP DSP program (`make dsp`, tests/apu_effects_host) |
 | dsp56300-emu 1.0.0 (Matt Borgerson, the same repository; a dependency of `tools/dsp_frame_runner`, MIT, XODK's) | MIT | The frame runner's DSP56300 emulator: tests/apu_effects_host runs the GP program on it |

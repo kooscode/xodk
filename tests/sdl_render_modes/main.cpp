@@ -160,9 +160,9 @@ void Test720()
 {
     video::VideoMode mode = video::GetMode();
     uint32_t pitch = gpu::GetFramebufferPitch();
-    bool defaults = gpu::GetFramebufferCount() == 3 && gpu::IsDepthBufferEnabled();
+    bool defaults = gpu::GetFramebufferCount() == 3 && !gpu::IsDepthBufferEnabled();
     size_t bytes = gpu::GetFramebufferBytes();
-    size_t expected = FramebufferBytes(TILE_PITCH, HEIGHT, 3, true);
+    size_t expected = FramebufferBytes(TILE_PITCH, HEIGHT, 3, false);
     Report(mode.width == WIDTH && mode.height == HEIGHT && pitch == TILE_PITCH && defaults && bytes == expected, "720 x 480 framebuffers",
            Describe("mode %dx%d, pitch %x, %d buffers, depth %d, %zu KB (expected %zu KB)", mode.width, mode.height, pitch, gpu::GetFramebufferCount(),
                     gpu::IsDepthBufferEnabled(), bytes / 1024, expected / 1024));
@@ -182,7 +182,7 @@ void TestHints()
         bool depth;
     };
     constexpr Case CASES[] = {{"1", "0", 1, false}, {"1", "1", 1, true}, {"2", "1", 2, true}, {"2", "0", 2, false}, {"3", "0", 3, false},
-                              {nullptr, nullptr, 3, true}};
+                              {nullptr, nullptr, 3, false}};
     for (const Case &test : CASES) {
         SDL_DestroyRenderer(renderer);
         renderer = nullptr;

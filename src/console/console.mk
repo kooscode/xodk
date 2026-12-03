@@ -1,5 +1,6 @@
 # The console area: the physical console: its drives and folders (storage/, xodk::console::storage), the saves the
-# dashboard manages (saves/), the EEPROM settings (settings/), the front panel's LED (front_panel/) and the kernel's version and exports (system/).
+# dashboard manages (saves/), the EEPROM settings (settings/), the front panel's LED (front_panel/), the kernel's version
+# and exports, the temperatures and the CPU's use (system/).
 # libxodk_console.a.
 
 CONSOLE_SOURCES := \
@@ -11,6 +12,8 @@ CONSOLE_SOURCES := \
     src/console/front_panel/led.cpp \
     src/console/system/kernel_version.cpp \
     src/console/system/kernel_exports.cpp \
+    src/console/system/temperatures.cpp \
+    src/console/system/processor_use.cpp \
     src/console/c_api.cpp
 
 CONSOLE_ARCHIVE := $(LIBRARIES)/libxodk_console.a

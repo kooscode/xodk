@@ -102,8 +102,8 @@ constexpr gpu::StateOwner STATE_OWNER{"SDL NV2A renderer"};
 constexpr const char *FRAMEBUFFERS_HINT = "XODK_FRAMEBUFFERS";
 constexpr const char *DEPTH_BUFFER_HINT = "XODK_DEPTH_BUFFER";
 
-// Without the hints: three colour buffers and a depth-stencil buffer; at 1080i, where those take 31.7 MiB, two and none
-// (15.8 MiB).
+// Without the hints: three colour buffers and no depth-stencil buffer (the renderer draws no depth: one would cost
+// 1.2 MiB at 640 x 480 and 3.5 MiB at 720p for nothing); at 1080i, where three take 23.7 MiB, two (15.8 MiB).
 constexpr int DEFAULT_FRAMEBUFFERS = 3;
 constexpr int HIGH_DEFINITION_INTERLACED_FRAMEBUFFERS = 2;
 constexpr int HIGH_DEFINITION_INTERLACED_HEIGHT = 1080;
@@ -2210,7 +2210,7 @@ void SetFramebufferOptions()
 {
     bool highDefinitionInterlaced = video::GetMode().height == HIGH_DEFINITION_INTERLACED_HEIGHT;
     int count = highDefinitionInterlaced ? HIGH_DEFINITION_INTERLACED_FRAMEBUFFERS : DEFAULT_FRAMEBUFFERS;
-    bool depthBuffer = !highDefinitionInterlaced;
+    bool depthBuffer = false;
     const char *countHint = SDL_GetHint(FRAMEBUFFERS_HINT);
     if (countHint != nullptr) {
         int hinted = SDL_atoi(countHint);

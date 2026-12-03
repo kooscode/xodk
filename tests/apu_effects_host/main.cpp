@@ -276,6 +276,40 @@ void TestFold(models::OutputMode mode, const char *name)
            name, recording.output.size(), difference.words, difference.largest, cycles.mean);
 }
 
+// The output gain at +6 and +12 dB on loud frames: each OUTPUT word is the fold's times the gain, saturated.
+void TestOutputGain()
+{
+    std::vector<models::Mixbuf> frames = RandomFrames(30, 10, 0x100000);
+    std::string input = work + "/output_gain_input.bin";
+    WriteFrames(input, frames);
+    for (float decibels : {6.0f, 12.0f}) {
+        uint32_t gainWord = design::OutputGainWord(decibels);
+        Scenario scenario("output_gain_" + std::to_string(static_cast<int>(decibels)));
+        scenario.WriteConfiguration(gp::LIVE + gp::CONFIGURATION_OUTPUT_GAIN, gainWord);
+        scenario.Line("commit");
+        scenario.Line("input " + input);
+        scenario.Line("record " + scenario.Path(".record"));
+        scenario.Line("run 30");
+        CycleSummary cycles;
+        if (!scenario.Run(&cycles)) {
+            Report(false, "output gain", "%+.0f dB: the runner failed", decibels);
+            return;
+        }
+        Recording recording = ReadRecording(scenario.Path(".record"));
+        std::vector<models::StereoFrame> model;
+        for (const models::Mixbuf &frame : frames) {
+            models::StereoFrame main = models::FoldMainMix(frame, models::OutputMode::STEREO, gp::DEFAULT_CENTRE_GAIN, gp::DEFAULT_LOW_FREQUENCY_GAIN,
+                                                           gp::DEFAULT_REAR_GAIN);
+            models::ApplyOutputGain(main, static_cast<int32_t>(gainWord));
+            model.push_back(main);
+        }
+        Difference difference = Compare(recording.output, model);
+        Report(recording.output.size() == 30 && difference.words == 0, "output gain",
+               "%+.0f dB (word %06X): %d words differ (largest %" PRId32 "), %u cycles a frame", decibels, gainWord, difference.words, difference.largest,
+               cycles.mean);
+    }
+}
+
 // Writes a chain entry into the staging block: count slots of routine with no parameters, its input mixbins, output
 // gain and reverb send.
 void WriteChain(Scenario &scenario, uint32_t chain, uint32_t count, uint32_t routine, uint32_t inputLeft, uint32_t inputRight, uint32_t mode,
@@ -848,6 +882,7 @@ int main(int argumentCount, char **arguments)
     TestFold(models::OutputMode::STEREO, "stereo");
     TestFold(models::OutputMode::MONO, "mono");
     TestFold(models::OutputMode::SURROUND, "surround");
+    TestOutputGain();
     TestSubmixChains();
     TestReverb();
     TestEffects();

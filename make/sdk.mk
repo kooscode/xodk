@@ -2,6 +2,7 @@
 #
 #     build/sdk/
 #         README.md          what each folder is, building Hello World, installing the VS Code extension (package/README.md)
+#         LICENSE            XODK's licence (MIT) and its copyright holders
 #         xodk/              the SDK (below)
 #         vscode_extension/  xodk.vsix, XODK's VS Code extension (make vscode_extension)
 #         hello_world/       the smallest title, built against ../xodk (package/hello_world)
@@ -11,11 +12,13 @@
 # headers before compiling anything, so its libraries are built against the very headers that ship.
 #
 #     build/sdk/xodk/
-#         xodk.mk  README.md  PERFORMANCE.md  THIRD_PARTY.md  LICENSES/  docs/ (the topic pages)
+#         xodk.mk  README.md  PERFORMANCE.md  LICENSE  THIRD_PARTY.md  docs/ (the topic pages)
+#         LICENSES/  the licence texts; third_party/ each component's own licence and copyright notice
+#         source/    cxbe's source (GPL-2.0-or-later), which ships beside its binary in bin/
 #         make/      toolchain.mk, rules.mk (included by xodk.mk), print_flags.mk (for bin/xodk-cc and friends)
 #         include/   what a title reads: <xodk.hpp>, <xodk.h>, <xodk/...>, and the standard engines <SDL3/...> (SDL with
-#                    SDL_image, SDL_ttf, SDL_mixer and SDL_net), <GLES/...>; the bundled libraries' <zlib.h>, <png.h>
-#                    and <jpeglib.h>;
+#                    SDL_image, SDL_ttf, SDL_mixer and SDL_net), <GLES/...>; the bundled libraries' <zlib.h>, <png.h>,
+#                    <jpeglib.h> and FreeType's <ft2build.h> with <freetype/...>;
 #                    stdlib/ holds the C and C++ standard libraries' headers (XODK's additions, the socket headers
 #                    <sys/socket.h>, <netdb.h>, <winsock2.h>, ...; c/ picolibc, c++/v1 libc++)
 #         lib/       libxodk.a: XODK with SDL3, GLES and the third-party code XODK uses inside; the standard libraries
@@ -67,8 +70,12 @@ XODK_HEADER_SOURCES := $(shell find $(XODK)/sdk/include $(XODK)/src/engines/open
 # headers as the libraries were built with them. zconf.h says unistd.h is there, as zlib's build does (z_off_t is off_t).
 XODK_BUNDLED_HEADERS := $(addprefix $(XODK)/,third_party/zlib/zlib.h third_party/libpng/png.h third_party/libpng/pngconf.h make/libpng/pnglibconf.h \
     third_party/libjpeg-turbo/jpeglib.h third_party/libjpeg-turbo/jmorecfg.h third_party/libjpeg-turbo/jerror.h make/libjpeg/jconfig.h)
+# picolibc's libc.a is built with its x86 machine/fenv.h (picolibc.mk puts libc/machine/x86 first), so titles get that one, not the generic
+# stub whose fenv_t is an int and whose fe* functions do nothing.
 XODK_FENV_HEADER := $(XODK)/third_party/picolibc/libc/machine/x86/machine/fenv.h
 XODK_HEADER_SOURCES += $(XODK_FENV_HEADER) $(XODK_BUNDLED_HEADERS) $(XODK)/third_party/zlib/zconf.h
+# FreeType's public headers as SDL_ttf's FreeType is built (its own configuration, unchanged); internal/ is FreeType's own.
+XODK_HEADER_SOURCES += $(shell find $(XODK)/third_party/freetype/include -name '*.h' -not -path '*/internal/*')
 
 $(XODK_STAGED_HEADERS): $(XODK_HEADER_SOURCES) $(XODK)/make/sdk.mk
 	@echo "[ HDR  ] SDK headers"
@@ -87,9 +94,10 @@ $(XODK_STAGED_HEADERS): $(XODK_HEADER_SOURCES) $(XODK)/make/sdk.mk
 	    $(XODK_INCLUDE)/SDL3/SDL_mixer.h $(XODK_INCLUDE)/SDL3/SDL_net.h
 	$(QUIET)$(STAGE) $(XODK)/src/runtime/c/include/ $(XODK)/src/network/include/ $(XODK_STDLIB_INCLUDE)/
 	$(QUIET)$(STAGE) $(XODK)/make/picolibc/picolibc.h $(XODK)/third_party/picolibc/libc/include/ $(XODK_STDLIB_INCLUDE)/c/
-	# Match the x86 floating-point environment that picolibc builds into libc.a.
 	$(QUIET)cp -p $(XODK_FENV_HEADER) $(XODK_STDLIB_INCLUDE)/c/machine/fenv.h
 	$(QUIET)cp -p $(XODK_BUNDLED_HEADERS) $(XODK_INCLUDE)/
+	$(QUIET)rm -rf $(XODK_INCLUDE)/freetype
+	$(QUIET)$(STAGE) --exclude internal $(XODK)/third_party/freetype/include/ $(XODK_INCLUDE)/
 	$(QUIET)sed 's|^#ifdef HAVE_UNISTD_H .*|#if 1    /* XODK: zlib is built with HAVE_UNISTD_H */|' $(XODK)/third_party/zlib/zconf.h >$(XODK_INCLUDE)/zconf.h
 	$(QUIET)touch $@
 
@@ -144,11 +152,43 @@ $(XODK_HOST_TOOLS)/xodk-%: $(XODK)/sdk/bin/xodk-%
 	@mkdir -p $(@D)
 	$(QUIET)cp -p $< $@
 
+# Each third-party component's own licence and copyright notice, as SOURCE=NAME: shipped as LICENSES/third_party/NAME, since
+# their licences ask for the notice to go with the binaries built from them (THIRD_PARTY.md lists what each covers).
+XODK_THIRD_PARTY_NOTICES := \
+    third_party/picolibc/COPYING.picolibc=picolibc.txt \
+    build/llvm/source/libcxx/LICENSE.TXT=llvm_runtimes.txt \
+    third_party/lwip/COPYING=lwip.txt \
+    third_party/libusbohci/LICENSE.txt=libusbohci.txt \
+    third_party/SDL/LICENSE.txt=SDL.txt \
+    third_party/SDL_image/LICENSE.txt=SDL_image.txt \
+    third_party/SDL_ttf/LICENSE.txt=SDL_ttf.txt \
+    third_party/SDL_mixer/LICENSE.txt=SDL_mixer.txt \
+    third_party/SDL_net/LICENSE.txt=SDL_net.txt \
+    third_party/TinySoundFont/LICENSE=TinySoundFont.txt \
+    third_party/mbedtls/LICENSE=mbedtls.txt \
+    third_party/freetype/docs/FTL.TXT=freetype_FTL.txt \
+    third_party/zlib/LICENSE=zlib.txt \
+    third_party/libpng/LICENSE=libpng.txt \
+    third_party/libjpeg-turbo/LICENSE.md=libjpeg-turbo.md \
+    third_party/libjpeg-turbo/README.ijg=libjpeg-turbo_IJG.txt \
+    third_party/cglm/LICENSE=cglm.txt \
+    third_party/stb/LICENSE=stb.txt \
+    third_party/extract-xiso/LICENSE.TXT=extract-xiso.txt
+
 # The licences, the data files and the samples are whole folders; rsync keeps them in step (a sample's own build/ stays out).
+# cxbe (GPL-2.0-or-later) ships its source beside its binary, in source/cxbe.
 .PHONY: sdk_folders
 sdk_folders:
 	$(QUIET)mkdir -p $(XODK_SDK)
 	$(QUIET)rsync -a --delete $(XODK)/LICENSES/ $(XODK_SDK)/LICENSES/
+	$(QUIET)cp -p $(XODK)/LICENSE $(XODK_SDK)/LICENSE
+	$(QUIET)cp -p $(XODK)/LICENSE $(XODK_PACKAGE)/LICENSE
+	$(QUIET)mkdir -p $(XODK_SDK)/LICENSES/third_party
+	$(QUIET)for notice in $(XODK_THIRD_PARTY_NOTICES); do \
+	    cp -p $(XODK)/$${notice%%=*} $(XODK_SDK)/LICENSES/third_party/$${notice##*=} || exit 1; \
+	done
+	$(QUIET)mkdir -p $(XODK_SDK)/source
+	$(QUIET)rsync -a --delete $(XODK)/tools/cxbe/ $(XODK_SDK)/source/cxbe/
 	$(QUIET)mkdir -p $(XODK_SDK)/share/certificates
 	$(QUIET)cp -p $(XODK)/third_party/ca_certificates/cacert.pem $(XODK_SDK)/share/certificates/mozilla_ca_bundle.pem
 	$(QUIET)rsync -a --delete --exclude build/ --exclude .vscode/ $(XODK)/sdk/samples/ $(XODK_SDK)/samples/
@@ -160,7 +200,7 @@ sdk_folders:
 
 # --- The package
 
-# make package VERSION=X.Y.Z writes build/sdk/xodk_vX.Y.Z_<host>.zip: README.md, xodk/, vscode_extension/ and hello_world/
+# make package VERSION=X.Y.Z writes build/sdk/xodk_vX.Y.Z_<host>.zip: README.md, LICENSE, xodk/, vscode_extension/ and hello_world/
 # in one folder of the zip's name, without any build output.
 # The host tools are built for this machine, so a package is for one host system.
 XODK_HOST_SYSTEM := $(shell uname -s | tr A-Z a-z)_$(shell uname -m)

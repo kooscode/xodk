@@ -208,6 +208,15 @@ uint32_t GainWord(float gain)
     return static_cast<uint32_t>(std::min(word, 0x7FFFFF));
 }
 
+uint32_t OutputGainWord(float decibels)
+{
+    if (decibels < -96.0f)
+        return 0;
+    float gain = std::pow(10.0f, std::min(decibels, 24.0f) / 20.0f);
+    int32_t word = RoundToInteger(gain / 16.0f * 8388608.0f);
+    return static_cast<uint32_t>(std::clamp(word, 0, 0x7FFFFF));
+}
+
 uint32_t FractionWord(float value)
 {
     int32_t word = RoundToInteger(std::clamp(value, -1.0f, 1.0f) * 8388608.0f);

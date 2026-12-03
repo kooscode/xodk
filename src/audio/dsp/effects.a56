@@ -11,7 +11,8 @@
 ;   3. folds the speaker and HRTF mixbins into the main stereo mix (stereo, mono or matrix-surround);
 ;   4. runs the effect chains: four submix chains (each reads a pair of mixbins), the reverb chain (it reads the reverb
 ;      bus: mixbins 10 and 11 plus the submix chains' sends) and the master chain (it processes the main mix);
-;   5. writes the main mix to OUTPUT (the source of GP output FIFO 0, which the AC'97 outputs play) and to mixbins 0
+;   5. applies the output gain (the make-up for the voice processor's mixbin headroom);
+;   6. writes the main mix to OUTPUT (the source of GP output FIFO 0, which the AC'97 outputs play) and to mixbins 0
 ;      and 1 (xemu plays those), and starts the frame's DMA list: the output first, then each effect's delay lines.
 ;
 ; Registers: r7 is the DMA list's last block during a frame; an effect routine may change every other register but
@@ -96,7 +97,7 @@ DIAGNOSTIC_TIMED_OUT     equ $000020
 DIAGNOSTIC_WAIT_POLLS    equ 60000
 
 PROGRAM_ID               equ $584F44
-PROGRAM_VERSION          equ 1
+PROGRAM_VERSION          equ 2
 
 ; --- The configuration: the host writes STAGING, the program copies it to LIVE on a commit
 
@@ -110,6 +111,7 @@ CONFIGURATION_CENTRE_GAIN         equ $0001    ; the fold of the centre into bot
 CONFIGURATION_LOW_FREQUENCY_GAIN  equ $0002    ; the fold of the LFE into both sides
 CONFIGURATION_REAR_GAIN           equ $0003    ; the fold of the rears (stereo); the surround matrix's gain (surround)
 CONFIGURATION_REVERB_BUS          equ $0004    ; 1: fill the reverb bus from mixbins 10 and 11
+CONFIGURATION_OUTPUT_GAIN         equ $0005    ; the main mix's gain divided by 16, as a fraction (up to 16.0): the last step
 CONFIGURATION_CHAINS              equ $0010    ; CHAIN_COUNT chain entries of CHAIN_WORDS
 CONFIGURATION_BLOCKS              equ $0080    ; the effects' parameter blocks, placed by the host
 
@@ -120,6 +122,8 @@ OUTPUT_MODE_SURROUND     equ 2
 DEFAULT_CENTRE_GAIN          equ $5A8279  ; 0.707 (-3 dB, ITU-R BS.775)
 DEFAULT_LOW_FREQUENCY_GAIN   equ $400000  ; 0.5 (-6 dB)
 DEFAULT_REAR_GAIN            equ $5A8279  ; 0.707
+DEFAULT_OUTPUT_GAIN          equ $080000  ; 1.0 (1/16 as a fraction; the driver sets its own at start-up)
+OUTPUT_GAIN_SHIFT            equ 4        ; the product shifted left 4 bits: times 16
 
 ; A chain entry: the words in order (the program walks them with a post-increment).
 CHAIN_SLOT_COUNT         equ 0    ; effects in the chain (0: the chain is off)
@@ -366,6 +370,17 @@ diagnostic_copied
     move a1,x:HOST_DIAGNOSTIC
 diagnostic_answered
 
+    ; The output gain: each main mix sample times the gain's sixteenth, shifted left 4 bits, saturated when stored. At
+    ; 1.0 the samples come through unchanged.
+    move x:LIVE+CONFIGURATION_OUTPUT_GAIN,y0
+    move #OUTPUT_LEFT,r0
+    do #(2*FRAME_SAMPLES),output_gain_end
+        move x:(r0),x0
+        mpy x0,y0,a
+        asl #OUTPUT_GAIN_SHIFT,a,a
+        move a,x:(r0)+
+output_gain_end
+
     ; The main mix to mixbins 0 and 1 too: xemu plays those instead of the output FIFO.
     move #OUTPUT_LEFT,r0
     move #MIXBIN_FRONT_LEFT,r1
@@ -418,7 +433,8 @@ stopped_by_exception
 stopped
     jmp stopped
 
-; Writes the default configuration at r0: stereo with the standard folds, every chain off. Leaves r1.
+; Writes the default configuration at r0: stereo with the standard folds, an output gain of 1.0, every chain off.
+; Leaves r1.
 write_default_configuration
     clr a
     move r0,r2
@@ -432,6 +448,8 @@ default_clear_end
     move x0,x:(r0+2)
     move #>DEFAULT_REAR_GAIN,x0
     move x0,x:(r0+3)
+    move #>DEFAULT_OUTPUT_GAIN,x0
+    move x0,x:(r0+5)
     rts
 
 ; Adds the DMA command block at r0 to the frame's list.

@@ -205,6 +205,9 @@ const char *xodk_audio_describe_speaker_mode(xodk_audio_speaker_mode mode);
 xodk_audio_speaker_mode xodk_audio_get_console_speaker_mode(void);
 xodk_audio_speaker_mode xodk_audio_get_speaker_mode(void);
 xodk_audio_result xodk_audio_set_speaker_mode(xodk_audio_speaker_mode mode);
+// The whole mix's gain in decibels (xodk::audio::apu::SetOutputGain); 6 dB by default.
+float xodk_audio_get_output_gain(void);
+xodk_audio_result xodk_audio_set_output_gain(float decibels);
 
 xodk_audio_result xodk_audio_get_effect_statistics(xodk_audio_effect_statistics *statistics);
 

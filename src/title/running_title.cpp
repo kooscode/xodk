@@ -61,6 +61,9 @@ PLAUNCH_DATA_PAGE GetLaunchPage()
         return nullptr;
     memset(page, 0, LAUNCH_PAGE_BYTES);
     page->Header.dwLaunchDataType = LDT_FROM_DASHBOARD;
+    // Kept across a quick reboot before the kernel is told of it: the kernel trusts LaunchDataPage through any quick
+    // reboot, and one that freed the page while it still pointed there read freed memory (bug check 0x1E).
+    MmPersistContiguousMemory(page, LAUNCH_PAGE_BYTES, TRUE);
     LaunchDataPage = page;
     return page;
 }

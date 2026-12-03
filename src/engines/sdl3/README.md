@@ -139,8 +139,8 @@ On each texture (`SDL_GetTextureProperties`), set at creation and valid until it
   renderer draws into the frame on screen and each present waits for a blank.
 - **Framebuffers:** hints read when the renderer starts the GPU (the first GPU client to start it chooses):
   `XODK_FRAMEBUFFERS` (`"1"`, `"2"` or `"3"` colour buffers), `XODK_DEPTH_BUFFER` (`"0"` or `"1"`: a depth-stencil buffer;
-  the renderer draws no depth, a title drawing with depth beside it needs one). Defaults: three and one (31.7 MiB at
-  1080i, 5.6 MiB at 720 x 480, 4.7 MiB at 640 x 480), except at 1080i: two and none (15.8 MiB).
+  the renderer draws no depth, a title drawing with depth beside it needs one). Defaults: three and none (10.5 MiB at
+  720p, 4.0 MiB at 720 x 480, 3.5 MiB at 640 x 480), except at 1080i: two and none (15.8 MiB).
   `xodk::graphics::gpu::GetFramebufferBytes` reports what they take.
 - **Memory:** textures, palettes and vertices are in the GPU heap (`gpu::AllocateMemory`). Vertices go to 128 KB blocks
   reused once the GPU has passed their fence; the arena grows by more blocks (or a larger one for a larger draw), so no

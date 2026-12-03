@@ -30,8 +30,9 @@ Set with `SDL_SetHint` before `SDL_Init`, except where noted.
 | `XODK_TOAST`, `XODK_TOAST_DURATION` | text; milliseconds | a toast (below); any time |
 | `XODK_KEYBOARD_TOGGLE_BUTTON` | see the keyboard (below) | any time |
 
-- Without `XODK_FRAMEBUFFERS` and `XODK_DEPTH_BUFFER` the renderer takes three colour buffers and a depth-stencil buffer;
-  at 1080i two and none (15.8 MiB instead of 31.7).
+- Without `XODK_FRAMEBUFFERS` and `XODK_DEPTH_BUFFER` the renderer takes three colour buffers and no depth-stencil buffer
+  (it draws no depth): 3.5 MiB at 640 x 480, 10.5 MiB at 720p; at 1080i two colour buffers (15.8 MiB). A title drawing
+  with depth beside the renderer sets `XODK_DEPTH_BUFFER` to `"1"`.
 - Titles that drive the GPU themselves set the same with `gpu::SetFramebufferCount` and `gpu::SetDepthBufferEnabled`
   before `gpu::Initialize`; `gpu::GetFramebufferBytes` gives the memory taken.
 

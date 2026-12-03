@@ -171,7 +171,7 @@ void Announce(xid::Device *device)
         if (announced[index].uniqueId == xid::GetUniqueId(device))
             return;
     }
-    AnnouncedDevice &entry = announced[announcedCount++];
+    AnnouncedDevice &entry = announced[announcedCount];
     entry.uniqueId = xid::GetUniqueId(device);
     entry.instanceId = SDL_GetNextObjectID();
     entry.kind = KindOf(device);
@@ -181,11 +181,17 @@ void Announce(xid::Device *device)
         AddToDeviceList(SDL_HINT_JOYSTICK_WHEEL_DEVICES, xid::GetVendorId(device), xid::GetProductId(device));
     if (type == xid::DeviceType::ARCADE_STICK)
         AddToDeviceList(SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES, xid::GetVendorId(device), xid::GetProductId(device));
+    // The mapping goes in by GUID before the device is counted: SDL sends a gamepad added event for every listed
+    // joystick that a new mapping turns into a gamepad, and SDL_PrivateJoystickAdded sends its own, so a pad listed
+    // already (the first of its kind, coming after SDL_Init) was announced twice.
     if (entry.kind == Kind::GAME_CONTROLLER) {
-        char mapping[400];
-        SDL_snprintf(mapping, sizeof(mapping), "none,%s,%s", entry.name, GAMEPAD_MAPPING_FIELDS);
-        SDL_SetGamepadMapping(entry.instanceId, mapping);
+        char guid[33];
+        SDL_GUIDToString(GuidOf(device), guid, sizeof(guid));
+        char mapping[440];
+        SDL_snprintf(mapping, sizeof(mapping), "%s,%s,%s", guid, entry.name, GAMEPAD_MAPPING_FIELDS);
+        SDL_AddGamepadMapping(mapping);
     }
+    announcedCount++;
     SDL_PrivateJoystickAdded(entry.instanceId);
 }
 

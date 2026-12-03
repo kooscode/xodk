@@ -293,6 +293,31 @@ void TestFolds()
     (void)apu::SetSpeakerMode(console);
 }
 
+// The output gain: +6 dB by default; at that gain the stereo fold comes out doubled (saturated). The checks after it
+// compare with the models at 0 dB.
+void TestOutputGain()
+{
+    status::Begin("output gain");
+    float initial = apu::GetOutputGain();
+    Report(initial == apu::DEFAULT_OUTPUT_GAIN_DECIBELS, "default", "%.1f dB (%.1f)", initial, apu::DEFAULT_OUTPUT_GAIN_DECIBELS);
+    (void)apu::SetSpeakerMode(apu::SpeakerMode::STEREO);
+    Input input = Noise(10, 60, 21, 0x100000, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+    apu::Result result;
+    std::vector<models::StereoFrame> program = Run(input, &result);
+    std::vector<models::StereoFrame> model;
+    for (const models::Mixbuf &frame : input.frames) {
+        models::StereoFrame main = models::FoldMainMix(frame, models::OutputMode::STEREO, gp::DEFAULT_CENTRE_GAIN, gp::DEFAULT_LOW_FREQUENCY_GAIN,
+                                                       gp::DEFAULT_REAR_GAIN);
+        models::ApplyOutputGain(main, static_cast<int32_t>(design::OutputGainWord(initial)));
+        model.push_back(main);
+    }
+    Difference difference = Compare(program, model);
+    Report(result == apu::Result::SUCCESS && difference.words == 0, "+6 dB", "%d words differ (largest %ld)", difference.words,
+           static_cast<long>(difference.largest));
+    apu::Result set = apu::SetOutputGain(0.0f);
+    Report(set == apu::Result::SUCCESS && apu::GetOutputGain() == 0.0f, "set 0 dB", "result %d", static_cast<int>(set));
+}
+
 // The decay time to -60 dB (Schroeder, -5 to -35 dB) of an impulse response.
 float DecayTime(const std::vector<models::StereoFrame> &output)
 {
@@ -639,7 +664,7 @@ void TestHrtfEars()
 
 int main()
 {
-    status::Start("apu_effects", 10);
+    status::Start("apu_effects", 11);
     if (apu::Initialize() != apu::Result::SUCCESS) {
         Report(false, "start", "Initialize failed");
         status::Finish();
@@ -647,6 +672,7 @@ int main()
     }
     TestRunning();
     TestTransfers();
+    TestOutputGain();
     TestFolds();
     TestReverb();
     TestEffects();

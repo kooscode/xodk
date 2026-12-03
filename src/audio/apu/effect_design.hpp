@@ -54,6 +54,9 @@ void EncodeReverbState(const Placement &placement, uint32_t *words);
 
 // The DSP's word for a gain (0 to 2) in Q2.22, and for a fraction (-1 to 1).
 [[nodiscard]] uint32_t GainWord(float gain);
+
+// The program's output gain word for a gain in decibels: the linear gain divided by 16, as a fraction (0 to 16).
+[[nodiscard]] uint32_t OutputGainWord(float decibels);
 [[nodiscard]] uint32_t FractionWord(float value);
 
 // The cost of the program's own work in a frame (the folds, the copies, the output), without effects.

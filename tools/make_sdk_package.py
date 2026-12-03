@@ -5,7 +5,7 @@
 
 usage: make_sdk_package.py PACKAGE_FOLDER OUT_ZIP
 
-PACKAGE_FOLDER's README.md, xodk/, vscode_extension/ and hello_world/ go in under one folder named after OUT_ZIP
+PACKAGE_FOLDER's README.md, LICENSE, xodk/, vscode_extension/ and hello_world/ go in under one folder named after OUT_ZIP
 (xodk_v0.1.0_linux_x86_64/), leaving out build output (any folder named build), VS Code folders (.vscode) and the
 staging stamps. Entries are sorted and carry a fixed time, so the same SDK always gives the same zip; executables keep
 their mode. Prints the zip's SHA-256.
@@ -20,7 +20,7 @@ FIXED_TIME = (2026, 1, 1, 0, 0, 0)
 LEFT_OUT_FILES = {".xodk_staged", ".xodk_staged_headers", ".xodk_installed"}
 
 
-SHIPPED = ("README.md", "xodk", "vscode_extension", "hello_world")
+SHIPPED = ("README.md", "LICENSE", "xodk", "vscode_extension", "hello_world")
 
 
 def files_to_ship(package):

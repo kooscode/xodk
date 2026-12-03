@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const out = process.env.XODK_EXTENSION_OUT;
 const { parseAnswer } = require(out + '/answers.js');
-const { ConsoleRegistry, DROP_MS, STALE_MS, titleNameFrom } = require(out + '/registry.js');
+const { ConsoleRegistry, DROP_MS, STALE_MS, drivePath, titleNameFrom } = require(out + '/registry.js');
 const { xemuConsole } = require(out + '/consoles.js');
 
 const dash = parseAnswer('xodk_dash dash=xodk_dash;version=1.0.0;console=oxos-gdb;ip=192.168.1.79;mac=00:50:f2:3a:f6:06;kernel=OXOS 0.5.13;'
@@ -24,7 +24,7 @@ test('the dash and its debugger: one console, labelled with the dash, its dev bu
     const [shown] = registry.consoles(1500);
     assert.equal(shown.label, 'oxos-gdb (XODK Dash)');
     assert.deepEqual(shown.builds, ['threads', 'mesh']);
-    assert.deepEqual(shown.details, ['Active: XODK Dash', `Location: ${DASH_PATH}`, 'Debugger: LAN (192.168.1.80)',
+    assert.deepEqual(shown.details, ['Active: XODK Dash', 'Location: C:\\OXOS\\apps\\xodk_dash.xbe', 'Debugger: LAN (192.168.1.80)',
         'Kernel: 0.5.13']);
     assert.equal(shown.stale, false);
 });
@@ -40,7 +40,7 @@ test('another title starts: the dash, its dev builds and its folder go at once',
     assert.deepEqual(shown.builds, []);
     assert.equal(shown.deployFolderShown, undefined);
     assert.equal(shown.details[0], 'Active: Halo 2');
-    assert.equal(shown.details[1], `Location: ${GAME_PATH}`);
+    assert.equal(shown.details[1], 'Location: E:\\Games\\Halo 2\\default.xbe');
     assert.equal(shown.details[2], 'Debugger: LAN (192.168.1.80)');
 });
 
@@ -136,4 +136,14 @@ test("an added console behind a bridge shows the dash's answers and sends titles
     assert.equal(shown.dashAnswering, true);
     assert.equal(shown.debuggerAddress, 'localhost:2161');
     assert.equal(shown.ftpAddress, '192.168.1.79:21');
+});
+
+test('kernel paths show as drive paths', () => {
+    assert.equal(drivePath('\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\xodk_dash.xbe'), 'C:\\OXOS\\apps\\xodk_dash.xbe');
+    assert.equal(drivePath('\\Device\\Harddisk0\\Partition1\\XODK-DEV\\triangle\\default.xbe'), 'E:\\XODK-DEV\\triangle\\default.xbe');
+    assert.equal(drivePath('\\Device\\HARDDISK0\\partition6\\Apps\\a.xbe'), 'F:\\Apps\\a.xbe');
+    assert.equal(drivePath('\\Device\\Harddisk0\\Partition7'), 'G:\\');
+    assert.equal(drivePath('\\Device\\CdRom0\\default.xbe'), 'D:\\default.xbe');
+    assert.equal(drivePath('\\Device\\Harddisk0\\Partition9\\x.xbe'), '\\Device\\Harddisk0\\Partition9\\x.xbe');
+    assert.equal(drivePath('\\Device\\Harddisk0\\Partition10\\x.xbe'), '\\Device\\Harddisk0\\Partition10\\x.xbe');
 });
