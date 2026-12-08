@@ -2,14 +2,17 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 XODK contributors
 """The xodk tool's pieces that need no console (tools/xodk/xodk.py): settings from local.mk and XODK_TARGET=xemu, the INI
-edits `console setup` makes, the log's --grep filter, and the status line's parsing."""
+edits `console setup` makes, the log's --grep filter and late answers, and the status line's parsing."""
 import importlib.util
 import io
 import json
 import os
 import pathlib
+import socket
 import sys
 import tempfile
+import threading
+import time
 
 TOOL = pathlib.Path(__file__).resolve().parents[2] / "tools" / "xodk" / "xodk.py"
 specification = importlib.util.spec_from_file_location("xodk_tool", TOOL)
@@ -67,6 +70,27 @@ for piece in (b"kernel: x\ntitle: fr", b"ame 1\nkernel: y\nti", b"tle: frame 2\n
 sys.stdout = sys.__stdout__
 printed = out.getvalue()
 check(printed == b"title: frame 1\ntitle: frame 2\n", f"--grep prints whole matching lines ({printed!r})")
+
+# A late answer to an earlier log question, waiting in the socket, is dropped: the answer read is the one to this question.
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as console, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+    console.bind(("127.0.0.1", 0))
+    console.settimeout(2)
+    probe.bind(("127.0.0.1", 0))
+    console.sendto(b"OXOS-LOG from=100 next=110 dropped=0\nold text\n", probe.getsockname())
+    time.sleep(0.1)
+
+
+    def answer_question():
+        question, sender = console.recvfrom(64)
+        position = question.split()[-1].decode()
+        console.sendto(f"OXOS-LOG from={position} next={int(position) + 4} dropped=0\nnew\n".encode(), sender)
+
+
+    thread = threading.Thread(target=answer_question)
+    thread.start()
+    answer = xodk.ask_log(probe, "127.0.0.1", 110, console.getsockname()[1])
+    thread.join(5)
+    check(answer is not None and answer[0] == 110 and answer[3] == b"new\n", f"a late log answer is dropped ({answer!r})")
 
 status = xodk.parse_status_line("oxos_gdb name=a ip=1.2.3.4 port=2159 attached=1 peer=1.2.3.5 waiting=0 held=1 kernel=0.6.8 "
                                 "title_id=584F0001 title_name=My%20Title title=\\Device\\Harddisk0\\Partition1\\XODK-DEV\\a b\\default.xbe")

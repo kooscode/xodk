@@ -1614,7 +1614,17 @@ LOG_HEADER = re.compile(rb"OXOS-LOG from=(\d+) next=(\d+) dropped=(\d+)\n")
 
 
 def ask_log(probe, address, position, port=DISCOVERY_PORT):
-    """One `OXOS-LOG? N` question to the debugger's discovery port: (from, next, dropped, text), or None without an answer."""
+    """One `OXOS-LOG? N` question to the debugger's discovery port: (from, next, dropped, text), or None without an answer.
+    Answers to earlier questions that came late (a busy console) are dropped first: read now, their text, older than
+    position, would look like a console that started again."""
+    probe.setblocking(False)
+    try:
+        while True:
+            probe.recvfrom(2048)
+    except (BlockingIOError, InterruptedError):
+        pass
+    finally:
+        probe.settimeout(0.5)
     question = b"OXOS-LOG?" + (f" {position}".encode() if position is not None else b"")
     probe.sendto(question, (address, port))
     deadline = time.monotonic() + 0.5
@@ -1694,7 +1704,14 @@ def log(arguments):
                     continue
                 start, following, dropped, text = answer
                 if start < position and dropped == 0:
-                    say("the console started again; its log goes on from its oldest text")
+                    # A console that started again answers from its oldest text; so does a late answer to an earlier
+                    # question that slipped past ask_log's draining. Only a second answer the same way is a restart.
+                    again = ask_log(probe, address, position, log_port)
+                    if again is None:
+                        continue
+                    start, following, dropped, text = again
+                    if start < position and dropped == 0:
+                        say("the console started again; its log goes on from its oldest text")
                 elif dropped:
                     say(f"{dropped} bytes of the log were lost before they were read")
                 write_log_text(text, arguments.grep, pending)
