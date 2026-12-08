@@ -18,40 +18,40 @@ nxdk-audio and dracc's xgu, and credits their authors throughout. Thank you.
 
 ## What's in it
 
-- **C++23:** LLVM 21, libc++, exceptions, threads
-- **OpenGL 1.5:** all hardware-accelerated on the NV2A, no software rendering: programmable vertex shaders, register combiners, texture shaders,
-  occlusion and GPU timer queries; Z-cull and tiled buffers on by default
-- **Compressed textures:** DXT textures from DDS files, made from PNG or JPEG at build time by the SDK's texture compressor
-- **GPU:** push buffer API, video modes up to 1080i
-- **SDL3:** image, ttf, mixer, net
-- **Audio DSP:** the Xbox APU's hardware voices, 3D HRTF, reverb and effects
-- **Video:** MPEG-1/2 up to 720p, accelerated with MMX/SSE and GPU colour conversion, full screen or on any 3D object's texture, with sound
-- **Input:** pads, wheels, sticks, rumble, hot-plug
-- **Console:** LED, settings, drives, title launching
-- **Title helpers:** sound effects on APU voice pools, on-screen text, frame statistics with each pass's GPU time
-- **File support:** saves a power cut cannot break, INI settings, JSON, zip archives
-- **Network:** sockets, TLS, HTTPS
-- **xemu developer workflow:** end to end in xemu, on OXOS's pre-built xemu images
-- **Performance guide:** [`PERFORMANCE.md`](sdk/PERFORMANCE.md), measured console speed and the NV2A's rules, and an
-  [effects cookbook](sdk/docs/effects.md) of the NV2A's looks with their costs, ship in the SDK
-- **Agent guide:** [`CLAUDE.md`](sdk/CLAUDE.md) ships in the SDK, so coding agents build, run, play, debug and tune titles
-  on a console or xemu with no one at the console
+- **One SDK:** C++23, LLVM 21, SDL3, OpenGL, audio, video and networking in one zip.
+- **VS Code:** Xbox LAN autodiscovery, and F5 to build, deploy and debug.
+- **Remote debugging:** gdb breakpoints, watchpoints and stepping, in titles and the kernel.
+- **Debug any title:** attach to running XODK or retail titles.
+- **One-click xemu:** a full emulated console with the debugger, no Xbox needed.
+- **Virtual Controller:** play any console or xemu over the LAN.
+- **Screenshots:** any running title as a PNG over the LAN, in under 2 s.
+- **3D:** OpenGL 1.5 with shaders, DXT textures, Z-cull and GPU timers on the NV2A.
+- **Audio:** APU voices, 3D HRTF and DSP effects.
+- **Video:** MPEG-1/2 up to 720p, full screen or on any texture.
+- **Input:** every controller, wheel, stick and memory unit, with hot-plug and rumble.
+- **SDL3:** image, ttf, mixer and net.
+- **Files:** saves a power cut can't break, INI, JSON and zip.
+- **Title helpers:** sound effects, on-screen text and per-pass GPU timing.
+- **Network:** sockets, TLS and HTTPS.
+- **Performance guide:** real-console timings, plus the GPU traps xemu misses ([`PERFORMANCE.md`](sdk/PERFORMANCE.md), with an
+  [effects cookbook](sdk/docs/effects.md)).
+- **Built for AI agents:** steering docs ([`CLAUDE.md`](sdk/CLAUDE.md)) to build, run, play and debug performant titles on their own.
+- **Free to ship:** MIT licence.
 
 ## Debugging
 
 Debugging over the network or serial needs the **[OXOS](https://github.com/kooscode/oxos) BIOS v0.6.0 or later** on the console (or in xemu).
 
-- **VS Code extension:** ships with the SDK; finds consoles and xemu sessions and attaches to them
-- **F5 Run/Deploy:** build, deploy, breakpoints and watchpoints, step through code (title and kernel)
-- **Attach Debugger:** any running title, XODK or retail built with XDK 4721 onwards (earlier ones over serial)
+- **VS Code extension:** ships with the SDK; lists consoles and xemu sessions, with Deploy, Screenshot, Virtual Controller,
+  Enable Debugger and Power Off on each
+- **Attach Debugger:** retail titles built with XDK 4721 onwards over the network (earlier ones over serial)
 - **XODK Debug Dash:** the same feel as the XDK's debug dashboard; receives and launches builds
 - **gdb:** plain `gdb-multiarch` over the network or serial (`make debug`), so any gdb front end works: CLion, Emacs, scripts
-- **Screenshots:** the console's screen as a PNG from VS Code or `xodk screenshot`, under 2 s at 720p (OXOS 0.6.8 or later)
-- **Virtual Controller:** play a console's or xemu's title from VS Code or `xodk pad`, any port, buttons held for chords (a
-  console needs OXOS 0.6.9's remote pad)
+- **Screenshots:** VS Code or `xodk screenshot` (OXOS 0.6.8 or later)
+- **Virtual Controller:** VS Code or `xodk pad`, any port, buttons held for chords (a console needs OXOS 0.6.9's remote pad)
 - **Logs and status without stopping the title:** `xodk log`, `xodk status` (OXOS 0.6.9)
 - **Console set-up from the PC:** `xodk doctor` says what is missing, `xodk console setup` installs the dash, and the
-  debugger is turned on through XODK Dash (VS Code: Enable Debugger)
+  debugger is turned on through XODK Dash
 
 <table>
 <tr>
