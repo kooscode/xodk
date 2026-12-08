@@ -3,6 +3,7 @@
 #     make fetch                download the pinned LLVM runtime sources (done by `make` when they are missing)
 #     make samples              build every sample inside the SDK, exactly as a user would (and XODK Dash)
 #     make dash                 XODK Dash, the console-side debug dashboard, built inside the SDK: tools/xodk_dash/xodk_dash.xbe
+#     make isonator             XODK isonator's launcher, built inside the SDK: tools/isonator/isonator_launcher.xbe
 #     make dash_logo            XODK Dash's logo drawn into its PNG files (after a change to its SVG)
 #     make sdl_tests            SDL's test library and testautomation suites, for tests/sdl_testautomation
 #     make package VERSION=X.Y.Z  build/sdk/xodk_vX.Y.Z_<host>.zip, the SDK to hand out
@@ -66,7 +67,7 @@ $(XODK_SDK)/lib/libxodk.a: $(filter-out $(XODK_STANDARD_ARCHIVES),$(XODK_ARCHIVE
 	@echo "[ AR   ] libxodk.a"
 	$(QUIET)rm -f $@ && { echo 'CREATE $@'; for archive in $^; do echo "ADDLIB $$archive"; done; echo SAVE; echo END; } | $(ARCHIVER) -M
 
-.PHONY: all sdk headers sdk_contents libraries tools samples dash clean
+.PHONY: all sdk headers sdk_contents libraries tools samples dash isonator clean
 all: sdk
 # Two passes: the headers are staged first, so the objects that include a changed header see its new time in the
 # second pass (make reads a file's time once per run, before the staging would have updated it).
@@ -86,6 +87,10 @@ dash: sdk
 	$(QUIET)$(MAKE) --no-print-directory -C $(XODK_SDK)/tools/xodk_dash XODK_DASH_VERSION=$(XODK_VERSION)
 	$(QUIET)cp -p $(XODK_SDK)/tools/xodk_dash/build/xbox/default.xbe $(XODK_SDK)/tools/xodk_dash/xodk_dash.xbe
 	$(QUIET)printf '%s\n' '$(XODK_VERSION)' > $(XODK_SDK)/tools/xodk_dash/xodk_dash.version
+
+isonator: sdk
+	$(QUIET)$(MAKE) --no-print-directory -C $(XODK_SDK)/tools/isonator
+	$(QUIET)cp -p $(XODK_SDK)/tools/isonator/build/xbox/default.xbe $(XODK_SDK)/tools/isonator/isonator_launcher.xbe
 
 # XODK Dash's logo drawn into PNG files at both screen sizes (sdk/tools/xodk_dash/xodk_dash_logo_*.png, kept in git): the
 # dash shows them without SDL_image. Run after changing xodk_dash_logo.svg.

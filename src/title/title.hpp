@@ -69,6 +69,36 @@ struct Section {
 // (LAUNCH_DATA_BYTES, or null). Returns only when the title cannot be started.
 [[nodiscard]] bool LaunchTitle(const char *path, const void *data);
 
+// --- Disc images
+
+// What mounting or unmounting a disc image did (MountDiscImage, UnmountDiscImage).
+enum class DiscImageResult : uint32_t {
+    SUCCESS = 0,
+    INVALID_PATH = 1,  // the path names no drive or kernel folder, or is too long
+    NOT_FOUND = 2,     // no image file at the path
+    NO_DEVICE = 3,     // the kernel has no virtual disc device (stock kernels; OXOS has one)
+    FAILED = 4,        // the device refused the image (not a disc image, or a part missing)
+};
+
+// A short description of result, for logs and messages.
+[[nodiscard]] const char *DescribeDiscImageResult(DiscImageResult result);
+
+// Makes the image at path the console's disc (\Device\CdRom0), through the kernel's virtual disc device
+// (\Device\CdRom1, the interface NKPatcher's virtual drive defined): an XISO or a full disc dump (.iso) or a CCI
+// image (.cci), any form of path LaunchTitle takes. Of a split image name the first part ("Game.1.iso"): "Game.2.iso"
+// beside it is added. A mount replaces the one before it and lasts through the quick reboot into the disc's title.
+[[nodiscard]] DiscImageResult MountDiscImage(const char *path);
+
+// The drive is the console's disc again.
+[[nodiscard]] DiscImageResult UnmountDiscImage();
+
+// Starts the disc's title (\Device\CdRom0\default.xbe) as the drive starts one, after MountDiscImage: the launch
+// data names no launching title, so a launcher carrying a game's certificate does not look like the game itself
+// relaunching. Does not return.
+[[noreturn]] void LaunchDisc();
+
+// --- The dashboard and the power
+
 // Ends the running title and opens the dashboard at page. Does not return.
 [[noreturn]] void LaunchDashboard(DashboardPage page);
 

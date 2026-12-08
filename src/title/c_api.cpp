@@ -18,6 +18,11 @@ static_assert(XODK_TITLE_LAUNCH_DATA_BYTES == title::LAUNCH_DATA_BYTES);
 static_assert(XODK_TITLE_LAUNCH_KIND_BY_TITLE == static_cast<uint32_t>(title::LaunchKind::BY_TITLE));
 static_assert(XODK_TITLE_LAUNCH_KIND_BY_DASHBOARD == static_cast<uint32_t>(title::LaunchKind::BY_DASHBOARD));
 static_assert(XODK_TITLE_LAUNCH_KIND_UNKNOWN == static_cast<uint32_t>(title::LaunchKind::UNKNOWN));
+static_assert(XODK_TITLE_DISC_IMAGE_SUCCESS == static_cast<uint32_t>(title::DiscImageResult::SUCCESS));
+static_assert(XODK_TITLE_DISC_IMAGE_INVALID_PATH == static_cast<uint32_t>(title::DiscImageResult::INVALID_PATH));
+static_assert(XODK_TITLE_DISC_IMAGE_NOT_FOUND == static_cast<uint32_t>(title::DiscImageResult::NOT_FOUND));
+static_assert(XODK_TITLE_DISC_IMAGE_NO_DEVICE == static_cast<uint32_t>(title::DiscImageResult::NO_DEVICE));
+static_assert(XODK_TITLE_DISC_IMAGE_FAILED == static_cast<uint32_t>(title::DiscImageResult::FAILED));
 static_assert(XODK_TITLE_DASHBOARD_PAGE_MAIN == static_cast<uint32_t>(title::DashboardPage::MAIN));
 static_assert(XODK_TITLE_DASHBOARD_PAGE_ERROR == static_cast<uint32_t>(title::DashboardPage::ERROR));
 static_assert(XODK_TITLE_DASHBOARD_PAGE_SAVED_GAMES == static_cast<uint32_t>(title::DashboardPage::SAVED_GAMES));
@@ -71,6 +76,26 @@ extern "C" bool xodk_title_launch(const char *path, const void *data)
 extern "C" void xodk_title_launch_dashboard(xodk_title_dashboard_page page)
 {
     title::LaunchDashboard(static_cast<title::DashboardPage>(page));
+}
+
+extern "C" const char *xodk_title_describe_disc_image_result(xodk_title_disc_image_result result)
+{
+    return title::DescribeDiscImageResult(static_cast<title::DiscImageResult>(result));
+}
+
+extern "C" xodk_title_disc_image_result xodk_title_mount_disc_image(const char *path)
+{
+    return static_cast<xodk_title_disc_image_result>(title::MountDiscImage(path));
+}
+
+extern "C" xodk_title_disc_image_result xodk_title_unmount_disc_image(void)
+{
+    return static_cast<xodk_title_disc_image_result>(title::UnmountDiscImage());
+}
+
+extern "C" void xodk_title_launch_disc(void)
+{
+    title::LaunchDisc();
 }
 
 extern "C" void xodk_title_reboot(void)

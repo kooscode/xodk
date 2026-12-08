@@ -23,7 +23,7 @@ $(VSCODE_EXTENSION_COMPILED): $(VSCODE_EXTENSION_SOURCES) $(VSCODE_EXTENSION)/ts
 	$(QUIET)$(VSCODE_EXTENSION_BUILD)/node_modules/.bin/tsc -p $(VSCODE_EXTENSION)
 
 $(XODK_VSCODE_EXTENSION): $(VSCODE_EXTENSION_COMPILED) $(VSCODE_EXTENSION)/make_vsix.py $(VSCODE_EXTENSION)/README.md \
-                          $(XODK)/tools/xodk/xodk.py $(XODK)/LICENSES/MIT.txt $(wildcard $(VSCODE_EXTENSION)/media/*.png)
+                          $(XODK)/tools/xodk/xodk.py $(XODK)/tools/xodk/isonator.py $(XODK)/LICENSES/MIT.txt $(wildcard $(VSCODE_EXTENSION)/media/*.png)
 	@mkdir -p $(@D)
 	@echo "[ VSIX ] xodk.vsix"
 	$(QUIET)python3 -I $(VSCODE_EXTENSION)/make_vsix.py $(VSCODE_EXTENSION) $(VSCODE_EXTENSION_BUILD)/out $(XODK)/tools/xodk/xodk.py \

@@ -3540,6 +3540,20 @@ def vscode(arguments):
         say(f"wrote {target}")
 
 
+def load_isonator():
+    """isonator.py beside this file (bin/ in an SDK, tools/xodk/ in the source tree), loaded by its path: Python run
+    with -I does not look beside the script. None when it is not there (a copy of the tool on its own): every other
+    command still works."""
+    import importlib.util
+    path = pathlib.Path(__file__).resolve().parent / "isonator.py"
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location("xodk_isonator", path)
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
 def main():
     parser = argparse.ArgumentParser(prog="xodk", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -3633,6 +3647,14 @@ def main():
         if name in ("launch", "delete"):
             sub.add_argument("name", help="the dev build's folder name" + (", or the path of an XBE or a folder on the console" if name == "launch" else ""))
         sub.set_defaults(run=run)
+
+    isonator = load_isonator()
+    if isonator is not None:
+        isonator_parser = commands.add_parser("isonator", help="disc images (XISO) and a launcher beside each, so dashboards list and start the title",
+                                              description=isonator.__doc__.split("\n\n")[0], epilog="\n\n".join(isonator.__doc__.split("\n\n")[1:]),
+                                              formatter_class=argparse.RawDescriptionHelpFormatter)
+        isonator.add_arguments(isonator_parser)
+        isonator_parser.set_defaults(run=isonator.run)
 
     xemu_parser = commands.add_parser("xemu", help="xemu for debugging")
     xemu_commands = xemu_parser.add_subparsers(dest="xemu_command", required=True)

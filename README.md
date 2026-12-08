@@ -33,6 +33,7 @@ nxdk-audio and dracc's xgu, and credits their authors throughout. Thank you.
 - **Files:** saves a power cut can't break, INI, JSON and zip.
 - **Title helpers:** sound effects, on-screen text and per-pass GPU timing.
 - **Network:** sockets, TLS and HTTPS.
+- **Disc images:** `make iso` makes a folder dashboards list as the title, its image mounted and started on OXOS.
 - **Performance guide:** real-console timings, plus the GPU traps xemu misses ([`PERFORMANCE.md`](sdk/PERFORMANCE.md), with an
   [effects cookbook](sdk/docs/effects.md)).
 - **Built for AI agents:** steering docs ([`CLAUDE.md`](sdk/CLAUDE.md)) to build, run, play and debug performant titles on their own.

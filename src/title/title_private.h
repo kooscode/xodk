@@ -20,4 +20,17 @@ static_assert(offsetof(LAUNCH_DATA_PAGE, LaunchData) == LAUNCH_PAGE_BYTES - 3072
 // one. Null when no memory is left.
 [[nodiscard]] PLAUNCH_DATA_PAGE GetLaunchPage();
 
+// Converts path to a kernel path in kernelPath (size bytes), with '\' separators. Takes, besides kernel paths
+// ("\Device\..."), which are kept:
+//   C:\folder\file          a drive path
+//   \\.\C:\folder\file      a Win32 device path
+//   \??\C:\folder\file      a kernel drive path
+//   .\folder\file, \folder\file, folder\file
+//                           relative to the running title's folder
+// Forward slashes work as separators everywhere.
+[[nodiscard]] bool ConvertToKernelPath(const char *path, char *kernelPath, size_t size);
+
+// Whether a file exists at kernelPath.
+[[nodiscard]] bool FileExists(const char *kernelPath);
+
 }  // namespace xodk::title

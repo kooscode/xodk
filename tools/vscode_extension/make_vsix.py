@@ -72,7 +72,9 @@ def main():
     files = {"extension/package.json": json.dumps(package, indent=4).encode() + b"\n",
              "extension/README.md": (source / "README.md").read_bytes(),
              "extension/LICENSE.txt": licence.read_bytes(),
-             "extension/tool/xodk.py": tool.read_bytes()}
+             "extension/tool/xodk.py": tool.read_bytes(),
+             # The tool loads its isonator command from beside it.
+             "extension/tool/isonator.py": (tool.parent / "isonator.py").read_bytes()}
     for script in sorted(compiled.glob("*.js")):
         files[f"extension/out/{script.name}"] = script.read_bytes()
     for picture in sorted((source / "media").glob("*.png")):

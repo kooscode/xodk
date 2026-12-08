@@ -48,7 +48,7 @@ int main()
 |---|---|
 | `make` | `build/xbox/default.xbe` beside the title's data files: copy `build/xbox/` to the console, or run it in xemu |
 | | `build/bin/`: the objects and `main.exe` (the same image with DWARF debug information) |
-| `make iso` | `build/<XODK_TITLE>.iso` of everything in `build/xbox/`, spaces as underscores (`build/My_Title.iso`) |
+| `make iso` | a folder dashboards list as the title, `build/<XODK_TITLE>/` (spaces as underscores): `My_Title.iso` of everything in `build/xbox/`, and beside it the launcher (`default.xbe`) that mounts it as the disc and starts it (`xodk isonator`; a kernel with a virtual disc device, as OXOS's) |
 | `make XODK_DEBUG=yes` | the debug build in `build/debug/` ([debugging](docs/debugging.md)) |
 
 - Assets: copy or symlink them into `build/xbox/`, or list them in `XODK_DISC_FILES`.
@@ -78,7 +78,8 @@ xodk/
   share/          certificates/mozilla_ca_bundle.pem: the certificate authorities for HTTPS (XODK_CA_BUNDLE = yes puts it on the disc)
   vscode/         the VS Code files `make vscode` puts in a title's .vscode/ (manual/: `make vscode_manual`, without the extension)
   samples/        one complete title per folder; make in its folder builds it
-  tools/          XODK Dash, the debug dashboard (source and its prebuilt xodk_dash.xbe)
+  tools/          XODK Dash, the debug dashboard (source and its prebuilt xodk_dash.xbe), and isonator/, the launcher `make iso` and
+                  `xodk isonator` put beside disc images (source and its prebuilt isonator_launcher.xbe)
   docs/           the topic pages ("More" below)
   source/         cxbe's source (GPL-2.0-or-later), shipped beside its binary
   LICENSE         XODK's licence (MIT) and its copyright holders
@@ -145,6 +146,7 @@ and exceptions when the Makefile sets `XODK_EXCEPTIONS := yes` ([porting](docs/p
 | [`CLAUDE.md`](CLAUDE.md) | the guide for AI coding agents: the console, the performance rules, and building, deploying, playing, screenshotting and debugging titles from a terminal, lights-off |
 | [`samples/README.md`](samples/README.md) | every sample with its screenshot; each sample's own README says what it shows |
 | `tools/xodk_dash/README.md` | XODK Dash, the debug dashboard |
+| `tools/isonator/README.md` | disc images and their launcher: `make iso`, `xodk isonator` |
 
 ## Licence
 

@@ -62,6 +62,7 @@ These came into XODK and are now XODK code in C++23; their authors stay in the S
 | dracc/xgu, Ryzee119's copy (9cac8b0): NV2A method builder | MIT | merged into `src/graphics/gpu/push_buffer.hpp` / `.h` |
 | Mesa nouveau (nv10_state_tnl.c, Francisco Jerez): spot light coefficients | MIT | `src/graphics/gpu/lighting_curves.cpp` |
 | Mesa nouveau: texture swizzling | MIT | `src/graphics/gpu/swizzle` |
+| OXOS (kooscode/oxos, its maintainer's own code, released under MIT for XODK): oxos_isonator and the ISO launcher | MIT | `tools/xodk/isonator.py` (`xodk isonator`), `sdk/tools/isonator`, `src/title/disc_images.cpp`. The virtual disc device's control codes and request layout are an interface, used for compatibility only, no code taken: the codes and `\Device\CdRom1` of NKPatcher's virtual drive (rmenhal, GPL-2.0), and the 0x4C-byte request Hermes (Team Resurgent, GPL-3.0) sends |
 | Voxel9/xbox-xgu-examples (80a98aa): bumpenv_ripple | CC0-1.0 | `sdk/samples/graphics_gpu/gpu_bumpenv_ripple`, its Cg and nvparse shaders rewritten as vs.1.1 and ps.1.1 text; the repository's LGPL `common/swizzle.*` was not taken (XODK's own swizzle is used) |
 
 Removed on the way in, and not to come back:

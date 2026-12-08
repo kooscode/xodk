@@ -29,7 +29,8 @@
 #         vscode/    the VS Code files `make vscode` copies into a title's .vscode/ (launch, tasks and settings for debugging)
 #         samples/   the samples by section (basics/, system/, graphics_opengl/, ...), each built with make in its folder
 #         tools/     the console-side tools, built like the samples: xodk_dash/ (XODK Dash, the debug dashboard), with its
-#                    XBE prebuilt as tools/xodk_dash/xodk_dash.xbe (make dash)
+#                    XBE prebuilt as tools/xodk_dash/xodk_dash.xbe (make dash), and isonator/ (the launcher `xodk isonator`
+#                    puts beside disc images) prebuilt as tools/isonator/isonator_launcher.xbe (make isonator)
 
 XODK_PACKAGE := $(XODK_BUILD)/sdk
 XODK_SDK := $(XODK_PACKAGE)/xodk
@@ -152,7 +153,10 @@ $(XODK_SDK)/make/print_flags.mk: $(XODK)/sdk/print_flags.mk
 $(XODK_HOST_TOOLS)/check_kernel_imports.py $(XODK_HOST_TOOLS)/compact_unwind_tables.py: $(XODK_HOST_TOOLS)/%: $(XODK)/tools/%
 	@mkdir -p $(@D)
 	$(QUIET)cp -p $< $@
-$(XODK_HOST_TOOLS)/xodk: $(XODK)/tools/xodk/xodk.py
+$(XODK_HOST_TOOLS)/xodk: $(XODK)/tools/xodk/xodk.py $(XODK_HOST_TOOLS)/isonator.py
+	@mkdir -p $(@D)
+	$(QUIET)cp -p $< $@
+$(XODK_HOST_TOOLS)/isonator.py: $(XODK)/tools/xodk/isonator.py
 	@mkdir -p $(@D)
 	$(QUIET)cp -p $< $@
 $(XODK_HOST_TOOLS)/xodk-%: $(XODK)/sdk/bin/xodk-%
@@ -202,7 +206,7 @@ sdk_folders:
 	$(QUIET)cp -p $(XODK)/third_party/ca_certificates/cacert.pem $(XODK_SDK)/share/certificates/mozilla_ca_bundle.pem
 	$(QUIET)rsync -a --delete --exclude build/ --exclude .vscode/ $(XODK)/sdk/samples/ $(XODK_SDK)/samples/
 	$(QUIET)rsync -a --delete $(XODK)/sdk/vscode/ $(XODK_SDK)/vscode/
-	$(QUIET)rsync -a --delete --exclude build/ --exclude .vscode/ --exclude xodk_dash.xbe --exclude xodk_dash.version $(XODK)/sdk/tools/ $(XODK_SDK)/tools/
+	$(QUIET)rsync -a --delete --exclude build/ --exclude .vscode/ --exclude xodk_dash.xbe --exclude xodk_dash.version --exclude isonator_launcher.xbe $(XODK)/sdk/tools/ $(XODK_SDK)/tools/
 	$(QUIET)rm -rf $(XODK_SDK)/vscode_extension
 	$(QUIET)cp -p $(XODK)/package/README.md $(XODK_PACKAGE)/README.md
 	$(QUIET)rsync -a --delete --exclude build/ --exclude .vscode/ $(XODK)/package/hello_world/ $(XODK_PACKAGE)/hello_world/
@@ -221,7 +225,7 @@ check_agent_guide: sdk
 	$(QUIET)python3 -I $(XODK)/tools/check_agent_guide.py $(XODK)/sdk/CLAUDE.md $(XODK_SDK) $(XODK)/tools/xodk/xodk.py
 
 .PHONY: package
-package: sdk dash vscode_extension
+package: sdk dash isonator vscode_extension
 ifeq ($(VERSION),)
 	$(error make package needs VERSION=X.Y.Z)
 endif

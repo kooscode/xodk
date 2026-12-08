@@ -31,6 +31,14 @@ typedef enum xodk_title_dashboard_page {
     XODK_TITLE_DASHBOARD_PAGE_NETWORK = 6,
 } xodk_title_dashboard_page;
 
+typedef enum xodk_title_disc_image_result {
+    XODK_TITLE_DISC_IMAGE_SUCCESS = 0,
+    XODK_TITLE_DISC_IMAGE_INVALID_PATH = 1,
+    XODK_TITLE_DISC_IMAGE_NOT_FOUND = 2,
+    XODK_TITLE_DISC_IMAGE_NO_DEVICE = 3,
+    XODK_TITLE_DISC_IMAGE_FAILED = 4,
+} xodk_title_disc_image_result;
+
 #define XODK_TITLE_LAUNCH_DATA_BYTES 3072
 #define XODK_TITLE_NAME_CHARACTERS 40
 
@@ -49,6 +57,10 @@ bool xodk_title_find_section(const char *name, xodk_title_section *section);
 xodk_title_launch_kind xodk_title_get_launch_data(const uint8_t **data);
 bool xodk_title_launch(const char *path, const void *data);
 __attribute__((noreturn)) void xodk_title_launch_dashboard(xodk_title_dashboard_page page);
+const char *xodk_title_describe_disc_image_result(xodk_title_disc_image_result result);
+xodk_title_disc_image_result xodk_title_mount_disc_image(const char *path);
+xodk_title_disc_image_result xodk_title_unmount_disc_image(void);
+__attribute__((noreturn)) void xodk_title_launch_disc(void);
 __attribute__((noreturn)) void xodk_title_reboot(void);
 __attribute__((noreturn)) void xodk_title_power_off(void);
 

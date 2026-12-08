@@ -5,8 +5,10 @@
 #     include path/to/xodk/xodk.mk         this file, in the folder the SDK was unzipped to
 #
 # `make` builds build/xbox/: the title as it goes on a disc or into a folder on the console (default.xbe and the title's
-# data files; anything else put there, copied or symlinked, goes along). `make iso` makes build/<XODK_TITLE>.iso of
-# everything in build/xbox/ (spaces as underscores: My_Title.iso), and `make deploy` sends build/xbox/ to the console.
+# data files; anything else put there, copied or symlinked, goes along). `make iso` makes a folder dashboards list as
+# the title: build/<XODK_TITLE>/ with <XODK_TITLE>.iso of everything in build/xbox/ (spaces as underscores:
+# My_Title/My_Title.iso) and the isonator launcher beside it as default.xbe, which mounts the image as the console's
+# disc and starts it (kernels with a virtual disc device, as OXOS's), and `make deploy` sends build/xbox/ to the console.
 # Everything else goes into build/bin/: the objects, and main.exe, the same image with its DWARF debug information, for
 # the debugger. build/ is beside the title's Makefile unless XODK_BUILD_DIR names another folder (relative to the
 # Makefile's, or absolute); `make print-xbox-dir`, `make print-iso` and `make print-symbols` print the paths. `make clean` removes
@@ -163,7 +165,7 @@ ISO_NAME := $(subst &,_,$(subst ;,_,$(subst |,_,$(subst $$,_,$(subst <,_,$(subst
 XODK_QUOTE_ESCAPED := '\''
 XODK_TITLE_WORD := '$(subst ',$(XODK_QUOTE_ESCAPED),$(strip $(XODK_TITLE)))'
 
-ISO := $(OUTPUT)/$(ISO_NAME).iso
+ISO := $(OUTPUT)/$(ISO_NAME)/$(ISO_NAME).iso
 DISC_FILES := $(addprefix $(XBOX_DIR)/,$(XODK_DISC_FILES)) $(if $(filter yes,$(XODK_CA_BUNDLE)),$(XBOX_DIR)/ca_bundle.pem)
 TEXTURES := $(addprefix $(XBOX_DIR)/,$(addsuffix .dds,$(basename $(XODK_TEXTURES))))
 
@@ -242,7 +244,9 @@ $(foreach extension,png PNG jpg JPG jpeg JPEG bmp BMP tga TGA,$(eval $(call XODK
 $(ISO): $(XBOX_DIR)/default.xbe $(DISC_FILES) $(TEXTURES) $(EXTRACT_XISO)
 	@echo '[ ISO  ] $(ISO_NAME).iso'
 	$(QUIET)rm -rf '$(BUILD)/iso' && { cp -RlL '$(XBOX_DIR)' '$(BUILD)/iso' 2>/dev/null || { rm -rf '$(BUILD)/iso' && cp -RL '$(XBOX_DIR)' '$(BUILD)/iso'; }; }
+	$(QUIET)rm -rf '$(@D)' && mkdir -p '$(@D)'
 	$(QUIET)'$(EXTRACT_XISO)' -c '$(BUILD)/iso' '$@' >/dev/null && rm -rf '$(BUILD)/iso'
+	$(QUIET)python3 -I '$(XODK_HOST_TOOLS)/xodk' isonator '$@' >/dev/null
 
 clean:
 	rm -rf $(XODK_BUILD_ROOT)

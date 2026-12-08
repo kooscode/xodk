@@ -23,6 +23,9 @@ namespace xodk::title {
 
 namespace {
 
+// The ID a launch page carries for a disc started as the drive starts one: no launching title's (LaunchDisc).
+constexpr DWORD NO_LAUNCHING_TITLE = 0xFFFF0002;
+
 // The dashboard with the online pages, which the dashboard pages from NETWORK on are in when it is installed.
 constexpr const char *ONLINE_DASHBOARD_PATH = "\\Device\\Harddisk0\\Partition2\\XODash\\xonlinedash.xbe";
 
@@ -59,14 +62,8 @@ bool IsSeparator(char character)
     return character == '\\' || character == '/';
 }
 
-// Converts path to a kernel path in kernelPath (size bytes), with '\' separators. Takes, besides kernel paths
-// ("\Device\..."), which are kept:
-//   C:\folder\file          a drive path
-//   \\.\C:\folder\file      a Win32 device path
-//   \??\C:\folder\file      a kernel drive path
-//   .\folder\file, \folder\file, folder\file
-//                           relative to the running title's folder
-// Forward slashes work as separators everywhere.
+}  // namespace
+
 bool ConvertToKernelPath(const char *path, char *kernelPath, size_t size)
 {
     const char *folder = nullptr;
@@ -109,7 +106,6 @@ bool ConvertToKernelPath(const char *path, char *kernelPath, size_t size)
     return true;
 }
 
-// Whether a file exists at kernelPath.
 bool FileExists(const char *kernelPath)
 {
     ANSI_STRING path;
@@ -123,6 +119,8 @@ bool FileExists(const char *kernelPath)
     NtClose(file);
     return true;
 }
+
+namespace {
 
 // The launch data page, emptied and kept across the next quick reboot, with launchType and the running title's
 // identifier. Null when there is no memory for it.
@@ -167,6 +165,19 @@ bool LaunchTitle(const char *path, const void *data)
         memcpy(page->LaunchData, data, LAUNCH_DATA_BYTES);
     HalReturnToFirmware(HalQuickRebootRoutine);
     return false;
+}
+
+void LaunchDisc()
+{
+    PLAUNCH_DATA_PAGE page = PrepareLaunchPage(LDT_TITLE);
+    if (page != nullptr) {
+        // Not the running title's ID: a launcher carrying a game's certificate would make the game see its own ID
+        // with no data, which a game takes for a return from its own relaunch.
+        page->Header.dwTitleId = NO_LAUNCHING_TITLE;
+        strcpy(page->Header.szLaunchPath, "\\Device\\CdRom0;default.xbe");
+        HalReturnToFirmware(HalQuickRebootRoutine);
+    }
+    __builtin_unreachable();
 }
 
 void LaunchDashboard(DashboardPage dashboardPage)

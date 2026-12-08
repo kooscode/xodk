@@ -116,7 +116,8 @@ on a console (what changed, the numbers, which title), so title developers and l
   `clang-21 lld-21 llvm-21`), else Homebrew `llvm@21`, or `XODK_LLVM`. Target `i686-pc-windows-gnu -march=pentium3`, -O2, no LTO. The LLVM
   runtimes come from the release source tarball (SHA-256 in `make/llvm_runtimes.mk`); XODK's two libc++ patches are in `make/libcxx/`.
 - A title builds into `build/xbox/` (`default.xbe` and its data files; anything copied or symlinked there goes along), `make iso` makes
-  `build/<XODK_TITLE>.iso` of that folder (spaces and `,()/\:*?"'` as underscores), and `build/bin/` holds the rest (objects, `main.exe`,
+  `build/<XODK_TITLE>/` with `<XODK_TITLE>.iso` of that folder (spaces, `,()/\:*?"'` and shell characters as underscores) and the
+  isonator launcher beside it as `default.xbe`, and `build/bin/` holds the rest (objects, `main.exe`,
   `main.elf`). Debug builds (`XODK_DEBUG=yes`) go to `build/debug/` the same way. "disc" stays the name for disc-image ideas
   (`XODK_DISC_FILES`).
 - XODK publishes its own releases (github.com/kooscode/xodk/releases): the SDK zip, tagged `vX.Y.Z`, with the OXOS it was tested

@@ -97,5 +97,13 @@ status = xodk.parse_status_line("oxos_gdb name=a ip=1.2.3.4 port=2159 attached=1
 check(status.get("held") == "1" and status.get("peer") == "1.2.3.5" and status.get("title_name") == "My Title"
       and status.get("title", "").endswith("a b\\default.xbe"), "the status line with peer, held and a title path with spaces")
 
+# A copy of the tool on its own (VS Code's extension carried one without isonator.py) still runs its other commands.
+import shutil
+import subprocess
+with tempfile.TemporaryDirectory() as folder:
+    shutil.copy(TOOL, folder)
+    alone = subprocess.run([sys.executable, "-I", os.path.join(folder, "xodk.py"), "status", "--help"], capture_output=True, text=True, timeout=60)
+    check(alone.returncode == 0, f"the tool runs without isonator.py beside it ({alone.stderr.strip()[-200:]})")
+
 print(f"xodk_tool_host: done, {failures} failed", flush=True)
 sys.exit(1 if failures else 0)
