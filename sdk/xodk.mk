@@ -150,13 +150,19 @@ $(TITLE_OBJECTS): EXTRA_CXXFLAGS := $(TITLE_EXCEPTIONS) $(XODK_CXXFLAGS_EXTRA)
 XODK_THREAD_STACK_SIZE ?= 131072
 
 XBOX_DIR := $(OUTPUT)/xbox
-# The disc image is named after the title, with spaces and the characters a file name cannot hold made underscores.
+# The disc image is named after the title, with spaces, the characters a file name cannot hold and those a shell reads
+# (& ; | $ < > ` !) made underscores.
 XODK_SPACE := $(subst ,, )
 XODK_COMMA := ,
 XODK_OPEN := (
 XODK_CLOSE := )
 ISO_NAME := $(subst /,_,$(subst \,_,$(subst :,_,$(subst *,_,$(subst ?,_,$(subst ",_,$(subst ',_,$(strip $(XODK_TITLE)))))))))
 ISO_NAME := $(subst $(XODK_SPACE),_,$(subst $(XODK_COMMA),_,$(subst $(XODK_OPEN),_,$(subst $(XODK_CLOSE),_,$(ISO_NAME)))))
+ISO_NAME := $(subst &,_,$(subst ;,_,$(subst |,_,$(subst $$,_,$(subst <,_,$(subst >,_,$(subst `,_,$(subst !,_,$(ISO_NAME)))))))))
+# The title's name as one shell word, for recipes (a ' inside it closed and reopened around an escaped one).
+XODK_QUOTE_ESCAPED := '\''
+XODK_TITLE_WORD := '$(subst ',$(XODK_QUOTE_ESCAPED),$(strip $(XODK_TITLE)))'
+
 ISO := $(OUTPUT)/$(ISO_NAME).iso
 DISC_FILES := $(addprefix $(XBOX_DIR)/,$(XODK_DISC_FILES)) $(if $(filter yes,$(XODK_CA_BUNDLE)),$(XBOX_DIR)/ca_bundle.pem)
 TEXTURES := $(addprefix $(XBOX_DIR)/,$(addsuffix .dds,$(basename $(XODK_TEXTURES))))
@@ -195,10 +201,10 @@ $(BUILD)/main.exe: $(TITLE_OBJECTS) $(XODK_LINKED) $(XODK_LIBRARIES_EXTRA) $(XOD
 $(XBOX_DIR)/default.xbe: $(BUILD)/main.exe $(CXBE)
 	@mkdir -p $(@D)
 	@echo "[ XBE  ] default.xbe"
-	$(if $(XODK_TITLE_ID),,@echo "warning: XODK_TITLE_ID is not set, so $(XODK_TITLE) shares the saves folder FFFF0002 with every title without one;" \
+	$(if $(XODK_TITLE_ID),,@echo "warning: XODK_TITLE_ID is not set, so" $(XODK_TITLE_WORD) "shares the saves folder FFFF0002 with every title without one;" \
 	    "set XODK_TITLE_ID := XX-NNN (two letters and a number) or eight hex digits before including xodk.mk" >&2)
 	$(QUIET)$(OBJCOPY) --strip-debug $< $(BUILD)/main_stripped.exe
-	$(QUIET)$(CXBE) -OUT:$@ -TITLE:'$(XODK_TITLE)' $(if $(XODK_TITLE_ID),-TITLEID:'$(XODK_TITLE_ID)') \
+	$(QUIET)$(CXBE) -OUT:$@ -TITLE:$(XODK_TITLE_WORD) $(if $(XODK_TITLE_ID),-TITLEID:'$(XODK_TITLE_ID)') \
 	    $(if $(filter yes,$(XODK_MEMORY_128MB)),-LIMIT64MB:no) $(BUILD)/main_stripped.exe >/dev/null
 
 # Mozilla's certificate authorities, a data file of their own licence (MPL-2.0) beside the title's code.
@@ -234,9 +240,9 @@ $(foreach extension,png PNG jpg JPG jpeg JPEG bmp BMP tga TGA,$(eval $(call XODK
 # hand are not known to make.
 .PHONY: $(ISO)
 $(ISO): $(XBOX_DIR)/default.xbe $(DISC_FILES) $(TEXTURES) $(EXTRACT_XISO)
-	@echo "[ ISO  ] $(ISO_NAME).iso"
-	$(QUIET)rm -rf $(BUILD)/iso && { cp -RlL $(XBOX_DIR) $(BUILD)/iso 2>/dev/null || { rm -rf $(BUILD)/iso && cp -RL $(XBOX_DIR) $(BUILD)/iso; }; }
-	$(QUIET)$(EXTRACT_XISO) -c $(BUILD)/iso $@ >/dev/null && rm -rf $(BUILD)/iso
+	@echo '[ ISO  ] $(ISO_NAME).iso'
+	$(QUIET)rm -rf '$(BUILD)/iso' && { cp -RlL '$(XBOX_DIR)' '$(BUILD)/iso' 2>/dev/null || { rm -rf '$(BUILD)/iso' && cp -RL '$(XBOX_DIR)' '$(BUILD)/iso'; }; }
+	$(QUIET)'$(EXTRACT_XISO)' -c '$(BUILD)/iso' '$@' >/dev/null && rm -rf '$(BUILD)/iso'
 
 clean:
 	rm -rf $(XODK_BUILD_ROOT)
