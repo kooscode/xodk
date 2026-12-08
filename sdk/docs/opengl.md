@@ -10,7 +10,10 @@ on the same core. `src/engines/opengl/README.md` in XODK's source has the full l
   masks, matrix stacks, immediate mode, client arrays, buffer objects, display lists, every primitive mode and array type,
   depth and two-sided stencil tests, culling, blending, the alpha test, logic operations, `glReadPixels`, `glGet*`,
   `glGetError`.
-- **Fixed function:** lighting, fog, texture coordinate generation, clip planes, points, lines, polygon modes.
+- **Fixed function:** lighting, fog, texture coordinate generation, clip planes, points, lines, polygon modes. Clip
+  planes clip ARB vertex programs' draws too: XODK adds the distances to the planes to the program, from its clip-space
+  position, so the program must put the projection last (`state.matrix.mvp`); NV programs and `ARB_position_invariant`
+  ones are not clipped (said once on the debug output).
 - **Point sprites** (ARB_point_sprite, ARB_point_parameters): `GL_COORD_REPLACE` works on texture units 0 and 3 only;
   points are at most 63 pixels.
 - **Textures:** 1D, 2D, 3D, cube maps and rectangles in every NV2A format (DXT1/3/5, palettes, non-power-of-two sides),
@@ -20,6 +23,9 @@ on the same core. `src/engines/opengl/README.md` in XODK's source has the full l
 - **Render to texture and more:** framebuffer objects, depth textures and shadow maps (ARB_shadow), multisampling,
   occlusion queries, timer queries (EXT_timer_query, ARB_timer_query), NV_fence, `GL_OUT_OF_MEMORY`.
 - A capability XODK does not apply is recorded by `glEnable` and named once on the debug output.
+- **Errors say where:** a command that fails does nothing and records its error for `glGetError`, and the first error
+  from each place goes on the debug output: `OpenGL: GL_INVALID_VALUE in glSecondaryColorPointer (line 203); the
+  command did nothing`. Read `xodk log` when something is not drawn.
 
 ## Context attributes
 

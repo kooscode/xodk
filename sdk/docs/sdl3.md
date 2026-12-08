@@ -84,6 +84,9 @@ Set with `SDL_SetHint` before `SDL_Init`, except where noted.
 ## The renderer and your own GPU code
 
 - The default renderer is `xodk_nv2a`, drawing with the NV2A. SDL's software renderer is there for `SDL_CreateSoftwareRenderer`.
+- It draws textured, blended sprites: right for menus and simple 2D. A 2D title that wants light, glow, distortion or
+  bloom draws with OpenGL in an orthographic projection, where the register combiners, texture shaders and render
+  targets are ([`effects.md`](effects.md)).
 - It publishes its GPU handles as properties, so SDL drawing mixes with `xodk::graphics::gpu` code:
 
 | Property | On | Type | Holds |

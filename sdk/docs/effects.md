@@ -6,7 +6,9 @@ how to measure, [`opengl.md`](opengl.md) what the OpenGL has.
 
 **Fixed function is the baseline, not the goal.** Hardware lights, `GL_ADD` cube maps and plain blended passes are what
 any port gets; the NV2A's best pictures come from its register combiners, texture shaders and vertex programs, and they
-usually cost less than the extra passes fixed function needs for the same look.
+usually cost less than the extra passes fixed function needs for the same look. A title's pictures make or break it as
+much as its play: start a 3D title from "A default effects stack" below, give every surface a look from this page, and
+spend the frame's GPU time on them until a console says the frame is full.
 
 ## Choosing the feature
 
@@ -21,11 +23,13 @@ do (the frame statistics, [`opengl.md`](opengl.md); xemu writes no GPU times).
 | water, heat haze, ripples, glass | `NV_texture_shader` offset read (`GL_OFFSET_TEXTURE_2D_NV`, signed `GL_DSDT8_NV` offsets) | `gl_water`, `gl_post_effects` (haze), `graphics_gpu/gpu_bumpenv_ripple` | `gl_water` (16-bit, 1.6): the water, the lower half of the screen, 2.3 ms |
 | chrome, glossy reflections | cube map + `GL_REFLECTION_MAP` texture coordinates, the texture matrix turning them into the world | `gl_envmap` | measure |
 | a mirror floor or lake | the scene mirrored into a render target (or behind a stencil mask), front faces flipped, clip plane, lights set under the mirror | `gl_water`, `gl_stencil` | `neon_alley` puddle reflections 3.3 ms (16-bit, 256 x 128 target); `gl_water` 0.7 ms (512 x 256 target, 1.6) |
-| shadows | depth texture + `ARB_shadow`, drawn with `glPolygonOffset(2, 4)` | `gl_shadow`, `showcase/neon_alley` | measure (map and lookup pass) |
+| shadows | depth texture + `ARB_shadow`, drawn with `glPolygonOffset(2, 4)` | `gl_shadow`, `showcase/neon_alley` | one title's map of its whole world: 0.8 ms at 256 x 256, about 2 ms at 512 x 512 (a power-of-two depth target is not Z-culled) |
 | fog with light pools and neon | fog in the final combiner; added light faded to black by the fog | `showcase/neon_alley`, `gl_lighting` | `neon_alley` additive neon 0.8 ms (16-bit) |
 | sparks, smoke, dust | point sprites (`ARB_point_sprite`, units 0 and 3), or quads past 63 pixels | `gl_particles` | `gl_particles`' whole frame at 640 x 480 (32-bit, 1.6): 1.5 to 3.2 ms as the smoke grows |
 | depth of field | combiners mixing a sharp and a blurred picture by depth | `gl_post_effects` | measure |
 | skinned characters | matrix palette in a vertex program | `gl_skinning` | measure |
+| rim light, Fresnel edges on characters and water | a term the vertex program writes, added in the final combiner | "Rim light and Fresnel" below | one title's characters: 0.3 ms |
+| colour grading, contrast, vignette | the scene's light colours, and a multiplying pass over the grid cells that darken or tint | "Colour grading and vignette" below | one title's tinted outer-ring vignette: 0.45 ms (the whole 8 x 8 grid 1.0 ms) |
 | a full-screen layer | one blended pass | | about 3 ms in 32-bit, each extra texture unit about 1 ms more (1.6) |
 
 ## Hardware rules these rely on
@@ -49,6 +53,17 @@ From [`PERFORMANCE.md`](../PERFORMANCE.md) section 9 and the samples; xemu check
 - **Z-cull** needs 24-bit depth (`SDL_GL_DEPTH_SIZE` 24, stencil 8); 16-bit depth turns it off. Draw opaque geometry
   front to back, the sky last; keep `GL_KEEP` as the stencil-fail operation.
 - **Never read a picture back on the CPU** to hand it to the next effect: draw it into a render target.
+- **What a vertex program can hand the combiners:** the primary colour (RGB and alpha), the secondary colour's RGB and
+  the four texture coordinate sets (through texture shader stages or the textures they read). The secondary colour's
+  alpha is not free: the NV2A carries the fog there, and on a console it reads as about 1. When the colours run out,
+  fold scalars into vectors: scale the light's tangent-space direction by its fall-off, so one dot product gives the
+  lit amount and the primary alpha stays free for a fade or a Fresnel term.
+- **`glSecondaryColorPointer` takes 3 components only** (size 4 is `GL_INVALID_VALUE` and leaves the array as it was),
+  and 3-byte colours are converted on the CPU: pass per-vertex extras as a float texture coordinate.
+- **User clip planes and vertex programs:** the NV2A clips through texture stages, which read the coordinates a program
+  writes; XODK adds the distances to the planes to ARB programs that put the projection last (`state.matrix.mvp`). An
+  NV program, a position-invariant one or one with no constants left is not clipped: clip by alpha test instead
+  ("Planar floor reflection").
 
 ## Per-pixel diffuse and specular with a normal map
 
@@ -131,6 +146,12 @@ glFinalCombinerInputNV(GL_VARIABLE_G_NV, GL_ZERO, GL_UNSIGNED_INVERT_NV, GL_ALPH
 - More lights: `neon_alley` lights its walls with a lamp, a second coloured light (its vector in the secondary colour),
   a shadow map and fog in the same eight stages.
 - Every combiner call other than constants rebuilds the set-up (about 110 push buffer words): set it once per material.
+- **More terms in eight stages:** once a stage has read them, the secondary colour and the texture registers
+  (`GL_SECONDARY_COLOR_NV`, `GL_TEXTURE0_ARB`...) can take a stage's output like the spare registers. That is how
+  diffuse, a bump-mapped key light, specular, a shadow and fog fit one pass.
+- **No normal maps in the art:** make them from its pictures at load or build time, the brightness as height (slopes
+  of neighbouring pixels): mortar and cracks sink, faces bulge. It suits pixel art and tiles well; a flat surface
+  beside bump-mapped ones looks unfinished.
 
 ## Emissive glow and bloom
 
@@ -369,6 +390,9 @@ void DrawReflection(const Target &target, const Matrix4 &view, Vector3 eye, GLui
   marked, then clear depth and stencil together (so the depth buffer is stored compressed again) and draw the room.
 - A power-of-two target (512 x 256) reads in 0 to 1 units; it need not be the screen's shape, as the lookup is by screen
   place. Half or quarter of the screen is plenty under ripples.
+- **Drawn with vertex programs**, the clip plane works for ARB programs (above). Where it cannot (NV programs, or a
+  clip plane stage the textures need), have the program put the signed distance to the plane into the primary colour's
+  alpha, `0.5 + k (y - h)`, and alpha-test at 0.5 (`glAlphaFunc(GL_GEQUAL, 0.5f)`), which cuts exactly at the plane.
 
 ## Shadows
 
@@ -491,6 +515,75 @@ void DrawParticles()
 - Overdraw is the cost: many large blended particles near the camera fill the screen many times. Fade them out near the
   camera, skip the faintest, or draw them into a small target and add it once (as the glow).
 
+## Rim light and Fresnel
+
+A bright edge where a surface turns away from the eye separates characters from the background and makes water and
+glass read as such. The vertex program works out `1 - N.E` (the normal against the direction to the eye, both in the
+same space), squares it once or twice for a tighter edge, scales it by a colour (the sky's, the key light's) and writes
+it to the secondary colour's RGB (not its alpha, which carries the fog); the final combiner adds it (`GL_SPARE0_PLUS_SECONDARY_COLOR_NV`, or the E x F product).
+Per vertex is enough on characters; on water, mix the reflection over the refraction by the same term instead of adding
+it. It costs a few vertex program instructions and no texture read: 0.3 ms for one title's characters with their
+specular.
+
+## Colour grading and vignette
+
+A title gets its mood from its colours: warm highlights, cool shadows, deep blacks, an edge that falls into darkness.
+An additive bloom (`glBlendFunc(GL_ONE, GL_ONE)`) can only add light: it cannot tint, darken or add contrast to the scene
+under it. Grading the whole scene through a render target means a full-frame copy, costly at 720p. The cheap ways:
+
+- **Tint in the light:** fold the grade into the scene's own light, fog and ambient colours (warm key light, cool
+  ambient). Changing them is a few constants a frame, and every surface follows.
+- **Vignette and local tint by a multiplying pass:** `glBlendFunc(GL_ZERO, GL_SRC_COLOR)` over a grid of quads (8 x 8)
+  whose vertex colours carry the darkening and the tint, with no texture, drawn only over the cells whose colours are not
+  1 (the outer ring for a vignette). One title tinted each level this way for 0.45 ms at 720p; the whole grid cost 1.0 ms.
+- **Fades and flashes** with the same pass's colours, or a combiner constant (`GL_CONSTANT_COLOR0_NV`, 21 push buffer
+  words alone) in passes the title draws anyway.
+
+## Life: motion that costs next to nothing
+
+A still picture reads as cheap; a world that moves reads as rich. Most motion is a change of a matrix or a constant, a
+few push buffer words each:
+
+- Scroll textures with the texture matrix (`glMatrixMode(GL_TEXTURE)`): flowing water and lava, drifting mist (two noise
+  layers moving apart, multiplied in the combiners), clouds' shadows over terrain.
+- Move vertices in the vertex program: waves, grass and banners in the wind, a breathing creature; the time goes in as
+  one `program.env` parameter.
+- Flicker lights and pulse emissive parts with combiner constants (torches, screens, warning lights); let the glow follow.
+- Spend particles where the eye goes: sparks at impacts, dust at the feet, embers above fire (`gl_particles`).
+
+## Normal maps from pictures
+
+Art without normal maps still gets bump mapping: take each texel's brightness as a height, the slopes to its neighbours
+(right minus left, up minus down) as x and y, a strength as z, normalize, and store the direction as `0.5 + 0.5 v`
+(the half-bias reading, "Hardware rules" above). Do it at load on a worker thread or once at build time; mipmap the
+result, and keep gloss in its alpha (bright, smooth texels shinier). Mortar and cracks sink, faces bulge, pixel art and
+tiles gain depth. A strength of 2 to 4 suits most pictures; flat textures stay flat, which is right.
+
+## A default effects stack at 720p
+
+What one 3D title (a dungeon of blocks at 1280 x 720, 60 fps) drew, and what each cost on a console. Its first version,
+fixed-function lighting, fog, sprites and blob shadows, took 5 ms of a 16.7 ms frame; this took 11 to 13 in a quiet
+scene, and 14 in its busiest fights (with see-through walls and grading), its worst frames about 16.4:
+
+| The look | How | GPU time |
+|---|---|---|
+| surfaces bump-mapped, lit per pixel, with a half-vector specular | eight combiner stages fed by a vertex program; normal maps made from the tiles | about 5 ms for the screen |
+| a lantern's shadows over the whole world | a 256 x 256 depth map, compared in the combiners | 0.8 ms |
+| bloom | small targets, the combiner blur, added once | about 2 ms |
+| water reflecting the world, rippled; lava churning | a planar reflection lit cheaply, moved by a texture-shader offset read; chunks outside it culled | 0.5 ms |
+| mist drifting over the floor | two scrolling noise textures multiplied in the combiners | about 1 ms |
+| characters with rim light and specular | combiners | 0.3 ms |
+| the SDK's untimed rest | | 1 to 2 ms |
+
+Start a 3D title from this stack and drop from it ("Quality tiers" below) only when a console says the frame is over.
+What that title cut first to hold 60 fps, each with no visible loss:
+
+1. The shadow map at 256 x 256 instead of 512 x 512: 2 to 0.8 ms.
+2. Region culling of the world's chunks ("Combining effects"): 6.5 to 5.5 ms.
+3. Fewer lights per vertex in the per-pixel program (two moving lights, not three), on a partly vertex-bound pass.
+4. The bloom's depth pre-pass (it hides glows behind walls, which are rarely hidden): 0.3 ms.
+5. Multisampling off: 2x at 720p had cost the world pass 3.3 to 9 ms.
+
 ## Combining effects
 
 The costs in the table are each sample's own: its screen coverage, its lights, its one effect. In a title they add up
@@ -508,6 +601,23 @@ differently:
   memory.
 - **Blur with the combiners:** a 4-tap combiner pass (`gl_glow`'s `BlurPass`) is several times cheaper than many
   blended quads.
+- **A pass that redraws only some pixels** (see-through walls, decals, highlights): let the first pass write depth only
+  where it draws solid pixels (alpha test), then draw the second with `glDepthFunc(GL_LESS)` and depth writes off, so
+  Z-cull rejects the pixels already drawn at equal depth before they are shaded. Both passes compute the same alpha;
+  the first keeps one side of the test (`GL_GREATER`), the second the other (`GL_LEQUAL`). The second may draw more
+  geometry than it needs, never a looser test, or the pixels the first left out stay black.
+- **A per-vertex choice spreads over the whole face:** a fade, mask or highlight decided per vertex smears across big
+  faces (a block's side is a world unit wide). Decide per object (give every vertex of a block its block's centre as an
+  attribute, so the choice is the same across it) or per pixel (a screen-space mask texture, its coordinates from the
+  vertex program: screen position is linear across a face).
+- **Tile and voxel worlds: mesh by small regions.** Build each chunk's index list region by region (4 x 4 cells a run),
+  record each region's first index and count, and draw consecutive visible regions in one call. Every pass then culls
+  to what it needs: the main pass by the frustum (one title's world pass 6.5 to 5.5 ms, its edges mostly off screen),
+  the reflection, the shadow map and any partial redraw.
+- **A pass that redraws geometry runs its vertex program again for every vertex:** draw only the part it needs. One
+  title's second pass over whole 16 x 16 chunks through a 95-instruction lighting program took about 4 ms; index lists
+  built region by region (4 x 4 cells a run, drawn by offset into the element buffer) and a short vertex-lit program
+  for the faded pixels brought it to about 0.5 ms.
 - **Measure each pass after adding it:** `gl::BeginPass` and `gl::EndPass` put its GPU time on the frame statistics'
   line, beside the untimed rest; judge on a console.
 

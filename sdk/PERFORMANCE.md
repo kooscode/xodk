@@ -43,6 +43,8 @@ reflections, multisampling) wait on it more than on anything else.
   full-size shadow maps at a steady 30 fps; 32-bit (25 MB) must drop them.
 - **Multisampling multiplies framebuffers:** 4x at 720p is 36.5 MiB in 32-bit, 18.9 in 16-bit. At 720p use 2x or 16-bit; at
   480p 4x is affordable. [`docs/opengl.md`](docs/opengl.md) has every mode's sizes.
+- **And fill:** 2x at 720p draws 2560 x 720. One title's world pass went from 3.3 to 9 ms with it; the same time spent on
+  combiner effects changed its picture far more.
 - **Fewer buffers:** double buffering instead of the default triple (`SDL_HINT_VIDEO_DOUBLE_BUFFER`); no depth buffer for
   2D titles (`XODK_DEPTH_BUFFER "0"` with SDL's renderer).
 
@@ -93,7 +95,8 @@ reflections, multisampling) wait on it more than on anything else.
 ## 4. The pixel pipeline: use the NV2A's own features
 
 What each effect costs at 720p on a 1.6 (per-pixel lighting, water, glow, reflections) is in
-[`docs/effects.md`](docs/effects.md), with the sample that measures it.
+[`docs/effects.md`](docs/effects.md), with the sample that measures it, and so is a whole frame's default effects stack:
+one 3D title lit per pixel, shadowed, reflected, misted and bloomed at 720p in 11 to 13 ms, at 60 fps.
 
 - **Register combiners:** eight general stages and the final combiner (`NV_register_combiners`, `NV_register_combiners2`
   with per-stage constants). Per-pixel lighting with bump maps, specular, fog and shadow terms fits one pass: `neon_alley`
@@ -107,7 +110,9 @@ What each effect costs at 720p on a 1.6 (per-pixel lighting, water, glow, reflec
 - **Fixed-function specular power is a rational curve, not `pow`:** highlights differ slightly from desktop GL. Use a vertex
   program or the combiners where the shape matters.
 - **Shadow maps** (depth textures, `ARB_shadow`): draw depths with `glPolygonOffset` (factor 1 to 2, a few units) against
-  self-shadowing; see `sdk/samples/graphics_opengl/gl_shadow`.
+  self-shadowing; see `sdk/samples/graphics_opengl/gl_shadow`. Keep them small: a power-of-two depth target is never
+  Z-culled, and one title's map of its whole world took about 2 ms at 512 x 512, 0.8 ms at 256 x 256, with no loss on
+  its blocky art.
 - **Draw opaque geometry front to back:** the NV2A rejects hidden pixels before texturing them (Z-cull), on by default.
   Sixteen full-screen layers of four textures (1.6, 640 x 480, `tests/gl_depth_culling`): 6.3 ms front to back, 75 ms
   back to front, 68 ms with the culling off; one layer alone is 5 ms. Sort by distance as well as by state where pixels

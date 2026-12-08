@@ -47,9 +47,10 @@ A title that respects this runs at 60 fps with rich effects. One that treats the
 11. **Every wait has a timeout** (sockets, files on slow media, polling loops, threads), and every result is checked: the
     APIs return `[[nodiscard]]` enums with a `Describe...` function that names the failure; log it.
 12. **Write "title", not "game", and use only art, music and names the user owns or that are openly licensed.**
-13. **Asked for the best visuals, use the NV2A's own features:** register combiners, texture shaders and vertex programs
-    ([`docs/effects.md`](docs/effects.md) maps each look to its feature, a sample and its cost). Fixed function is the
-    baseline, not the goal.
+13. **Make it look stunning, with the NV2A's whole feature set from the start:** register combiners, texture shaders,
+    vertex programs, render targets and shadow maps ([`docs/effects.md`](docs/effects.md) maps each look to its feature,
+    a sample and its cost; section 5 here has a 3D title's default look). Fixed function is a fallback, never a finished
+    look: a title's pictures make or break it as much as its play, and GPU time left over goes into effects.
 
 **Before calling a title done**, check it against this list and fix what fails:
 1. 16-bit colour, unless the picture needs 32 (and the reason is written down)?
@@ -60,12 +61,14 @@ A title that respects this runs at 60 fps with rich effects. One that treats the
 6. Frame, CPU and GPU time logged once a second, and the frame inside its budget on a console?
 7. Each pass measured after adding it (`gl::BeginPass`/`gl::EndPass`), on a console? Copied effects re-tuned (a glow's
    strength depends on how much of the screen emits)?
-8. A splash on screen within a fraction of a second of the start, loading behind it, never a frozen or black screen?
-9. Heavy work off the main thread?
-10. Regular logging to a file, not only to the debugger?
-11. Music and effects balanced against each other (normalised assets, one gain per voice)?
-12. Tried as a player would start it: `make run` (no wait for gdb), from XODK Dash, with a screenshot of each screen, shown
-    to the person before calling a visual change done?
+8. The GPU budget spent? A 3D title at 5 ms of a 16.7 ms frame is not done: list which of `docs/effects.md`'s looks it
+   uses and why the others do not fit, and add effects until the GPU's frame is about 11 to 13 ms on a console.
+9. A splash on screen within a fraction of a second of the start, loading behind it, never a frozen or black screen?
+10. Heavy work off the main thread?
+11. Regular logging to a file, not only to the debugger?
+12. Music and effects balanced against each other (normalised assets, one gain per voice)?
+13. Tried as a player would start it: `make run` (no wait for gdb), from XODK Dash, with a screenshot of each screen shown
+    to the person, naming the NV2A features behind each look, before calling a visual change done?
 
 ## 3. A title's project
 
@@ -236,7 +239,8 @@ one title into the next.
 - **Its screen:** `bin/xodk screenshot`, then open the PNG. Do this after every visual change, a few seconds into the run, and
   compare it with what was intended. Black or half-drawn pictures are bugs. It works in xemu too; an xemu folder set up with an
   OXOS older than 0.6.8 answers "no `monitor display`": run `make xemu_setup` again for the latest release.
-- **Its output:** `xodk::debug::output::Print` (and `printf`) reach gdb's console, the serial port and the debugger's log
+- **Its output:** OpenGL errors appear there too (the first from each place, naming the function), so read it when
+  something is not drawn. `xodk::debug::output::Print` (and `printf`) reach gdb's console, the serial port and the debugger's log
   (`bin/xodk log HOST`); `Print` uses the kernel's formatter, which has no floating point (`printf` and `snprintf` have
   it). Debug output never makes a title wait (OXOS v0.6.9 drops text no one can take). `xodk::debug::screen::Print`
   writes text on the screen without a GPU context. A title run by a person keeps its log in a file too
@@ -252,7 +256,8 @@ one title into the next.
   A title that reports on itself is one an agent can tune; then let the console decide (xemu's timer queries return 0).
 - **A title that will be play-tested** (by an agent with `xodk pad`) prints `NAME: ready` once it reads its pads, and a
   line for each state change (title screen, playing, paused, menu) and each input it acted on. Then a lost press is
-  seen as one, not guessed from screenshots.
+  seen as one, not guessed from screenshots. Keep it sparse: the debugger keeps the last 16 KB of text, and a line per
+  frame in a long automated run pushes lines out before `xodk log` reads them ("bytes of the log were lost").
 - **Self-checking test titles:** print `NAME: PASS check` or `NAME: FAIL check (detail)` per check and
   `NAME: done, N passed, M failed` at the end, and wait for that line (with a timeout).
 - **xemu specifics:** a pad chord that includes BACK is sometimes missed in xemu, so end scripted runs with chords that
@@ -305,7 +310,9 @@ and the root commands `doctor` prints (`/dev/uinput` for xemu's pad). Ask for th
 ## 5. Graphics
 
 **Pick the layer:**
-- 2D title: SDL3's renderer (`SDL_CreateRenderer`), on the NV2A ([`docs/sdl3.md`](docs/sdl3.md)).
+- 2D title: SDL3's renderer (`SDL_CreateRenderer`), on the NV2A ([`docs/sdl3.md`](docs/sdl3.md)), for menus and simple
+  sprites. A 2D title that should look rich (glow, light, distortion, particles, parallax) draws with OpenGL in an
+  orthographic projection instead: sprites as textured quads in buffer objects, and every effect below is open to it.
 - 3D title: **OpenGL 1.5 through SDL** (`SDL_GL_CreateContext`) with the NV2A's extensions ([`docs/opengl.md`](docs/opengl.md)).
 - Ports of OpenGL ES 1.1 code: `GLES/gl.h`. Expert work straight on the push buffer: `xodk::graphics::gpu`.
 
@@ -314,15 +321,61 @@ and the root commands `doctor` prints (`/dev/uinput` for xemu's pad). Ask for th
   (Z24S8 keeps Z-cull for equal depths; prefer it where fill costs most).
 - Triple buffering is the default. Swap interval 1 (60 fps) or 2 (a steady 30): a frame that misses 16.7 ms at interval 1
   alternates 30 and 60, which feels worse than 30.
-- Multisampling multiplies framebuffers: 2x at 720p, 4x only at 480p, and 16-bit if possible.
+- Multisampling multiplies framebuffers and fill: 2x at 720p draws 2560 x 720, about three times a pass's cost (a world
+  pass went from 3.3 to 9 ms); 4x only at 480p. The same time buys more look as combiner effects.
 - 720p costs 3.5 MB per 32-bit colour buffer, 1080i 7.9 MB: 480p or 720p is the sensible default, 1080i an option.
 
 **The NV2A's own features beat extra passes** (PERFORMANCE.md section 4):
 - Register combiners (`NV_register_combiners`, `2`): per-pixel lighting, bump, specular, fog in **one pass**.
 - Texture shaders (`NV_texture_shader`, `2`): dependent reads for water, heat haze, reflections.
-- Vertex programs (`ARB_vertex_program`): skinning, tangent-space lights, waves; free CPU time.
+- Vertex programs (`ARB_vertex_program`): skinning, tangent-space lights, waves; free CPU time. `glClipPlane` clips an
+  ARB program's draws (mirrors, water) only when the program applies the projection last (`state.matrix.mvp`, or
+  projection times model-view): XODK works the plane out from the program's clip-space position. NV programs and
+  `ARB_position_invariant` ones are not clipped (the debug output says so): clip those by alpha test
+  ([`docs/effects.md`](docs/effects.md), "Planar floor reflection").
 - Shadow maps (`ARB_shadow`) with `glPolygonOffset`; occlusion queries for flares and culling (read last frame's answer);
   framebuffer objects for post effects, **drawn into small targets** and added once.
+
+**A 3D title's default look** at 720p and 60 fps, with what each cost in one title on a console
+([`docs/effects.md`](docs/effects.md), "A default effects stack"):
+- surfaces lit per pixel, bump-mapped, with specular (eight combiner stages): about 5 ms for a screen of them;
+- a shadow map from the key light, 256 x 256: about 0.8 ms;
+- bloom from small targets, added once: about 2 ms;
+- water with a planar reflection rippled by an offset read: about 0.5 ms with a cheaply lit reflection and culled chunks;
+- mist (two scrolling noise textures multiplied in the combiners): about 1 ms;
+- rim light and specular on characters in the combiners: about 0.3 ms.
+
+With the SDK's untimed 1 to 2 ms that is 11 to 13 ms (about 14 in busy scenes), still 60 fps; the cookbook lists what to
+cut first. Art without normal maps gets them made from its
+pictures (`docs/effects.md`), not left flat.
+
+**Making it look great** is part of the work from the first frame, not a polish pass at the end:
+1. **Decide the look** with the person before the code: the mood, the light (time of day, the key light, its colour),
+   what shines, what reflects, what moves. Then give every surface and object a look from
+   [`docs/effects.md`](docs/effects.md) (its first table maps looks to features, samples and costs).
+2. **Build on the default stack**, copying the samples' code (`gl_per_pixel_lighting`, `gl_shadow`, `gl_water`,
+   `gl_glow`, `showcase/neon_alley`), not on fixed-function lighting with plans to upgrade.
+3. **Measure each pass** on a console (`gl::BeginPass`) and spend the frame: GPU time left under about 13 ms at 60 fps
+   (or 28 ms at 30) goes into more looks; over it, drop from the cookbook's "Quality tiers" list, cheapest loss first.
+4. **Look at it** with `bin/xodk screenshot` after each change, and judge it against this list:
+   - light with contrast: per-pixel diffuse and specular, a clear key light, shadows that ground things (not blobs);
+   - depth: fog or mist, darker and bluer with distance; reflections where surfaces are wet, polished or water;
+   - glow and mood: emissive parts and lights bloom; colour grading in the scene's light colours and a vignette by a
+     multiplying pass over the screen's edge (an additive bloom cannot darken or tint);
+   - life: water, mist, flames, foliage and lights move; particles where things happen;
+   - detail: mipmapped, normal-mapped textures, no stretched or blurry surface in view, no banding (16-bit is dithered);
+   - edges: rim light on characters, Fresnel on water;
+   - the title's own font and HUD art, not the debug text.
+5. **Show the person** the screenshots, naming the NV2A features behind each look, and ask what to push further.
+
+**Keeping it fast while it looks great** (PERFORMANCE.md has the numbers):
+- The NV2A's features are the cheap way to a look: one eight-stage combiner pass beats several blended passes, a texture
+  shader's offset read beats a CPU-made texture, a vertex program beats CPU animation.
+- Fill is the usual limit at 720p: Z-cull (24-bit depth, opaque front to back), 16-bit colour, effects drawn into small
+  targets and added once, blended full-screen layers merged.
+- Vertices are the next: a pass that draws geometry again (reflections, shadows, see-through walls) pays its vertex program
+  again, so cull it to what the pass needs and light it with a short program.
+- The CPU feeds it all: buffer objects, few draws sorted by state, 4-byte or float attributes, no read-backs.
 
 **Textures:**
 - Put the pictures in `XODK_TEXTURES`: the build writes DDS files of DXT blocks with every mipmap level (DXT1 for opaque,
@@ -351,7 +404,8 @@ own font.
 **Draws** (PERFORMANCE.md sections 5 to 7): XODK's OpenGL sends only changed state, so sort by texture and combiner setup;
 buffer objects or display lists for anything that does not change every frame; 16-bit indices with
 `glDrawRangeElements`; vertex attributes as floats or 4-byte groups (3-byte colours are converted on the CPU every draw);
-merge static geometry; cull in chunks of about 1 000 triangles; bake static lighting. If the CPU waits for the push buffer
+merge static geometry; cull in chunks of about 1 000 triangles (tile and voxel worlds: index runs by small regions,
+`docs/effects.md`); bake static lighting. If the CPU waits for the push buffer
 with many triangles, `gpu::SetPushBufferSize(2 * 1024 * 1024)` before the window.
 
 **The hardware's rules** (PERFORMANCE.md section 9) are obeyed by XODK's OpenGL and SDL renderer; a title that writes push
