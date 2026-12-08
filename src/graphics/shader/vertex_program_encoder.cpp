@@ -605,6 +605,34 @@ void AppendViewportTransform(std::vector<Instruction> &lowered, std::vector<Slot
     slots.push_back(Slot{first + 2, -1});
 }
 
+// --- Clip distances
+
+// After the program, before the viewport transform: o[TEXn].c = r12 . c[clipPlaneRegister + k] for each coordinate of
+// each stage in options.clipDistanceStages (stage 3 first, s to q), r12 reading oPos in clip space as the program left it.
+void AppendClipDistances(const VertexProgramOptions &options, std::vector<Instruction> &lowered, std::vector<Slot> &slots)
+{
+    SourceOperand position;
+    position.file = RegisterFile::TEMPORARY;
+    position.index = POSITION_TEMPORARY;
+    int plane = 0;
+    for (int stage = OUTPUT_TEXTURES - 1; stage >= 0; stage--) {
+        if ((options.clipDistanceStages & (1u << stage)) == 0)
+            continue;
+        for (int coordinate = 0; coordinate < 4; coordinate++) {
+            Instruction distance;
+            distance.operation = Operation::DP4;
+            distance.destination = {RegisterFile::OUTPUT, static_cast<int16_t>(OUTPUT_TEXTURE_0 + stage), static_cast<uint8_t>(MASK_X >> coordinate)};
+            distance.sources[0] = position;
+            distance.sources[1].file = RegisterFile::CONSTANT;
+            distance.sources[1].index = static_cast<int16_t>(options.clipPlaneRegister + plane++);
+            distance.sourceCount = 2;
+            int index = static_cast<int>(lowered.size());
+            lowered.push_back(distance);
+            slots.push_back(Slot{index, -1});
+        }
+    }
+}
+
 // --- Encoding
 
 uint32_t SwizzleBits(const uint8_t swizzle[4])
@@ -731,6 +759,11 @@ AssembleResult GenerateVertexProgram(const std::vector<Instruction> &program, co
     slots.reserve(lowered.size() + 2);
     if (PairInstructions(lowered, options.pairInstructions, slots, diagnostic) != AssembleResult::SUCCESS)
         return diagnostic.result;
+    if (options.clipDistanceStages != 0) {
+        if (!options.viewportTransform || (options.clipDistanceStages & ~((1u << OUTPUT_TEXTURES) - 1)) != 0)
+            return Fail(diagnostic, AssembleResult::UNSUPPORTED, 0, 0, "clip distances need the viewport transform and stages 0 to 3");
+        AppendClipDistances(options, lowered, slots);
+    }
     if (options.viewportTransform) {
         if (!WritesPosition(lowered)) {
             return Fail(diagnostic, AssembleResult::POSITION_NOT_WRITTEN, 0, 0,

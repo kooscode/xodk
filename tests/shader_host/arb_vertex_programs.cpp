@@ -598,6 +598,52 @@ void TestErrors()
     ExpectArbResult("a matrix row in an instruction", ArbText("MOV result.color, state.matrix.mvp;\n"), AssembleResult::SYNTAX_ERROR, 2, "row");
 }
 
+// --- Clip distances
+
+// clipDistanceStages: the distances to the planes, from the clip-space position before the viewport transform, into the
+// stages' coordinates (a coordinate the text writes itself included), with the planes as parameters after the text's.
+void TestClipDistances()
+{
+    shader::VertexProgramOptions options;
+    options.clipDistanceStages = 1u << 3;
+    shader::VertexProgram program;
+    std::string text = "!!ARBvp1.0\nPARAM scale = {2, 2, 2, 1};\nMUL result.position, vertex.position, scale;\n"
+                       "MOV result.texcoord[3], vertex.position;\nEND\n";
+    bool assembled = program.Assemble(text, options) == AssembleResult::SUCCESS;
+    Check(assembled, "clip distances assemble", assembled ? "" : program.GetDiagnostic().message);
+    if (!assembled)
+        return;
+    const shader::ProgramParameters &parameters = program.GetParameters();
+    bool table = parameters.count == 5;
+    for (uint32_t index = 1; table && index < 5; index++) {
+        const shader::ProgramParameter &parameter = parameters.entries[index];
+        table = parameter.source == shader::ParameterSource::STATE && parameter.state.item == shader::StateItem::CLIP_SPACE_PLANE
+                && parameter.state.index == index - 1 && parameter.registerNumber == static_cast<int>(index);
+    }
+    Check(table, "the clip planes are parameters after the text's, in order");
+
+    Machine machine;
+    machine.attributes[0] = Vector{{1.0f, 2.0f, 3.0f, 1.0f}};
+    Inputs inputs;
+    LoadParameters(program, inputs, machine);
+    machine.constants[1 + SLOT_OF_C0] = Vector{{1.0f, 0.0f, 0.0f, 0.0f}};   // x
+    machine.constants[2 + SLOT_OF_C0] = Vector{{0.0f, 1.0f, 0.0f, -5.0f}};  // y - 5w
+    machine.constants[3 + SLOT_OF_C0] = Vector{{0.0f, 0.0f, 0.0f, 1.0f}};   // w
+    machine.constants[4 + SLOT_OF_C0] = Vector{{0.0f, 0.0f, -1.0f, 0.0f}};  // -z
+    machine.constants[shader::VIEWPORT_SCALE_REGISTER + SLOT_OF_C0] = Vector{{100.0f, 100.0f, 1.0f, 0.0f}};
+    Run(program, machine);
+    // The clip-space position is (2, 4, 6, 1): the distances come from it, not from the screen position written after.
+    const Vector &distances = machine.outputs[TEXTURE_1 + 2];
+    bool right = std::fabs(distances.lanes[0] - 2.0f) < 1e-5f && std::fabs(distances.lanes[1] + 1.0f) < 1e-5f
+                 && std::fabs(distances.lanes[2] - 1.0f) < 1e-5f && std::fabs(distances.lanes[3] + 6.0f) < 1e-5f;
+    Check(right, "the distances to the planes from the clip-space position, over the text's own texcoord[3]", Describe(distances));
+
+    shader::VertexProgram invariant;
+    bool refused = invariant.Assemble("!!ARBvp1.0\nOPTION ARB_position_invariant;\nMOV result.color, vertex.color;\nEND\n", options)
+                   == AssembleResult::UNSUPPORTED;
+    Check(refused, "clip distances need a clip-space position (not ARB_position_invariant)", invariant.GetDiagnostic().message);
+}
+
 }  // namespace
 
 TestCounts TestArbVertexPrograms()
@@ -605,6 +651,7 @@ TestCounts TestArbVertexPrograms()
     TestEncodings();
     TestInstructions();
     TestParameters();
+    TestClipDistances();
     TestErrors();
     return counts;
 }

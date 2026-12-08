@@ -91,6 +91,13 @@ struct VertexProgramOptions {
     // Puts an ILU instruction (rcp, rcc, rsq, expp, logp, lit) and the MAC instruction next to it into one slot where
     // the hardware allows it. Instructions marked '+' are paired whatever this says.
     bool pairInstructions = true;
+    // Texture stages (bit n: stage n) whose coordinates get distances to clip planes, for the NV2A's CLIP_PLANE texture
+    // stages, which clip a program's draws only through the coordinates it gives them: stage 3 first, s, t, r and q in
+    // turn, coordinate k of them is oPos in clip space (as the program wrote it, before the viewport transform) dot
+    // c[clipPlaneRegister + k]. Needs the viewport transform. An ARB text's planes are parameters of their own after its
+    // others (StateItem::CLIP_SPACE_PLANE), so clipPlaneRegister is not read for it.
+    uint8_t clipDistanceStages = 0;
+    int16_t clipPlaneRegister = 0;
 };
 
 // A name for count constant vectors from registerNumber on (# constant NAME cN COUNT, or cgc's #var lines).
@@ -149,6 +156,8 @@ enum class StateItem : uint8_t {
     MATRIX_ROW,               // state.matrix.matrix[index][.modifier].row[row]
     POSITION_ROW,             // the fixed-function pipeline's position transform (viewport included), row: for
                               // OPTION ARB_position_invariant
+    CLIP_SPACE_PLANE,         // not in the text: the index-th clip plane enabled (in plane order; past the last, one
+                              // every point is inside), in clip space, for VertexProgramOptions::clipDistanceStages
 };
 
 enum class StateProperty : uint8_t {

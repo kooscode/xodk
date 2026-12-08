@@ -30,18 +30,19 @@ Context *ContextForCommand()
 }
 
 // Sets an array after checking its size, type and stride; types lists the types it takes. The array buffer bound now
-// holds its data (pointer is then an offset into it).
-void SetArray(ClientArray &array, GLint size, GLenum type, GLsizei stride, const void *pointer, bool sizeValid, std::initializer_list<GLenum> types)
+// holds its data (pointer is then an offset into it). where is the entry point that called it, for the error report.
+void SetArray(ClientArray &array, GLint size, GLenum type, GLsizei stride, const void *pointer, bool sizeValid, std::initializer_list<GLenum> types,
+              std::source_location where = std::source_location::current())
 {
     Context *context = ContextForCommand();
     if (context == nullptr)
         return;
     if (!sizeValid || stride < 0) {
-        RecordError(*context, GL_INVALID_VALUE);
+        RecordError(*context, GL_INVALID_VALUE, where);
         return;
     }
     if (std::find(types.begin(), types.end(), type) == types.end()) {
-        RecordError(*context, GL_INVALID_ENUM);
+        RecordError(*context, GL_INVALID_ENUM, where);
         return;
     }
     array.size = size;

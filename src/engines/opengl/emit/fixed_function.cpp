@@ -573,6 +573,9 @@ void PrepareFixedFunctionCombiners(Context &context)
         setup.textureStages[stage].killWhenNotNegative = 0;
     }
     derived.releasedClipPlaneStages |= static_cast<uint8_t>(derived.clipPlaneStages & ~stages);
+    // A vertex program gets the clip distances from a variant of its own for these stages (emit_vertex_program.cpp).
+    if (stages != derived.clipPlaneStages && context.vertexProgram.enabled)
+        context.MarkDirty(Dirty::VERTEX_PROGRAM);
     derived.clipPlaneStages = stages;
 
     // RGB = fog factor x (spare 0 [+ secondary colour]) + (1 - fog factor) x fog colour; alpha = spare 0's.

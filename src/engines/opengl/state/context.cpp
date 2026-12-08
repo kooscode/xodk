@@ -230,6 +230,70 @@ void FreeObjects(Context &context)
     FreeFramebuffers(context);
 }
 
+// --- Errors
+
+// The places that recorded an error and said so (a function's name and a line), so that each says it once.
+constexpr size_t REPORTED_PLACES = 64;
+const char *reportedFunctions[REPORTED_PLACES];
+uint32_t reportedLines[REPORTED_PLACES];
+size_t reportedCount = 0;
+
+const char *ErrorName(GLenum error)
+{
+    switch (error) {
+    case GL_INVALID_ENUM:
+        return "GL_INVALID_ENUM";
+    case GL_INVALID_VALUE:
+        return "GL_INVALID_VALUE";
+    case GL_INVALID_OPERATION:
+        return "GL_INVALID_OPERATION";
+    case GL_STACK_OVERFLOW:
+        return "GL_STACK_OVERFLOW";
+    case GL_STACK_UNDERFLOW:
+        return "GL_STACK_UNDERFLOW";
+    case GL_OUT_OF_MEMORY:
+        return "GL_OUT_OF_MEMORY";
+    case GL_INVALID_FRAMEBUFFER_OPERATION_EXT:
+        return "GL_INVALID_FRAMEBUFFER_OPERATION";
+    default:
+        return "an error";
+    }
+}
+
+// Says that the function at where recorded error, once per place; the function's bare name, from the compiler's
+// signature ("void glSecondaryColorPointer(GLint, ...)", "... gl::(anonymous namespace)::SetArray(...)").
+void ReportError(GLenum error, const std::source_location &where)
+{
+    for (size_t index = 0; index < reportedCount; index++) {
+        if (reportedLines[index] == where.line() && reportedFunctions[index] == where.function_name())
+            return;
+    }
+    if (reportedCount == REPORTED_PLACES)
+        return;
+    reportedFunctions[reportedCount] = where.function_name();
+    reportedLines[reportedCount] = where.line();
+    reportedCount++;
+    // The signature up to its parameters, "(anonymous namespace)" left out, then the last name in it.
+    char text[128];
+    size_t length = 0;
+    constexpr std::string_view ANONYMOUS = "(anonymous namespace)";
+    for (std::string_view signature = where.function_name(); !signature.empty() && length + 1 < sizeof(text);) {
+        if (signature.starts_with(ANONYMOUS)) {
+            signature.remove_prefix(ANONYMOUS.size());
+            continue;
+        }
+        if (signature.front() == '(')
+            break;
+        text[length++] = signature.front();
+        signature.remove_prefix(1);
+    }
+    std::string_view qualified(text, length);
+    size_t start = qualified.find_last_of(": ");
+    std::string_view name = start == std::string_view::npos ? qualified : qualified.substr(start + 1);
+    debug::output::Print("OpenGL: %s in %.*s (line %u); the command did nothing%s\n", ErrorName(error), static_cast<int>(name.size()), name.data(),
+                         static_cast<unsigned>(where.line()), reportedCount == REPORTED_PLACES ? " (no more places reported)" : "");
+}
+
 }  // namespace
 
 // --- The context's objects
@@ -259,8 +323,11 @@ Context *CurrentContext()
     return currentContext;
 }
 
-void RecordError(Context &context, GLenum error)
+void RecordError(Context &context, GLenum error, std::source_location where)
 {
+    // Running out of memory says so itself (RecordOutOfMemory).
+    if (error != GL_OUT_OF_MEMORY)
+        ReportError(error, where);
     if (context.error == GL_NO_ERROR)
         context.error = error;
 }

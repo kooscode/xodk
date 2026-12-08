@@ -8,6 +8,7 @@
 #include "engines/opengl/state/vertex_program.h"
 
 #include <cstring>
+#include <xodk/debug/output.hpp>
 
 namespace xodk::graphics::gl {
 
@@ -83,6 +84,35 @@ std::shared_ptr<const CompiledVertexProgram> CompileVertexProgram(std::string_vi
     ForgetUnusedPrograms();
     compiledPrograms[key] = compiled;
     return compiled;
+}
+
+const CompiledVertexProgram *ClipPlaneVariant(const VertexProgramObject &object, uint8_t stages)
+{
+    const CompiledVertexProgram *program = object.compiled.get();
+    if (program == nullptr || stages == 0 || stages >= program->clipPlaneVariants.size())
+        return program;
+    if (const CompiledVertexProgram *variant = program->clipPlaneVariants[stages].get())
+        return variant;
+    if ((program->unusableClipPlaneVariants & (1u << stages)) != 0)
+        return program;
+    auto assembled = std::make_unique<shader::VertexProgram>();
+    shader::VertexProgramOptions options;
+    options.clipDistanceStages = stages;
+    bool arb = !program->readsEnvironment && !program->information.positionInvariant;
+    if (!arb || assembled->Assemble(object.text, options) != shader::AssembleResult::SUCCESS) {
+        program->unusableClipPlaneVariants = static_cast<uint16_t>(program->unusableClipPlaneVariants | (1u << stages));
+        debug::output::Print("OpenGL: clip planes do not clip this vertex program's draws (%s)\n",
+                             arb ? assembled->GetDiagnostic().message : "only ARB programs without ARB_position_invariant get them");
+        return program;
+    }
+    auto variant = std::make_shared<CompiledVertexProgram>();
+    variant->serial = nextSerial++;
+    variant->slotCount = assembled->GetSlotCount();
+    std::memcpy(variant->instructions.data(), assembled->GetInstructions(), variant->slotCount * sizeof(gpu::ProgramInstruction));
+    variant->parameters = assembled->GetParameters();
+    variant->information = program->information;
+    program->clipPlaneVariants[stages] = variant;
+    return variant.get();
 }
 
 std::shared_ptr<const CompiledVertexProgram> ProgramFromMicrocode(const uint32_t *words, size_t count)

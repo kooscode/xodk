@@ -7,6 +7,7 @@
 
 #include "graphics/shader/shader_private.h"
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 
@@ -51,6 +52,27 @@ VertexSyntax SyntaxOf(std::string_view text, Diagnostic &diagnostic)
     }
     Fail(diagnostic, AssembleResult::NO_VERSION, 1, 1, "a vertex program starts with !!ARBvp1.0, !!VP1.0, !!VP1.1 or vs.1.1");
     return VertexSyntax::NONE;
+}
+
+// The clip planes an ARB text's clip distances read: four parameters a stage, in the registers after its own.
+AssembleResult AddClipSpacePlanes(uint8_t stages, ProgramParameters &parameters, VertexProgramOptions &generation, Diagnostic &diagnostic)
+{
+    int next = 0;
+    for (uint32_t index = 0; index < parameters.count; index++)
+        next = std::max(next, parameters.entries[index].registerNumber + 1);
+    auto planes = static_cast<uint32_t>(std::popcount(stages) * 4);
+    if (next + static_cast<int>(planes) > LAST_CONSTANT_REGISTER + 1 || parameters.count + planes > MAX_PROGRAM_PARAMETERS)
+        return Fail(diagnostic, AssembleResult::UNSUPPORTED, 0, 0, "the program's parameters leave no room for %u clip planes", planes);
+    for (uint32_t plane = 0; plane < planes; plane++) {
+        ProgramParameter &parameter = parameters.entries[parameters.count++];
+        parameter = ProgramParameter{};
+        parameter.source = ParameterSource::STATE;
+        parameter.registerNumber = static_cast<int16_t>(next + plane);
+        parameter.state.item = StateItem::CLIP_SPACE_PLANE;
+        parameter.state.index = static_cast<uint8_t>(plane);
+    }
+    generation.clipPlaneRegister = static_cast<int16_t>(next);
+    return AssembleResult::SUCCESS;
 }
 
 }  // namespace
@@ -104,6 +126,8 @@ AssembleResult VertexProgram::Assemble(std::string_view text, const VertexProgra
         // A position-invariant program's oPos is a screen position already.
         if (information.positionInvariant)
             generation.viewportTransform = false;
+        if (result == AssembleResult::SUCCESS && options.clipDistanceStages != 0)
+            result = AddClipSpacePlanes(options.clipDistanceStages, parameters, generation, diagnostic);
     } else {
         result = syntax == VertexSyntax::NV ? ParseNvVertexProgram(text, start, program, symbols, diagnostic)
                                             : ParseDirect3DVertexShader(text, start, program, symbols, diagnostic);

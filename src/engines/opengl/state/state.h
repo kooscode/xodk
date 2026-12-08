@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <memory>
 #include <new>
+#include <source_location>
 #include <xodk/graphics/gl.hpp>
 #include <xodk/graphics/gpu.hpp>
 #include <xodk/graphics/shader.hpp>
@@ -589,8 +590,10 @@ struct Context {
 // The current context (null: none), set by MakeCurrent.
 [[nodiscard]] Context *CurrentContext();
 
-// Records error as the context's error unless one is recorded already (GL 1.5 §2.5).
-void RecordError(Context &context, GLenum error);
+// Records error as the context's error unless one is recorded already (GL 1.5 §2.5), and says so on the debug output
+// the first time each place records one: the function (a gl* entry point, or the helper that found it) and its line.
+// Titles rarely call glGetError, and a command that fails does nothing, so this is how a mistake shows.
+void RecordError(Context &context, GLenum error, std::source_location where = std::source_location::current());
 
 // --- Running out of memory
 

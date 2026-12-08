@@ -56,6 +56,10 @@ struct CompiledVertexProgram {
     shader::ProgramInformation information;
     // NV text and microcode read c0-c95 as the program parameters (program.env) themselves.
     bool readsEnvironment = false;
+    // An ARB program compiled again with distances to the clip planes for the stages they take (index: the stages'
+    // bits), made at the first draw that needs it (ClipPlaneVariant); unusable marks those that did not assemble.
+    mutable std::array<std::shared_ptr<const CompiledVertexProgram>, 16> clipPlaneVariants;
+    mutable uint16_t unusableClipPlaneVariants = 0;
 };
 
 struct VertexProgramObject {
@@ -125,5 +129,10 @@ struct VertexProgramState {
 // A program from microcode (count words, four per slot), reading c0-c95 as the program parameters; null when count is
 // not a whole number of slots or more than the NV2A has.
 [[nodiscard]] std::shared_ptr<const CompiledVertexProgram> ProgramFromMicrocode(const uint32_t *words, size_t count);
+
+// The bound object's program for draws whose clip planes take stages (bit n: texture stage n): an ARB program with the
+// distances to the planes added (the NV2A clips a program's draws only through the coordinates it writes), else the
+// program itself (NV text, microcode, position-invariant programs, or one with no room left; noted once).
+[[nodiscard]] const CompiledVertexProgram *ClipPlaneVariant(const VertexProgramObject &object, uint8_t stages);
 
 }  // namespace xodk::graphics::gl

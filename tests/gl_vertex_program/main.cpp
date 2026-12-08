@@ -429,6 +429,58 @@ void TestTransform()
     glDisable(GL_DEPTH_TEST);
 }
 
+// --- Clip planes under a program
+
+// The NV2A clips through texture stages that read the coordinates a program writes: XODK's GL adds the distances to the
+// planes to the program, so an ARB program's draw is clipped as the fixed-function one is.
+void TestClipPlanes()
+{
+    BeginGroup("clip planes");
+    GLuint program = 0;
+    glGenProgramsARB(1, &program);
+    if (!LoadArb(program, TRANSFORM_PROGRAM)) {
+        Report(false, "the transform program loads");
+        return;
+    }
+    glEnable(GL_DEPTH_TEST);
+    UseTurnedView();
+    // x >= 0 in eye coordinates: the right half of the screen.
+    glPushMatrix();
+    glLoadIdentity();
+    static const GLdouble RIGHT_HALF[4] = {1.0, 0.0, 0.0, 0.0};
+    glClipPlane(GL_CLIP_PLANE0, RIGHT_HALF);
+    glPopMatrix();
+    glEnable(GL_CLIP_PLANE0);
+    ClearToBlack();
+    DrawQuadArrays();
+    glFinish();
+    std::vector<uint32_t> reference = CaptureRegion();
+
+    glEnable(GL_VERTEX_PROGRAM_ARB);
+    ClearToBlack();
+    DrawQuadArrays();
+    glFinish();
+    CompareRegion("an ARB program's draw is clipped as fixed function's", reference, 64);
+    CheckPixel("left of the plane: clipped", WIDTH / 2 - 40, HEIGHT / 2, 0, 0, 0);
+    Pixel kept = PixelAt(WIDTH / 2 + 40, HEIGHT / 2);
+    Report(kept.red + kept.green + kept.blue > 60, "right of the plane: drawn");
+
+    glDisable(GL_CLIP_PLANE0);
+    ClearToBlack();
+    DrawQuadArrays();
+    glFinish();
+    Pixel unclipped = PixelAt(WIDTH / 2 - 40, HEIGHT / 2);
+    Report(unclipped.red + unclipped.green + unclipped.blue > 60, "the plane off: the left is drawn again");
+    glDisable(GL_VERTEX_PROGRAM_ARB);
+    glDeleteProgramsARB(1, &program);
+    glDisable(GL_DEPTH_TEST);
+
+    // A command that fails says so on the debug output ("OpenGL: GL_INVALID_VALUE in glSecondaryColorPointer").
+    static const GLfloat COLOURS[4] = {};
+    glSecondaryColorPointer(4, GL_FLOAT, 0, COLOURS);
+    Report(glGetError() == GL_INVALID_VALUE, "glSecondaryColorPointer takes 3 components only");
+}
+
 // --- The specification's lighting example against fixed-function lighting
 
 void SetLight(const GLfloat direction[4], bool specular, GLfloat shininess)
@@ -852,6 +904,7 @@ int main()
     TestQueries();
     TestLoading();
     TestTransform();
+    TestClipPlanes();
     TestLighting();
     TestParameters();
     TestInstructions();

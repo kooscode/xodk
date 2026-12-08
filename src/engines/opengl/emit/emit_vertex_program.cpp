@@ -44,12 +44,14 @@ constexpr uint64_t CONSTANT_GROUPS = MODE_GROUPS | static_cast<uint64_t>(Dirty::
                                      | static_cast<uint64_t>(Dirty::TEXTURE_GENERATION) | static_cast<uint64_t>(Dirty::CLIP_PLANES)
                                      | static_cast<uint64_t>(Dirty::POINTS_AND_LINES);
 
+// The bound program, or its variant with the distances to the clip planes when they take stages (the fixed-function
+// group COMBINERS chooses them, before the program is written).
 const CompiledVertexProgram *ActiveProgram(const Context &context)
 {
     const VertexProgramState &state = context.vertexProgram;
     if (!state.enabled)
         return nullptr;
-    return BoundVertexProgram(state).compiled.get();
+    return ClipPlaneVariant(BoundVertexProgram(state), context.state.fixedFunction.derived.clipPlaneStages);
 }
 
 // --- Matrices
@@ -258,6 +260,22 @@ void StateValue(const Context &context, const shader::StateBinding &binding, Mat
     case shader::StateItem::CLIP_PLANE:
         Copy4(fixedFunction.clipPlanes.planes[std::clamp<int>(binding.index, 0, CLIP_PLANE_COUNT - 1)], value);
         return;
+    case shader::StateItem::CLIP_SPACE_PLANE: {
+        // The index-th enabled plane (in eye coordinates; past the last, w >= 0, which every point meets) times the
+        // inverse projection: its dot product with the program's clip-space position is the eye-space one, as long as
+        // the program puts the projection last (state.matrix.mvp, or projection times model-view).
+        GLfloat plane[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        int found = 0;
+        for (int index = 0; index < CLIP_PLANE_COUNT; index++) {
+            if (fixedFunction.clipPlanes.enabled[index] && found++ == binding.index)
+                Copy4(fixedFunction.clipPlanes.planes[index], plane);
+        }
+        mat4 inverse;
+        glm_mat4_inv(const_cast<vec4 *>(context.state.transform.projection.Top()), inverse);
+        for (int column = 0; column < 4; column++)
+            value[column] = plane[0] * inverse[column][0] + plane[1] * inverse[column][1] + plane[2] * inverse[column][2] + plane[3] * inverse[column][3];
+        return;
+    }
     case shader::StateItem::POINT_SIZE: {
         const PointState &points = fixedFunction.points;
         Set4(value, points.size, points.minimumSize, points.maximumSize, points.fadeThreshold);
@@ -438,7 +456,11 @@ size_t VertexProgramWords(const Context &context)
     const CompiledVertexProgram *program = ActiveProgram(context);
     if (program == nullptr)
         return 0;
-    bool resident = !context.IsDirty(Dirty::PROGRAM_RESIDENCY) && FindResidentProgram(context.vertexProgram, program->serial) != nullptr;
+    // The clip planes may change the program to another variant once the draw's stages are chosen.
+    bool clipping = context.state.fixedFunction.derived.clipPlaneStages != 0
+                    || std::any_of(std::begin(context.state.fixedFunction.clipPlanes.enabled), std::end(context.state.fixedFunction.clipPlanes.enabled),
+                                   [](bool enabled) { return enabled; });
+    bool resident = !clipping && !context.IsDirty(Dirty::PROGRAM_RESIDENCY) && FindResidentProgram(context.vertexProgram, program->serial) != nullptr;
     return MODE_WORDS + CONSTANT_WORDS + (resident ? 0 : MICROCODE_WORDS);
 }
 
