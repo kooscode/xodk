@@ -195,11 +195,10 @@ bool SetUpContext(Context &context, int samples, bool depthStencil, uint32_t dep
     context.lastSwapVerticalBlank = gpu::GetVerticalBlankCount();
     // The GPU's last release (gpu::Shutdown) may have turned the video output off; the mode stays as it was.
     video::SetOutputEnabled(true);
-    gpu::ShowFrontBuffer();
     gpu::TargetBackBuffer();
-    // The display shows the GPU's frames from here on: the video mode's own framebuffer is idle (the debug screen gets a
-    // new one if it draws).
-    video::ReleaseFramebuffer();
+    // The display shows the GPU's frames from the first swap on (the picture on screen stays until then): the video
+    // mode's own framebuffer is idle after it and given back (the debug screen gets a new one if it draws).
+    context.modeFramebufferHeld = !video::ReleaseFramebuffer();
     return true;
 }
 
@@ -497,6 +496,8 @@ void SwapBuffers()
         std::this_thread::yield();
     }
     context->lastSwapVerticalBlank = gpu::GetVerticalBlankCount();
+    if (context->modeFramebufferHeld)
+        context->modeFramebufferHeld = !video::ReleaseFramebuffer();
     // FinishFrame targets the next back buffer, which sets the depth buffer's control word again: the context's goes
     // with its next draw, after its own render target (the multisampled buffers or a framebuffer object).
     context->MarkDirty(Dirty::SURFACE);

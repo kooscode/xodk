@@ -559,6 +559,8 @@ struct Context {
     uint64_t drawCount = 0;
     // The vertical blank count when the last frame was queued, for the swap interval.
     uint32_t lastSwapVerticalBlank = 0;
+    // The video mode's framebuffer is still held, as it was on screen when the context was made: the swaps give it back.
+    bool modeFramebufferHeld = false;
     // The vertex programs.
     VertexProgramState vertexProgram;
     // Framebuffer objects, renderbuffers and the window's multisampled buffers; queries and fences.

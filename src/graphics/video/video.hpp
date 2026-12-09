@@ -112,8 +112,9 @@ void SetFramebuffer(uint8_t *framebuffer);
 // Gives the mode's framebuffer back to the system while the display shows other buffers (the GPU's: an OpenGL context
 // releases it, 1.2 MB at 640 x 480, 3.5 MB at 720p and 7.9 MB at 1080i at 32 bits a pixel). GetFramebuffer makes a new,
 // black one when it is next called (by the debug screen, or the GPU's shutdown showing it again). Does nothing while the
-// display scans it out or a title's own framebuffer (SetFramebuffer) is set.
-void ReleaseFramebuffer();
+// display scans it out (a picture kept until the GPU's first frame), and returns false then, to be called again later;
+// nothing to do when a title's own framebuffer (SetFramebuffer) is set.
+bool ReleaseFramebuffer();
 
 // Makes the processor's writes to the framebuffer (write-combined memory) reach it.
 void FlushFramebuffer();
@@ -132,5 +133,24 @@ void SetGammaRamp(size_t first, std::span<const GammaRampEntry> entries);
 
 // Waits for the next vertical blank. Returns at once when another driver has the vertical blank interrupt.
 void WaitForVerticalBlank();
+
+// The last frame the previous title (or a dashboard, or the boot animation) left on screen when it started this one:
+// its pixels in contiguous memory, at bitsPerPixel 15 (A1R5G5B5), 16 (R5G6B5) or 32 (A8R8G8B8).
+struct PreviousTitleFrame {
+    const uint8_t *pixels;
+    uint32_t pitch;
+    int width;
+    int height;
+    int bitsPerPixel;
+};
+
+// Takes the previous title's last frame, to fade or blend from it (copy it into a texture). Call it before SetMode
+// (and before SDL makes a window), which otherwise frees it. The pixels stay valid until ReleasePreviousTitleFrame.
+// False when the previous title left none. XODK titles leave their last frame for the next one when they start another
+// title or the dashboard.
+[[nodiscard]] bool TakePreviousTitleFrame(PreviousTitleFrame *picture);
+
+// Frees the frame TakePreviousTitleFrame took, once the title no longer shows or reads it.
+void ReleasePreviousTitleFrame();
 
 }  // namespace xodk::graphics::video

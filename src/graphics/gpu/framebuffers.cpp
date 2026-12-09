@@ -444,10 +444,9 @@ void ShowDepthBuffer()
 
 void KeepPictureUntilNextFrame()
 {
-    if (!driver.running) {
-        driver.keepPictureAtStart = true;
+    // Initialize keeps the picture on screen by itself.
+    if (!driver.running)
         return;
-    }
     driver.keptPicturePitch = GetScanoutPitch();
     // The vertical blank stops flipping first, then learns that the next queued frame ends the kept picture.
     driver.showingOtherScreen = true;

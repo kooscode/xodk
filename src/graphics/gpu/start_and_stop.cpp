@@ -17,6 +17,7 @@
 #include <cstring>
 #include <utility>
 #include <xodk/graphics/video.hpp>
+#include "graphics/video/video_private.h"
 #include <xodk/debug/screen.hpp>
 
 namespace xodk::graphics::gpu {
@@ -164,6 +165,7 @@ int ColorBitsPerPixel(uint32_t format, int videoBitsPerPixel)
 
 VOID NTAPI ShutdownAtReboot(PHAL_SHUTDOWN_REGISTRATION)
 {
+    driver.savePictureAtShutdown = true;
     Shutdown();
 }
 
@@ -723,8 +725,6 @@ InitializeResult Initialize()
 {
     if (driver.running)
         return InitializeResult::ALREADY_RUNNING;
-    // KeepPictureUntilNextFrame asks for this Initialize only, whether it succeeds or not.
-    bool keepPicture = std::exchange(driver.keepPictureAtStart, false);
     driver.keepingPicture = false;
     driver.stoppingThread = nullptr;
     driver.pushStatistics = PushBufferStatistics{};
@@ -882,13 +882,11 @@ InitializeResult Initialize()
     driver.backIndex = driver.framebufferCount > 1 ? 1 : 0;
     TargetBackBuffer();
     driver.frontIndex = 0;
-    if (keepPicture) {
-        driver.keptPicturePitch = driver.savedScanoutPitch;
-        driver.showingOtherScreen = true;
-        driver.keepingPicture = true;
-    } else {
-        ShowFrontBuffer();
-    }
+    // The picture on screen (the previous title's last frame, a splash, or the video mode's black framebuffer) stays
+    // there until the first frame is queued, as stock titles leave it.
+    driver.keptPicturePitch = driver.savedScanoutPitch;
+    driver.showingOtherScreen = true;
+    driver.keepingPicture = true;
 
     driver.shutdownRegistration.NotificationRoutine = ShutdownAtReboot;
     driver.shutdownRegistration.Priority = 0;
@@ -938,6 +936,15 @@ void Shutdown()
     }
     while (driver.queuedReady[driver.nextQueued] != 0) {
         // Waits for a queued flip to happen.
+    }
+    // At a reboot into another title, the frame on screen is copied for it, unless the screen shows something else
+    // (a kept picture, the depth buffer).
+    // The copy is shown at once, before the framebuffers and their tiles go.
+    const uint8_t *savedPicture = nullptr;
+    if (std::exchange(driver.savePictureAtShutdown, false) && !driver.showingOtherScreen) {
+        const auto *front = reinterpret_cast<const uint8_t *>(GetFrontBuffer());
+        if (front != nullptr)
+            savedPicture = video::SavePictureForNextTitle(front, driver.pitch);
     }
     driver.running = false;
     DisconnectInterrupt();
@@ -1011,6 +1018,10 @@ void Shutdown()
     Register32(PCRTC_INTR) = PCRTC_INTR_VBLANK_RESET;
     Register32(PCRTC_INTR_EN) = PCRTC_INTR_EN_VBLANK_DISABLED;
     Register32(NV_PMC_INTR_EN_0) = NV_PMC_INTR_EN_0_INTA_DISABLED;
+    if (savedPicture != nullptr) {
+        NtClose(driver.verticalBlankEvent);
+        return;
+    }
     SetScanoutPitch(driver.savedScanoutPitch);
     // The video mode's framebuffer again, made anew when an OpenGL context released it.
     uint8_t *screen = video::GetFramebuffer();

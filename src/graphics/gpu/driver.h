@@ -178,11 +178,12 @@ struct DriverState {
     int frontIndex = 0;
     int backIndex = 1;
     bool showingOtherScreen = false;
-    // KeepPictureUntilNextFrame: asked before Initialize; the picture kept on screen until a frame is queued, and the
+    // The picture kept on screen until a frame is queued (from Initialize, or KeepPictureUntilNextFrame), and the
     // display's pitch for it (the vertical blank sets the framebuffers' when it shows the frame).
-    bool keepPictureAtStart = false;
     volatile bool keepingPicture = false;
     uint32_t keptPicturePitch = 0;
+    // Set by the reboot into another title: Shutdown leaves the picture on screen for it (video::SavePictureForNextTitle).
+    bool savePictureAtShutdown = false;
 
     // The frames queued for the vertical blank: the next slot FinishFrame fills and the next one the vertical blank
     // shows, each slot's framebuffer index and whether it is ready.

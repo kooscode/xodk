@@ -78,7 +78,8 @@ void SetColorFormat(uint32_t format);
 [[nodiscard]] size_t GetFramebufferBytes();
 
 // Starts the GPU for the current video mode (graphics::video::SetMode first): allocates the framebuffers and the push
-// buffer, takes the GPU's interrupt, and sets the 3D engine's default state.
+// buffer, takes the GPU's interrupt, and sets the 3D engine's default state. The picture on screen stays there until the
+// first frame FinishFrame queues is shown (ShowFrontBuffer shows the black front buffer at once instead).
 [[nodiscard]] InitializeResult Initialize();
 
 // Waits for the GPU to finish, frees what Initialize allocated, and gives the GPU back as the kernel left it. Also runs
@@ -248,8 +249,8 @@ void ShowDebugScreen();
 void ShowDepthBuffer();
 
 // Leaves the picture on screen (a splash in the video mode's framebuffer, or the GPU's last frame) there until the next
-// frame FinishFrame queues is shown, instead of the GPU's black front buffer: called before Initialize (or Acquire),
-// which then shows nothing of its own, or while the GPU runs. ShowFrontBuffer and the other Show calls end it.
+// frame FinishFrame queues is shown, while the GPU runs; Initialize does the same by itself. ShowFrontBuffer and the
+// other Show calls end it.
 void KeepPictureUntilNextFrame();
 
 // Waits for the next vertical blank; returns the count of vertical blanks since Initialize (a jump of more than one

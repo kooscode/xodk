@@ -529,8 +529,8 @@ void TestFramebufferOptions()
     Report(refused && depth24 && restored, "T0.6 framebuffer counts 0 and 4 refused", "");
 }
 
-// A 720 x 480 mode: the framebuffers use the tile pitch (0xC00, not the 0xB40 a line holds) for the surfaces and the
-// display, pixels drawn at the far corner land where that pitch puts them, and the debug screen gets its own pitch back.
+// A 720 x 480 mode: the framebuffers use the tile pitch (0xC00, not the 0xB40 a line holds) for the surfaces and, from
+// the first frame on, the display, pixels drawn at the far corner land where that pitch puts them, and the debug screen gets its own pitch back.
 void Test720Pixels()
 {
     constexpr uint32_t WIDTH = 720;
@@ -558,8 +558,9 @@ void Test720Pixels()
     uint32_t centre = PixelAt(back, pitch, 360, 240);
     uint32_t beside = PixelAt(back, pitch, WIDTH - 9, HEIGHT - 1);
     bool pixels = corner == 0xFFFF0000 && origin == 0xFF00FF00 && centre == 0xFFFFFFFF && beside == 0xFF000040;
-    Report(pitch == TILE_PITCH && scanout == TILE_PITCH && pixels, "T0.7 720 x 480 pixels",
-           Format("pitch %llx, display pitch %llx", pitch, scanout) + Format(", corner %08llx centre %08llx", corner, centre));
+    // The picture on screen (the mode's framebuffer) stays, at its own pitch, until the first frame.
+    Report(pitch == TILE_PITCH && scanout == WIDTH * 4 && pixels, "T0.7 720 x 480 pixels",
+           Format("pitch %llx, display pitch before the first frame %llx", pitch, scanout) + Format(", corner %08llx centre %08llx", corner, centre));
 
     std::string detail;
     bool flipped = FlipFrames(3, &detail);

@@ -1713,7 +1713,8 @@ void DrawExitTab(const View &view, float t)
     }
 }
 
-// A launch: the screen flashes, says what starts, and fades to black.
+// A launch: the screen flashes, says what starts, and fades to black, leaving the line on black as the last frame the
+// title starts from (or plays its transition from).
 void DrawStarting(const View &view, float t)
 {
     float since = t - state.launchingSince;

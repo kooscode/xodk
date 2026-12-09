@@ -2245,8 +2245,8 @@ bool CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, SDL_PropertiesID
         renderer->internal = nullptr;
         return SDL_SetError("The GPU did not start: %s", gpu::DescribeInitializeResult(started));
     }
+    // The picture on screen stays until the renderer's first frame (gpu::Initialize).
     video::SetOutputEnabled(true);
-    gpu::ShowFrontBuffer();
     static_cast<void>(gpu::ClaimState(STATE_OWNER));
     renderData->viewport = SDL_Rect{0, 0, static_cast<int>(gpu::GetFramebufferWidth()), static_cast<int>(gpu::GetFramebufferHeight())};
     renderData->clipRectangle = renderData->viewport;

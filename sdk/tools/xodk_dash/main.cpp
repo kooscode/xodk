@@ -87,7 +87,10 @@ void StopEverything()
     for (uint64_t start = Ticks(); Ticks() - start < STARTING_ANIMATION_MS;)
         screen::Draw(view);
     Log(LogKind::INFO, "starting %s", path.c_str());
-    StopEverything();
+    // The screen stays up: the GPU's shutdown at the reboot leaves its last frame on screen for the title, to start
+    // from or play a transition from (video::TakePreviousTitleFrame).
+    ftp::Stop();
+    pad::Stop();
     if (xodk::title::LaunchTitle(path.c_str(), nullptr) || rebootOnFailure)
         xodk::title::Reboot();
     std::array<uint8_t, xodk::title::LAUNCH_DATA_BYTES> data{};

@@ -525,6 +525,16 @@ constexpr size_t PUSH_BUFFER_BYTES = 512 * 1024 + 8 * 1024;
 constexpr size_t CONTEXT_OVERHEAD_BYTES = 512 * 1024;
 constexpr int SMALL_STAGING_BYTES = 512 * 1024;
 
+// A few frames swapped: the picture on screen stays until the first, and the swap after it shows gives the video mode's
+// framebuffer back.
+void SwapFirstFrames(SDL_Window *window)
+{
+    for (int frame = 0; frame < 3; frame++) {
+        glClear(GL_COLOR_BUFFER_BIT);
+        SDL_GL_SwapWindow(window);
+    }
+}
+
 void TestContextMemory()
 {
     HeapState before = ReadHeaps();
@@ -536,6 +546,7 @@ void TestContextMemory()
         Report(false, "GL window with a 512 KB staging ring");
         return;
     }
+    SwapFirstFrames(window);
     HeapState with = ReadHeaps();
     size_t framebufferBytes = gpu::GetFramebufferBytes();
     int stagingBytes = gl::GetAttributes(gl::GetCurrentContext()).stagingBytes;
@@ -839,6 +850,7 @@ void TestHighDefinition()
     Report(window != nullptr && video::GetMode().height == HD_HEIGHT, "a 720p context with two buffers", window == nullptr ? SDL_GetError() : "");
     if (window == nullptr)
         return;
+    SwapFirstFrames(window);
     HeapState with = ReadHeaps();
     size_t cost = before.availableBytes - with.availableBytes;
     size_t framebufferBytes = gpu::GetFramebufferBytes();

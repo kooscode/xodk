@@ -77,6 +77,18 @@ void xodk_video_set_output_enabled(bool enabled);
 void xodk_video_set_gamma_ramp(size_t first, const xodk_gamma_ramp_entry *entries, size_t count);
 void xodk_video_wait_for_vertical_blank(void);
 
+// The previous title's last frame (xodk::graphics::video::PreviousTitleFrame).
+typedef struct xodk_video_previous_title_frame {
+    const uint8_t *pixels;
+    uint32_t pitch;
+    int width;
+    int height;
+    int bits_per_pixel;
+} xodk_video_previous_title_frame;
+
+bool xodk_video_take_previous_title_frame(xodk_video_previous_title_frame *picture);
+void xodk_video_release_previous_title_frame(void);
+
 #ifdef __cplusplus
 }
 #endif

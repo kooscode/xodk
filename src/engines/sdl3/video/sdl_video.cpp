@@ -240,7 +240,8 @@ bool SetVideoMode(const SDL_DisplayMode &mode)
         return true;
     if (IsGpuShowingFrames())
         return SDL_SetError("The video mode cannot change while the GPU shows frames: destroy the renderer first");
-    if (!video::SetMode(mode.w, mode.h, DepthOfFormat(mode.format), RefreshHzOf(mode))) {
+    // The picture on screen (the previous title's last frame) stays until the title's first frame, when the layout allows.
+    if (!video::SetMode(mode.w, mode.h, DepthOfFormat(mode.format), RefreshHzOf(mode), video::StartPicture::KEEP)) {
         if (current.width != 0 && !video::SetMode(current.width, current.height, current.bitsPerPixel, current.refreshHz))
             debug::output::Print("SDL video: the previous mode could not be set again\n");
         return SDL_SetError("The console does not allow %dx%d at %d bits a pixel", mode.w, mode.h, DepthOfFormat(mode.format));

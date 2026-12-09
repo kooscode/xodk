@@ -19,6 +19,7 @@
 #include <cstring>
 #include <mutex>
 #include <xodk/graphics/video.hpp>
+#include "graphics/video/video_private.h"
 #include "runtime/kernel/kernel.h"
 
 namespace xodk::graphics::video {
@@ -332,6 +333,55 @@ const uint8_t *FindShownPicture(int pitch, int bitsPerPixel, size_t bytes)
     return picture;
 }
 
+// --- The picture a title leaves for the next one
+
+// The block the kernel keeps across the reboot into the next title (AvSetSavedDataAddress): a 64-byte surface header,
+// then the pixels at a pitch of the width's bytes rounded up to 64. The kernel reads only the pixels' physical address, and moves the
+// block to low memory before the next title starts; the next title shows it until its first frame, then frees it.
+struct SavedPictureHeader {
+    uint32_t common;         // SAVED_PICTURE_COMMON
+    uint32_t pixelsAddress;  // physical
+    uint32_t fence;          // 0; a GPU copy that fills the block stores its fence here
+    uint32_t format;         // the surface format, in the layout of a texture's format word (SURFACE_...)
+    uint32_t size;           // width - 1, height - 1 and pitch / 64 - 1 (SIZE_...); 0 for a swizzled surface
+    uint32_t parent;         // 0
+    uint32_t unused[10];
+};
+static_assert(sizeof(SavedPictureHeader) == 64);
+
+// The header's first word: owns its memory (bit 31), bit 24 (set in every such header), a surface (type 5, bits 16-18),
+// one reference.
+constexpr uint32_t SAVED_PICTURE_COMMON = 0x81050001;
+constexpr uint32_t COMMON_TYPE_SHIFT = 16;
+constexpr uint32_t COMMON_TYPE_MASK = 0x7;
+constexpr uint32_t COMMON_TYPE_SURFACE = 5;
+// The format word of a linear 2D surface with one level: DMA context 1, border from the texture, two dimensions, the
+// colour format (the kernel's framebuffer formats are the linear colour formats' codes) in bits 8-15.
+constexpr uint32_t SURFACE_LINEAR_2D = 0x00010029;
+constexpr uint32_t SURFACE_COLOR_SHIFT = 8;
+constexpr uint32_t SURFACE_COLOR_MASK = 0xFF;
+// The highest address the kernel gives the boot animation's block.
+constexpr ULONG_PTR SAVED_PICTURE_HIGHEST_ADDRESS = 0x03FFAFFF;
+constexpr uint32_t SIZE_WIDTH_MASK = 0x00000FFF;
+constexpr uint32_t SIZE_HEIGHT_SHIFT = 12;
+constexpr uint32_t SIZE_HEIGHT_MASK = 0x00FFF000;
+constexpr uint32_t SIZE_PITCH_SHIFT = 24;
+constexpr uint32_t SIZE_PITCH_UNIT = 64;
+
+// The block a title took for itself (TakePreviousTitleFrame), until ReleasePreviousTitleFrame.
+SavedPictureHeader *takenFrame = nullptr;
+
+// Frees the block the previous title or the boot animation left, if the kernel still holds one.
+void FreeSavedPicture()
+{
+    PVOID saved = AvGetSavedDataAddress();
+    if (saved == nullptr)
+        return;
+    MmPersistContiguousMemory(saved, MmQueryAllocationSize(saved), FALSE);
+    MmFreeContiguousMemory(saved);
+    AvSetSavedDataAddress(nullptr);
+}
+
 // Switches the display to avMode with a new framebuffer, black or a copy of the picture on screen. When the screen
 // shows a picture of the mode's layout, the output stays on: a TV or an HDMI adapter then keeps its picture (the kernel
 // only switches the framebuffer for the mode it shows). The framebuffer the boot animation or the previous title left
@@ -348,12 +398,7 @@ void StartMode(uint32_t avMode, int width, int height, int bitsPerPixel, StartPi
     // Made before the old framebuffers are freed, so the picture can be copied from them.
     uint8_t *made = MakeFramebuffer(bytes, picture == StartPicture::KEEP ? shown : nullptr);
     assert(made != nullptr);
-    PVOID previous = AvGetSavedDataAddress();
-    if (previous != nullptr) {
-        MmPersistContiguousMemory(previous, MmQueryAllocationSize(previous), FALSE);
-        MmFreeContiguousMemory(previous);
-        AvSetSavedDataAddress(nullptr);
-    }
+    FreeSavedPicture();
     if (framebufferMemory != nullptr)
         MmFreeContiguousMemory(framebufferMemory);
     framebufferMemory = made;
@@ -387,6 +432,78 @@ void StartMode(uint32_t avMode, int width, int height, int bitsPerPixel, StartPi
 }
 
 }  // namespace
+
+const uint8_t *SavePictureForNextTitle(const uint8_t *pixels, uint32_t pitch)
+{
+    if (currentMode.width == 0)
+        return nullptr;
+    FreeSavedPicture();
+    auto lineBytes = static_cast<uint32_t>(currentMode.width * ((currentMode.bitsPerPixel + 7) / 8));
+    uint32_t copyPitch = (lineBytes + SIZE_PITCH_UNIT - 1) / SIZE_PITCH_UNIT * SIZE_PITCH_UNIT;
+    auto height = static_cast<uint32_t>(currentMode.height);
+    size_t bytes = sizeof(SavedPictureHeader) + size_t{copyPitch} * height;
+    auto *header = static_cast<SavedPictureHeader *>(
+        MmAllocateContiguousMemoryEx(bytes, 0, SAVED_PICTURE_HIGHEST_ADDRESS, sizeof(SavedPictureHeader), PAGE_READWRITE | PAGE_WRITECOMBINE));
+    if (header == nullptr)
+        return nullptr;
+    auto *copy = reinterpret_cast<uint8_t *>(header + 1);
+    for (uint32_t line = 0; line < height; line++)
+        memcpy(copy + line * copyPitch, pixels + line * pitch, lineBytes);
+    *header = SavedPictureHeader{};
+    header->common = SAVED_PICTURE_COMMON;
+    header->pixelsAddress = MmGetPhysicalAddress(copy);
+    header->format = SURFACE_LINEAR_2D | (FormatOf(currentMode.bitsPerPixel) << SURFACE_COLOR_SHIFT);
+    header->size = (static_cast<uint32_t>(currentMode.width) - 1) | ((height - 1) << SIZE_HEIGHT_SHIFT)
+                   | ((copyPitch / SIZE_PITCH_UNIT - 1) << SIZE_PITCH_SHIFT);
+    FlushFramebuffer();
+    MmPersistContiguousMemory(header, MmQueryAllocationSize(header), TRUE);
+    AvSetSavedDataAddress(header);
+    // The same mode with the copy as its framebuffer: the kernel only moves the display to it.
+    ULONG step = 0;
+    do {
+        step = AvSetDisplayMode(GpuRegisters(), step, currentAvMode, FormatOf(currentMode.bitsPerPixel), copyPitch, header->pixelsAddress);
+    } while (step != 0);
+    return copy;
+}
+
+bool TakePreviousTitleFrame(PreviousTitleFrame *picture)
+{
+    auto *header = static_cast<SavedPictureHeader *>(AvGetSavedDataAddress());
+    if (header == nullptr || ((header->common >> COMMON_TYPE_SHIFT) & COMMON_TYPE_MASK) != COMMON_TYPE_SURFACE || header->size == 0)
+        return false;
+    int bitsPerPixel = 0;
+    switch ((header->format >> SURFACE_COLOR_SHIFT) & SURFACE_COLOR_MASK) {
+    case FORMAT_A1R5G5B5:
+        bitsPerPixel = 15;
+        break;
+    case FORMAT_R5G6B5:
+        bitsPerPixel = 16;
+        break;
+    case FORMAT_A8R8G8B8:
+        bitsPerPixel = 32;
+        break;
+    default:
+        return false;
+    }
+    // The kernel moved the block, and kept the pixels' offset in it.
+    AvSetSavedDataAddress(nullptr);
+    takenFrame = header;
+    picture->pixels = reinterpret_cast<const uint8_t *>(CONTIGUOUS_MAPPING | header->pixelsAddress);
+    picture->width = static_cast<int>((header->size & SIZE_WIDTH_MASK) + 1);
+    picture->height = static_cast<int>(((header->size & SIZE_HEIGHT_MASK) >> SIZE_HEIGHT_SHIFT) + 1);
+    picture->pitch = ((header->size >> SIZE_PITCH_SHIFT) + 1) * SIZE_PITCH_UNIT;
+    picture->bitsPerPixel = bitsPerPixel;
+    return true;
+}
+
+void ReleasePreviousTitleFrame()
+{
+    if (takenFrame == nullptr)
+        return;
+    MmPersistContiguousMemory(takenFrame, MmQueryAllocationSize(takenFrame), FALSE);
+    MmFreeContiguousMemory(takenFrame);
+    takenFrame = nullptr;
+}
 
 uint32_t GetEncoderSettings()
 {
@@ -484,17 +601,18 @@ uint8_t *GetFramebuffer()
     return framebuffer;
 }
 
-void ReleaseFramebuffer()
+bool ReleaseFramebuffer()
 {
     std::lock_guard locked(releaseLock);
     if (framebufferMemory == nullptr || framebuffer != framebufferMemory)
-        return;
+        return true;
     if ((Register32(PCRTC_START) & PHYSICAL_ADDRESS_MASK) == (reinterpret_cast<uintptr_t>(framebufferMemory) & PHYSICAL_ADDRESS_MASK))
-        return;
+        return false;
     MmFreeContiguousMemory(framebufferMemory);
     framebufferMemory = nullptr;
     framebuffer = nullptr;
     framebufferReleased = true;
+    return true;
 }
 
 void SetFramebuffer(uint8_t *newFramebuffer)

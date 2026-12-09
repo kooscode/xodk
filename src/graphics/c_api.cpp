@@ -33,6 +33,8 @@ static_assert(XODK_VIDEO_AV_PACK_COMPOSITE == static_cast<uint32_t>(video::AvPac
 static_assert(XODK_VIDEO_AV_PACK_COMPONENT == static_cast<uint32_t>(video::AvPack::COMPONENT));
 static_assert(XODK_VIDEO_AV_PACK_S_VIDEO == static_cast<uint32_t>(video::AvPack::S_VIDEO));
 static_assert(sizeof(xodk_video_mode_list_position) == sizeof(video::ModeListPosition));
+static_assert(sizeof(xodk_video_previous_title_frame) == sizeof(video::PreviousTitleFrame));
+static_assert(offsetof(xodk_video_previous_title_frame, bits_per_pixel) == offsetof(video::PreviousTitleFrame, bitsPerPixel));
 static_assert(XODK_VIDEO_GAMMA_RAMP_ENTRIES == video::GAMMA_RAMP_ENTRIES);
 static_assert(XODK_VIDEO_DEFAULT_REFRESH_HZ == video::DEFAULT_REFRESH_HZ);
 static_assert(XODK_VIDEO_DEFAULT_BITS_PER_PIXEL == video::DEFAULT_BITS_PER_PIXEL);
@@ -123,6 +125,16 @@ extern "C" uint32_t xodk_video_get_av_mode(void)
     return video::GetAvMode();
 }
 
+extern "C" bool xodk_video_take_previous_title_frame(xodk_video_previous_title_frame *picture)
+{
+    return video::TakePreviousTitleFrame(reinterpret_cast<video::PreviousTitleFrame *>(picture));
+}
+
+extern "C" void xodk_video_release_previous_title_frame(void)
+{
+    video::ReleasePreviousTitleFrame();
+}
+
 extern "C" uint8_t *xodk_video_get_framebuffer(void)
 {
     return video::GetFramebuffer();
@@ -135,7 +147,7 @@ extern "C" void xodk_video_set_framebuffer(uint8_t *framebuffer)
 
 extern "C" void xodk_video_release_framebuffer(void)
 {
-    video::ReleaseFramebuffer();
+    static_cast<void>(video::ReleaseFramebuffer());
 }
 
 extern "C" void xodk_video_flush_framebuffer(void)
