@@ -30,7 +30,7 @@ DASH = XODK / "build" / "sdk" / "xodk" / "tools" / "xodk_dash" / "build"
 DEFAULTS = {
     "bios": OXOS / "build" / "kernel" / "release" / "bios.bin",
     "debugger": OXOS / "build" / "kernel" / "extensions" / "oxos_gdb" / "oxos_gdb.xos",
-    "launcher_iso": DASH / "XODK_Dash.iso",
+    "launcher_iso": DASH / "XODK_Dash" / "XODK_Dash.iso",
     "launcher_xbe": DASH / "xbox" / "default.xbe",
     "base_disk": OXOS / "third_party" / "xemu_dashboard" / "xemu_dashboard.qcow2",
 }

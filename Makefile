@@ -68,7 +68,7 @@ $(XODK_SDK)/lib/libxodk.a: $(filter-out $(XODK_STANDARD_ARCHIVES),$(XODK_ARCHIVE
 	$(QUIET)rm -f $@ && { echo 'CREATE $@'; for archive in $^; do echo "ADDLIB $$archive"; done; echo SAVE; echo END; } | $(ARCHIVER) -M
 
 .PHONY: all sdk headers sdk_contents libraries tools samples dash isonator clean
-all: sdk
+all: sdk isonator
 # Two passes: the headers are staged first, so the objects that include a changed header see its new time in the
 # second pass (make reads a file's time once per run, before the staging would have updated it).
 sdk:
@@ -110,7 +110,7 @@ dash_logo: $(SVG_TO_PNG)
 	$(QUIET)$(SVG_TO_PNG) $(XODK)/sdk/tools/xodk_dash/xodk_dash_logo.svg 640 104 $(XODK)/sdk/tools/xodk_dash/xodk_dash_logo_480.png
 	$(QUIET)$(SVG_TO_PNG) $(XODK)/sdk/tools/xodk_dash/xodk_dash_logo.svg 960 156 $(XODK)/sdk/tools/xodk_dash/xodk_dash_logo_720.png
 
-samples: sdk dash
+samples: sdk dash isonator
 	$(QUIET)for sample in $(sort $(dir $(wildcard $(XODK_SDK)/samples/*/*/Makefile))); do \
 	    $(MAKE) --no-print-directory -C $$sample || exit 1; \
 	done

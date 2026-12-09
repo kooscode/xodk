@@ -152,7 +152,7 @@ def main():
             if made.returncode != 0:
                 print("remote_debugging: FAIL the disc image", flush=True)
                 return 1
-            status = xemu_console.start(work, iso=DEBUG_OUTPUT / "Remote_debugging_test.iso", emulator_gdb=True, window=arguments.window)
+            status = xemu_console.start(work, iso=DEBUG_OUTPUT / "Remote_debugging_test" / "Remote_debugging_test.iso", emulator_gdb=True, window=arguments.window)
             failures += run_flow("emulator", environment, status)
     finally:
         xemu_console.stop(work)

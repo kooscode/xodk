@@ -52,7 +52,7 @@ def build_iso(folder):
     if result.returncode != 0:
         print(result.stdout[-2000:] + result.stderr[-2000:], file=sys.stderr)
         return None
-    isos = sorted((folder / "build").glob("*.iso"), key=lambda path: path.stat().st_mtime)
+    isos = sorted((folder / "build").glob("*/*.iso"), key=lambda path: path.stat().st_mtime)
     return isos[-1] if isos else None
 
 
