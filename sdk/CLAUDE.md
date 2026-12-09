@@ -328,8 +328,9 @@ and the root commands `doctor` prints (`/dev/uinput` for xemu's pad). Ask for th
 - 720p costs 3.5 MB per 32-bit colour buffer, 1080i 7.9 MB: 480p or 720p is the sensible default, 1080i an option.
 
 **The NV2A's own features beat extra passes** (PERFORMANCE.md section 4):
-- Register combiners (`NV_register_combiners`, `2`): per-pixel lighting, bump, specular, fog in **one pass**.
-- Texture shaders (`NV_texture_shader`, `2`): dependent reads for water, heat haze, reflections.
+- Register combiners (eight general stages and the final combiner; `NV_register_combiners`, `NV_register_combiners2`):
+  per-pixel lighting, bump, specular, fog in **one pass**.
+- Texture shaders (`NV_texture_shader`, `NV_texture_shader2`): dependent reads for water, heat haze, reflections.
 - Vertex programs (`ARB_vertex_program`): skinning, tangent-space lights, waves; free CPU time. `glClipPlane` clips an
   ARB program's draws (mirrors, water) only when the program applies the projection last (`state.matrix.mvp`, or
   projection times model-view): XODK works the plane out from the program's clip-space position. NV programs and
