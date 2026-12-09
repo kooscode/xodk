@@ -136,6 +136,8 @@ on a console (what changed, the numbers, which title), so title developers and l
 - **Branches:** `dev-main` is the development branch: work is committed and pushed there (or to other branches merged
   into it), never to `main`. `main` holds releases only: when a release is ready, `dev-main` is merged into `main`, and the
   release is tagged and built from `main`.
+  Between releases, betas are tagged on `dev-main` (`vX.Y.Z-beta.N`, built from a clean clone like a release) and published
+  as GitHub pre-releases labelled BETA, so changes reach testers quickly; the release that follows them comes from `main`.
 - Tag the release in the clone before packaging: XODK Dash takes its version from `git describe` (an untagged tree shows `0.1.8-39-g...`).
 - Build a release package from a clean clone (`make package VERSION=X.Y.Z`), so nothing uncommitted gets in, and check the zip holds no
   personal paths.

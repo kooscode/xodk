@@ -1,6 +1,7 @@
 # XODK isonator
 
-Disc images that dashboards list and start as the title itself, on kernels with a virtual disc device (OXOS's).
+XODK's ISO launcher: a `default.xbe` that sits next to the ISO file and will mount the ISO and launch the title on ISO
+compatible kernels like OXOS.
 
 ```
 My Title/

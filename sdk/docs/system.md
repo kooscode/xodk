@@ -10,8 +10,8 @@
 
 ## Disc images
 
-`make iso` makes a folder dashboards list as the title, `build/<XODK_TITLE>/`: `<XODK_TITLE>.iso` and, beside it,
-`default.xbe`, the isonator launcher carrying the title's ID, name and picture. Copy the folder to the console's disk;
+`make iso` builds a disc image of the title that xemu or an ISO launcher can mount, in `build/<XODK_TITLE>/`:
+`<XODK_TITLE>.iso` and, beside it, `default.xbe`, XODK's ISO launcher carrying the title's ID, name and picture. Copy the folder to the console's disk;
 starting it mounts the image as the console's disc and starts the title from it, with D: the disc. It needs a kernel with
 a virtual disc device, as OXOS's (`\Device\CdRom1`); on a stock kernel the launcher says so.
 

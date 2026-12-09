@@ -33,7 +33,7 @@ nxdk-audio and dracc's xgu, and credits their authors throughout. Thank you.
 - **Files:** saves a power cut can't break, INI, JSON and zip.
 - **Title helpers:** sound effects, on-screen text and per-pass GPU timing.
 - **Network:** sockets, TLS and HTTPS.
-- **Disc images:** `make iso` makes a folder dashboards list as the title, its image mounted and started on OXOS.
+- **Disc images:** `make iso` builds a disc image of the title that xemu or an ISO launcher can mount.
 - **Performance guide:** real-console timings, plus the GPU traps xemu misses ([`PERFORMANCE.md`](sdk/PERFORMANCE.md), with an
   [effects cookbook](sdk/docs/effects.md)).
 - **Built for AI agents:** steering docs ([`CLAUDE.md`](sdk/CLAUDE.md)) to build, run, play and debug performant titles on their own.
@@ -79,16 +79,13 @@ Debugging over the network or serial needs the **[OXOS](https://github.com/koosc
 <p><b>VS Code: Screenshot on a console</b>, saved as a PNG in the project's <code>build/screenshots/</code> and opened in the editor<br>
 <img src="docs/images/vscode_screenshot.jpg" alt="VS Code with the XODK extension: Screenshot on a console running Second Reality Remastered, the console's screen opened beside the code" width="900"></p>
 
-<p><b>VS Code: the Virtual Controller</b> on the active console, beside the XODK Consoles list (a 1.4 and xemu, both on XODK Dash)<br>
-<img src="docs/images/vscode_virtual_controller.jpg" alt="VS Code with the XODK extension: the XODK Consoles list with a 1.4 console and an xemu, and the Virtual Controller panel with the OXOS XODK logo, triggers, sticks, d-pad and buttons, connected to xemu's virtual pad" width="882"></p>
-
 <table>
 <tr>
 <th width="50%">The Virtual Controller on a console (OXOS's remote pad)</th>
 <th width="50%">The console's screen: the gamepad sample sees the same input</th>
 </tr>
 <tr>
-<td><img src="docs/images/virtual_controller_console.png" alt="The Virtual Controller on a 1.6 console over OXOS's remote pad, port 1, with A and WHITE held, the left stick up and left and the right trigger at 80%" width="450"></td>
+<td><img src="docs/images/virtual_controller_console.png" alt="VS Code: the Virtual Controller on a console over OXOS's remote pad: A and WHITE held, the left stick up and left and the right trigger at 81%, with Screenshot, Reboot and Power Off, beside the XODK Consoles list showing the console's video mode, 720p (16:9)" width="450"></td>
 <td><img src="docs/images/virtual_controller_gamepad.png" alt="The console's screen: XODK's gamepad sample shows a Controller S on port 1 with A and WHITE pressed, the left stick up and left and the right trigger at 79%" width="450"></td>
 </tr>
 </table>
@@ -105,7 +102,7 @@ Set-up: [`sdk/docs/debugging.md`](sdk/docs/debugging.md)
    XODK_SOURCES := main.cpp
    include /path/to/xodk/xodk.mk
    ```
-4. `make` builds `build/xbox/default.xbe`; `make iso` builds an ISO.
+4. `make` builds `build/xbox/default.xbe`; `make iso` builds a disc image (`build/My_Title/`).
 5. Read [`sdk/README.md`](sdk/README.md) for the API and debugging, [`sdk/PERFORMANCE.md`](sdk/PERFORMANCE.md) for speed.
 
 Each XODK release names the OXOS it was tested with (debugging needs OXOS). They are related, not dependent: titles run on any kernel.

@@ -48,7 +48,7 @@ int main()
 |---|---|
 | `make` | `build/xbox/default.xbe` beside the title's data files: copy `build/xbox/` to the console, or run it in xemu |
 | | `build/bin/`: the objects and `main.exe` (the same image with DWARF debug information) |
-| `make iso` | a folder dashboards list as the title, `build/<XODK_TITLE>/` (spaces as underscores): `My_Title.iso` of everything in `build/xbox/`, and beside it the launcher (`default.xbe`) that mounts it as the disc and starts it (`xodk isonator`; a kernel with a virtual disc device, as OXOS's) |
+| `make iso` | a disc image of `build/xbox/` that xemu or an ISO launcher can mount: `build/My_Title/` holds `My_Title.iso` and XODK's ISO launcher as `default.xbe` (`tools/isonator/README.md`) |
 | `make XODK_DEBUG=yes` | the debug build in `build/debug/` ([debugging](docs/debugging.md)) |
 
 - Assets: copy or symlink them into `build/xbox/`, or list them in `XODK_DISC_FILES`.

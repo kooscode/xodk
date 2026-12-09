@@ -21,7 +21,7 @@ Other Linux: unpack LLVM 21.1.8 to `/opt/llvm-21.1.8`, or set `XODK_LLVM` to the
 ## Build Hello World
 
 1. `cd hello_world && make`
-2. Run `build/xbox/default.xbe` on a console, or `make iso` and run `build/Hello_World.iso` in xemu.
+2. Run `build/xbox/default.xbe` on a console, or `make iso` and run `build/Hello_World/Hello_World.iso` in xemu.
 
 Copy `hello_world/` anywhere to start your own title; point its `include` line at `xodk/xodk.mk`.
 
