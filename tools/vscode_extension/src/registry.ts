@@ -128,6 +128,19 @@ function asked(entry: Entry, now: number): void {
     }
 }
 
+// The video mode as the debugger names it: "1080i (16:9)", "off", or unknown (no debugger, or an older one). The
+// picture is 16:9 when the output says so or the console's widescreen setting is on: a 480p output never reports
+// widescreen, though titles that follow the setting draw for a 16:9 screen.
+function videoLine(answer: { video?: string; videoAspect?: string; widescreenSetting?: string } | undefined): string {
+    if (!answer?.video) {
+        return 'unknown';
+    }
+    if (answer.video === 'off' || !answer.videoAspect) {
+        return answer.video;
+    }
+    return `${answer.video} (${answer.videoAspect === '16:9' || answer.widescreenSetting === 'on' ? '16:9' : '4:3'})`;
+}
+
 export class ConsoleRegistry {
     private readonly entries = new Map<string, Entry>();
     // Network consoles that stay listed while quiet (debugged over serial: the title holds the network card).
@@ -253,7 +266,7 @@ export class ConsoleRegistry {
         return {
             ...console,
             label: titleName ? `${console.name} (${titleName})` : console.name,
-            details: [`Active: ${titleName ?? 'unknown'}`, `Location: ${location !== undefined ? drivePath(location) : 'unknown'}`, debuggerLine,
+            details: [`Active: ${titleName ?? 'unknown'}`, `Video: ${videoLine(debuggerAnswer)}`, `Location: ${location !== undefined ? drivePath(location) : 'unknown'}`, debuggerLine,
                 `Kernel: ${console.kernel || 'unknown'}`],
             stale,
             secondsSinceSeen,

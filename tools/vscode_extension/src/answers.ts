@@ -4,7 +4,8 @@
 // The answers consoles give on UDP port 2161, and XODK Dash's SITE INFO: parsed into facts, with no VS Code in them so
 // that the unit tests run them under plain Node (test/answers.test.js).
 //   "XODK?"     -> "xodk_dash KEY=VALUE;KEY=VALUE;..."  (XODK Dash: its facts, as SITE INFO has them)
-//   "OXOS-GDB?" -> "oxos_gdb name=N ip=A mac=M port=P transport=T attached=0|1 waiting=0|1 kernel=V title=PATH"
+//   "OXOS-GDB?" -> "oxos_gdb name=N ip=A mac=M port=P transport=T attached=0|1 waiting=0|1 kernel=V [video=MODE
+//                  video_aspect=16:9|4:3 widescreen_setting=on|off] title=PATH"
 //                  (OXOS's debugger; title is last and may hold spaces)
 //   "OXOS?"     -> "oxos_ftp MAC IP"  (OXOS's FTP server)
 
@@ -37,6 +38,11 @@ export interface DebuggerAnswer {
     // percent-encoded; empty before the launch's title loads, absent from older debuggers).
     titleId?: string;
     titleName?: string;
+    // The video mode (video=480i|576i|480p|720p|1080i|vga|off), its aspect (video_aspect=16:9|4:3: the output's
+    // widescreen line) and the console's widescreen setting (widescreen_setting=on|off); absent from older debuggers.
+    video?: string;
+    videoAspect?: string;
+    widescreenSetting?: string;
 }
 
 // OXOS's FTP server on a console.
@@ -97,6 +103,9 @@ export function parseAnswer(text: string, sender: string): Answer | undefined {
             title: words.title,
             ...(words.title_id ? { titleId: words.title_id } : {}),
             ...(words.title_name ? { titleName: decodeTitleName(words.title_name) } : {}),
+            ...(words.video ? { video: words.video } : {}),
+            ...(words.video_aspect ? { videoAspect: words.video_aspect } : {}),
+            ...(words.widescreen_setting ? { widescreenSetting: words.widescreen_setting } : {}),
         };
     }
     const words = text.trim().split(/\s+/);

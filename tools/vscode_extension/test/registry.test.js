@@ -24,7 +24,7 @@ test('the dash and its debugger: one console, labelled with the dash, its dev bu
     const [shown] = registry.consoles(1500);
     assert.equal(shown.label, 'oxos-gdb (XODK Dash)');
     assert.deepEqual(shown.builds, ['threads', 'mesh']);
-    assert.deepEqual(shown.details, ['Active: XODK Dash', 'Location: C:\\OXOS\\apps\\xodk_dash.xbe', 'Debugger: LAN (192.0.2.11)',
+    assert.deepEqual(shown.details, ['Active: XODK Dash', 'Video: unknown', 'Location: C:\\OXOS\\apps\\xodk_dash.xbe', 'Debugger: LAN (192.0.2.11)',
         'Kernel: 0.5.13']);
     assert.equal(shown.stale, false);
 });
@@ -40,8 +40,20 @@ test('another title starts: the dash, its dev builds and its folder go at once',
     assert.deepEqual(shown.builds, []);
     assert.equal(shown.deployFolderShown, undefined);
     assert.equal(shown.details[0], 'Active: Sample Title');
-    assert.equal(shown.details[1], 'Location: E:\\Games\\Sample Title\\default.xbe');
-    assert.equal(shown.details[2], 'Debugger: LAN (192.0.2.11)');
+    assert.equal(shown.details[2], 'Location: E:\\Games\\Sample Title\\default.xbe');
+    assert.equal(shown.details[3], 'Debugger: LAN (192.0.2.11)');
+});
+
+test('the video mode the debugger names shows between Active and Location', () => {
+    const registry = new ConsoleRegistry();
+    registry.observeNetwork([debuggerFor(GAME_PATH, 'video=1080i video_aspect=16:9 ')], 1000);
+    assert.equal(registry.consoles(1000)[0].details[1], 'Video: 1080i (16:9)');
+    registry.observeNetwork([debuggerFor(GAME_PATH, 'video=480p video_aspect=4:3 widescreen_setting=on ')], 3000);
+    assert.equal(registry.consoles(3000)[0].details[1], 'Video: 480p (16:9)');
+    registry.observeNetwork([debuggerFor(GAME_PATH, 'video=480p video_aspect=4:3 widescreen_setting=off ')], 4000);
+    assert.equal(registry.consoles(4000)[0].details[1], 'Video: 480p (4:3)');
+    registry.observeNetwork([debuggerFor(GAME_PATH, 'video=off ')], 6000);
+    assert.equal(registry.consoles(6000)[0].details[1], 'Video: off');
 });
 
 test('one lost answer from the dash does not blank it while the debugger names no other title', () => {
@@ -72,7 +84,7 @@ test('a console that stops answering greys, then drops out; a configured one sta
     const greyed = registry.consoles(STALE_MS + 1000);
     assert.equal(greyed.find((entry) => entry.source === 'network').stale, true);
     assert.equal(greyed.find((entry) => entry.source === 'network').secondsSinceSeen, 11);
-    assert.equal(greyed.find((entry) => entry.source === 'xemu').details[2], 'Debugger: Not Connected');
+    assert.equal(greyed.find((entry) => entry.source === 'xemu').details[3], 'Debugger: Not Connected');
     const later = registry.consoles(DROP_MS + 1000);
     assert.equal(later.filter((entry) => entry.source === 'network').length, 0);
     assert.equal(later.filter((entry) => entry.source === 'xemu').length, 1);
