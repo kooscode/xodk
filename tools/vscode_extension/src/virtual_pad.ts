@@ -98,7 +98,12 @@ export interface ControllerTarget {
     name: string;
     xemuFolder?: string;
     socketFor?: (player: number) => Promise<string | undefined>;
+    // The buttons at the top of the panel: the console restarted, switched off (an xemu stopped), or its screen saved.
+    act?: (action: ControllerAction) => void;
 }
+
+export type ControllerAction = 'reboot' | 'powerOff' | 'screenshot';
+const ACTIONS: ControllerAction[] = ['reboot', 'powerOff', 'screenshot'];
 
 // The one controller panel, and what it drives now.
 let panel: vscode.WebviewPanel | undefined;
@@ -116,7 +121,13 @@ export function showController(target: ControllerTarget): void {
         const media = vscode.extensions.getExtension('xodk.xodk')?.extensionUri;
         panel = vscode.window.createWebviewPanel('xodkVirtualController', 'Controller', vscode.ViewColumn.Beside,
             { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: media ? [vscode.Uri.joinPath(media, 'media')] : [] });
-        panel.webview.onDidReceiveMessage((message: PadMessage | { kind: 'port'; player: number }) => {
+        panel.webview.onDidReceiveMessage((message: PadMessage | { kind: 'port'; player: number } | { kind: 'action'; action: ControllerAction }) => {
+            if (message.kind === 'action') {
+                if (ACTIONS.includes(message.action)) {
+                    current?.act?.(message.action);
+                }
+                return;
+            }
             if (message.kind === 'port') {
                 const player = Number(message.player);
                 if (current?.socketFor && player >= 1 && player <= 4) {
@@ -242,12 +253,22 @@ function page(webview: vscode.Webview, name: string, problem: string, logo: stri
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <style nonce="${nonce}">
-body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); user-select: none; margin: 0; padding: 18px; }
-.top { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
-.top .name { font-weight: 600; }
-.top .port { opacity: 0.8; font-size: 12px; }
-.top select { font: inherit; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground);
-              border: 1px solid var(--vscode-dropdown-border, #555); border-radius: 3px; }
+body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); user-select: none; margin: 0; padding: 8px 18px 18px; }
+.top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 14px; }
+.top .name { font-weight: 600; color: var(--vscode-testing-iconPassed, #73c991); }
+.top .port { display: flex; align-items: center; gap: 8px; }
+.actions { display: flex; gap: 8px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--vscode-panel-border, #555); }
+.actions button { height: 26px; padding: 0 14px; border-radius: 13px; font-weight: 700; letter-spacing: 1px; font-size: 11px;
+                       background: var(--vscode-button-secondaryBackground, #3a3d42); color: var(--vscode-button-secondaryForeground, #eee);
+                       box-shadow: 0 2px 0 rgba(0,0,0,0.4); }
+.actions button:hover { filter: brightness(1.15); }
+.actions button { white-space: nowrap; flex: none; }
+.actions button.shot { background: #1f6fd1; color: #ffffff; }
+.actions button.reboot { background: #e0b11a; color: #2a1f00; }
+.actions button.power { background: #c4302b; color: #ffffff; }
+.top select { font: inherit; font-size: 15px; font-weight: 700; min-width: 72px; height: 28px; padding: 0 8px; cursor: pointer;
+              background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground);
+              border: 2px solid var(--vscode-focusBorder, #3794ff); border-radius: 4px; }
 .stage { position: relative; overflow: visible; }
 .controller { position: relative; width: 760px; height: 470px; transform-origin: 0 0; }
 .controller > svg { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -307,21 +328,27 @@ button { font: inherit; cursor: pointer; border: none; padding: 0; outline: none
               background: var(--vscode-button-secondaryBackground, #3a3d42); color: var(--vscode-button-secondaryForeground, #eee);
               box-shadow: 0 2px 0 rgba(0,0,0,0.4); }
 .bar button:hover { filter: brightness(1.15); }
-#hold { min-width: 150px; }
+#hold { min-width: 150px; background: #1f6fd1; color: #ffffff; }
 #plug { min-width: 130px; }
 #plug.plugged { background: #2f7d32; color: #eaffea; }
 .controller.unplugged { opacity: 0.45; filter: grayscale(0.8); pointer-events: none; }
 #hold.active { background: #ffb02e; color: #241a00; box-shadow: 0 0 14px rgba(255,176,46,0.7); }
-#status { font-size: 12px; opacity: 0.85; }
+#status { font-size: 12px; opacity: 0.85; text-align: left; margin: 2px 0 8px 14px; min-height: 1em; overflow-wrap: anywhere; }
 #status.bad { color: var(--vscode-errorForeground); opacity: 1; }
 details { margin: 12px 0 0 14px; font-size: 12px; opacity: 0.8; }
 details table { border-collapse: collapse; margin-top: 6px; }
 details td { padding: 1px 14px 1px 0; }
 kbd { font-family: var(--vscode-editor-font-family, monospace); background: var(--vscode-textCodeBlock-background, #333); border-radius: 3px; padding: 0 4px; }
 </style></head><body>
-<div class="top"><span class="name">${escape(name)}</span>${choosePort
-        ? `<label class="port">controller port <select id="port"><option>1</option><option>2</option><option>3</option><option>4</option></select> (OXOS remote pad)</label>`
-        : '<span class="port">controller port 1</span>'}</div>
+<div class="actions">
+  <button class="shot" data-action="screenshot" title="Save the console's screen as a PNG and open it">SCREENSHOT</button>
+  <button class="reboot" data-action="reboot" title="Restart the console">REBOOT</button>
+  <button class="power" data-action="powerOff" title="Switch the console off (an xemu is stopped)">POWER OFF</button>
+</div>
+<div class="top"><b>Console:</b> <span class="name">${escape(name)}</span></div>
+<div class="top">${choosePort
+        ? '<label class="port"><b>Controller:</b> <select id="port"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>'
+        : '<span class="port"><b>Controller:</b> 1</span>'}</div>
 ${problem ? `<p id="status" class="bad">${escape(problem)}</p>` : `
 <div class="stage"><div class="controller">
   ${trigger('TRIGGER_LEFT', 'LT', 170, 'Q', 'left')}
@@ -360,10 +387,10 @@ ${problem ? `<p id="status" class="bad">${escape(problem)}</p>` : `
   ${round('WHITE', 626, 296, 'O')}${round('BLACK', 676, 270, 'L')}
   ${caption('WHITE', 626, 324)}${caption('BLACK', 676, 298)}
 </div></div>
+<div id="status"></div>
 <div class="bar">
   <button id="plug" class="plugged" title="Pull the pad out, or plug it in again (it starts plugged in)">PLUGGED IN</button>
   <button id="hold" title="HOLD: buttons stay down, sticks and triggers stay where they are left. Click again to release everything">HOLD</button>
-  <span id="status"></span>
 </div>
 <details><summary>Keys (while this panel has focus)</summary><table>
   <tr><td><kbd>Space</kbd> / <kbd>J</kbd> A</td><td><kbd>K</kbd> B</td><td><kbd>U</kbd> X</td><td><kbd>I</kbd> Y</td></tr>
@@ -383,6 +410,8 @@ document.querySelectorAll('[data-at]').forEach((element) => {
     }
 });
 const send = (control, value) => vscode.postMessage({ kind: 'set', control, value });
+document.querySelectorAll('button[data-action]').forEach((element) =>
+    element.addEventListener('click', () => vscode.postMessage({ kind: 'action', action: element.dataset.action })));
 const each = (control, act) => document.querySelectorAll('[data-control="' + control + '"]').forEach(act);
 const shown = (control, on) => each(control, (element) => element.classList.toggle('on', on));
 const mark = (control, on) => each(control, (element) => element.classList.toggle('latched', on));
@@ -540,6 +569,9 @@ const fit = () => {
     controller.style.transform = 'scale(' + scale + ') translateY(' + TRIGGER_ROOM + 'px)';
     stage.style.width = (760 * scale) + 'px';
     stage.style.height = ((470 + TRIGGER_ROOM) * scale) + 'px';
+    // Messages sit under the controller, as wide as it is.
+    const status = document.getElementById('status');
+    if (status) status.style.width = (760 * scale - 14) + 'px';
 };
 window.addEventListener('resize', fit);
 fit();
