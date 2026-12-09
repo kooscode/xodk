@@ -14,6 +14,8 @@
 #include <xodk/graphics/gl/frame_statistics.hpp>
 #include <xodk/graphics/gl/text.h>
 #include <xodk/graphics/gl/text.hpp>
+#include <xodk/graphics/gl/transitions.h>
+#include <xodk/graphics/gl/transitions.hpp>
 
 using namespace xodk::graphics;
 
@@ -26,6 +28,9 @@ static_assert(XODK_GL_CONTEXT_OUT_OF_MEMORY == static_cast<int>(gl::ContextResul
 static_assert(sizeof(xodk_gl_text_style) == sizeof(gl::TextStyle) && offsetof(xodk_gl_text_style, shadow_color) == offsetof(gl::TextStyle, shadowColor));
 static_assert(offsetof(xodk_gl_text_style, outline_color) == offsetof(gl::TextStyle, outlineColor));
 static_assert(sizeof(xodk_gl_text_size) == sizeof(gl::TextSize));
+static_assert(XODK_GL_TRANSITION_EFFECT_COUNT == gl::TRANSITION_EFFECT_COUNT);
+static_assert(XODK_GL_TRANSITION_EXPLODE_TO_PIXELS_AND_REASSEMBLE == static_cast<int>(gl::TransitionEffect::EXPLODE_TO_PIXELS_AND_REASSEMBLE));
+static_assert(sizeof(xodk_video_previous_title_frame) == sizeof(video::PreviousTitleFrame));
 static_assert(XODK_GL_TEXT_GLYPH_PIXELS == gl::TEXT_GLYPH_PIXELS && XODK_GL_TEXT_LINE_PIXELS == gl::TEXT_LINE_PIXELS);
 static_assert(sizeof(xodk_gl_frame_statistics_settings) == sizeof(gl::FrameStatisticsSettings));
 static_assert(offsetof(xodk_gl_frame_statistics_settings, file) == offsetof(gl::FrameStatisticsSettings, file));
@@ -232,4 +237,44 @@ extern "C" xodk_gl_frame_report xodk_gl_get_last_frame_report(const xodk_gl_fram
 extern "C" size_t xodk_gl_format_frame_report(const xodk_gl_frame_report *report, const char *name, char *text, size_t size)
 {
     return gl::FormatFrameReport(*reinterpret_cast<const gl::FrameReport *>(report), name, text, size);
+}
+
+extern "C" const char *xodk_gl_describe_transition_effect(xodk_gl_transition_effect effect)
+{
+    return gl::DescribeTransitionEffect(static_cast<gl::TransitionEffect>(effect));
+}
+
+extern "C" xodk_gl_transition *xodk_gl_create_transition(void)
+{
+    return reinterpret_cast<xodk_gl_transition *>(gl::CreateTransition());
+}
+
+extern "C" void xodk_gl_begin_old_screen(xodk_gl_transition *transition)
+{
+    gl::BeginOldScreen(reinterpret_cast<gl::Transition *>(transition));
+}
+
+extern "C" void xodk_gl_begin_new_screen(xodk_gl_transition *transition)
+{
+    gl::BeginNewScreen(reinterpret_cast<gl::Transition *>(transition));
+}
+
+extern "C" void xodk_gl_end_screen(xodk_gl_transition *transition)
+{
+    gl::EndScreen(reinterpret_cast<gl::Transition *>(transition));
+}
+
+extern "C" bool xodk_gl_set_old_screen_from_previous_title(xodk_gl_transition *transition, const xodk_video_previous_title_frame *frame)
+{
+    return gl::SetOldScreenFromPreviousTitle(reinterpret_cast<gl::Transition *>(transition), *reinterpret_cast<const video::PreviousTitleFrame *>(frame));
+}
+
+extern "C" void xodk_gl_destroy_transition(xodk_gl_transition *transition)
+{
+    gl::DestroyTransition(reinterpret_cast<gl::Transition *>(transition));
+}
+
+extern "C" void xodk_gl_draw_transition(xodk_gl_transition *transition, xodk_gl_transition_effect effect, float progress)
+{
+    gl::DrawTransition(reinterpret_cast<gl::Transition *>(transition), static_cast<gl::TransitionEffect>(effect), progress);
 }

@@ -12,6 +12,7 @@
 #include <xodk/graphics/gl.hpp>
 #include <xodk/graphics/gl/frame_statistics.hpp>
 #include <xodk/graphics/gl/text.hpp>
+#include <xodk/graphics/gl/transitions.hpp>
 #include <xodk/graphics/gpu.hpp>
 #include <xodk/graphics/gpu/push_buffer.hpp>
 #include <xodk/graphics/image.hpp>

@@ -2,14 +2,11 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // The text helper (text.hpp): the font texture made through the GL, and strings drawn as one GL_QUADS draw of client
-// arrays (interleaved positions, texture coordinates and colour bytes) in a state of their own: the title's state is
-// copied aside, GL's initial state set up for the text, and the copy put back after it, as the GL's own passes do
-// (framebuffer/internal_passes.cpp).
+// arrays (interleaved positions, texture coordinates and colour bytes) in a state of their own (state/own_state.h).
 
 #include <xodk/graphics/gl/text.hpp>
 
-#include "engines/opengl/state/display_lists.h"
-#include "engines/opengl/state/state.h"
+#include "engines/opengl/state/own_state.h"
 #include "engines/opengl/text/text_layout.h"
 
 #include <GL/gl.h>
@@ -41,36 +38,6 @@ constexpr size_t PRINT_BYTES = 1024;
 struct FontImage {
     uint8_t texels[FONT_TEXTURE_HEIGHT][FONT_TEXTURE_WIDTH];
 };
-
-// The groups the text's state changes: all but the vertex programs' residency, as the text loads no program.
-constexpr uint64_t TEXT_DIRTY = ALL_DIRTY & ~static_cast<uint64_t>(Dirty::PROGRAM_RESIDENCY);
-
-// Runs work in GL's initial state for the surface (the textures bound as they are, no vertex program, a projection of
-// the surface's pixels from the top left), not recorded in a display list being compiled, then puts the title's state
-// back into the context.
-template <typename Work>
-void InOwnState(Context &context, State &saved, Work &&work)
-{
-    saved = context.state;
-    bool programEnabled = context.vertexProgram.enabled;
-    auto width = static_cast<int>(context.surface.width);
-    auto height = static_cast<int>(context.surface.height);
-    InitializeState(context.state, width, height);
-    for (int unit = 0; unit < TEXTURE_UNITS; unit++) {
-        for (int target = 0; target < TEXTURE_TARGETS; target++)
-            context.state.texture.units[unit].bound[target] = saved.texture.units[unit].bound[target];
-    }
-    glm_ortho(0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, -1.0f, 1.0f, context.state.transform.projection.Top());
-    context.vertexProgram.enabled = false;
-    context.dirty |= TEXT_DIRTY;
-    DisplayListState &lists = *context.objects.lists;
-    lists.executionDepth++;
-    work();
-    lists.executionDepth--;
-    context.state = saved;
-    context.vertexProgram.enabled = programEnabled;
-    context.dirty |= TEXT_DIRTY;
-}
 
 }  // namespace
 

@@ -1,12 +1,13 @@
 # OpenGL on the NV2A through the GPU API (xodk::graphics::gpu), into libxodk_opengl.a: one GL 1.5 core
 # (api/, state/, emit/, geometry/, texture/, framebuffer/, sync/, gl.hpp and its C API), with contexts for SDL_GL_*,
-# <xodk/graphics/gl.hpp> and OpenGL ES 1.1's glContextInit, and the helpers on top of it: text (text/) and frame
-# statistics (statistics/); the ES 1.1 entry points
+# <xodk/graphics/gl.hpp> and OpenGL ES 1.1's glContextInit, and the helpers on top of it: text (text/), frame
+# statistics (statistics/) and transitions (transitions/); the ES 1.1 entry points
 # are aliases over it (api/es_aliases.cpp). The standard headers are in include/ (GL, GLES, KHR).
 
 GL_ENGINE := src/engines/opengl
 GL_CORE_SOURCES := $(wildcard $(GL_ENGINE)/api/*.cpp $(GL_ENGINE)/state/*.cpp $(GL_ENGINE)/emit/*.cpp $(GL_ENGINE)/geometry/*.cpp \
-    $(GL_ENGINE)/texture/*.cpp $(GL_ENGINE)/framebuffer/*.cpp $(GL_ENGINE)/sync/*.cpp $(GL_ENGINE)/text/*.cpp $(GL_ENGINE)/statistics/*.cpp)
+    $(GL_ENGINE)/texture/*.cpp $(GL_ENGINE)/framebuffer/*.cpp $(GL_ENGINE)/sync/*.cpp $(GL_ENGINE)/text/*.cpp $(GL_ENGINE)/statistics/*.cpp \
+    $(GL_ENGINE)/transitions/*.cpp)
 GL_SOURCES := $(wildcard $(GL_ENGINE)/*.cpp) $(GL_CORE_SOURCES)
 
 # The procedure table SDL_GL_GetProcAddress searches: every gl* entry point the sources above define, sorted by name.
@@ -32,4 +33,6 @@ XODK_PUBLIC_HEADERS += \
     $(GL_ENGINE)/text/text.h:xodk/graphics/gl/text.h \
     $(GL_ENGINE)/text/text.hpp:xodk/graphics/gl/text.hpp \
     $(GL_ENGINE)/statistics/frame_statistics.h:xodk/graphics/gl/frame_statistics.h \
-    $(GL_ENGINE)/statistics/frame_statistics.hpp:xodk/graphics/gl/frame_statistics.hpp
+    $(GL_ENGINE)/statistics/frame_statistics.hpp:xodk/graphics/gl/frame_statistics.hpp \
+    $(GL_ENGINE)/transitions/transitions.h:xodk/graphics/gl/transitions.h \
+    $(GL_ENGINE)/transitions/transitions.hpp:xodk/graphics/gl/transitions.hpp

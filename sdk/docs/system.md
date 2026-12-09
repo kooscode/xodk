@@ -21,6 +21,28 @@ a virtual disc device, as OXOS's (`\Device\CdRom1`); on a stock kernel the launc
   returns a `DiscImageResult` (`DescribeDiscImageResult` names it): `NO_DEVICE` on a kernel without the device.
 - A split image (`Title.1.iso`, `Title.2.iso`, for FATX's 4 GB file limit) is mounted by its first part.
 
+## The last frame, from one title to the next
+
+When an XODK title that draws with the GPU (OpenGL, SDL's renderer, `xodk::graphics::gpu`) starts another title or
+the dashboard, its last frame stays on screen through the reboot, in the block the kernel keeps for the next title, as
+the stock dashboard does, as long as the GPU still runs when it calls `title::LaunchTitle` (keep the window, the
+OpenGL context or `gpu::Initialize` up until then). Titles that set a video mode free it. SDL windows, OpenGL contexts and the GPU keep the
+picture on screen until their first frame, so a title starts without a black screen in between.
+
+To play a transition from it (`gl::SetOldScreenFromPreviousTitle`, [OpenGL](opengl.md)) or use it otherwise, take it
+before `video::SetMode` or SDL's window:
+
+```cpp
+xodk::graphics::video::PreviousTitleFrame previous;
+if (xodk::graphics::video::TakePreviousTitleFrame(&previous)) {
+    // previous.pixels, .pitch, .width, .height, .bitsPerPixel (32: BGRA bytes; 16: R5G6B5)
+}
+// ... once the title's own frames show and the texture is made:
+xodk::graphics::video::ReleasePreviousTitleFrame();
+```
+
+`SetMode(..., StartPicture::KEEP)` copies it into the new framebuffer instead, for a start with no black in between.
+
 ## Saves
 
 Saves go where the dashboard looks, so its memory screen lists them under the title's name and can delete them

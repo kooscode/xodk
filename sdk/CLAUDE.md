@@ -450,6 +450,7 @@ indices stay below 65 536 per draw.
 | video | `xodk::media::video`: full screen with sound, or frame by frame into a texture | [`docs/media.md`](docs/media.md) |
 | saves | `xodk::console::saves` (dashboard-listed saves) with `xodk::runtime::files::safe_save` (power-cut safe) | [`docs/system.md`](docs/system.md), [`docs/files.md`](docs/files.md) |
 | settings files | `xodk::runtime::files::ini` and `json` | [`docs/files.md`](docs/files.md) |
+| a transition from one screen to the next, or from the title that started this one | `<xodk/graphics/gl/transitions.hpp>`: `gl::CreateTransition` once, the scenes drawn between `gl::BeginOldScreen`/`BeginNewScreen` and `EndScreen` (or `SetOldScreenFromPreviousTitle` after `video::TakePreviousTitleFrame` before the mode is set), `gl::DrawTransition` | [`docs/opengl.md`](docs/opengl.md), [`docs/system.md`](docs/system.md) |
 | network | POSIX or Winsock sockets, `xodk::network`, TLS and HTTPS | [`docs/networking.md`](docs/networking.md) |
 
 ## 9. Porting existing code
@@ -478,6 +479,7 @@ Each sample in [`samples/`](samples/README.md) is a complete title with a README
 | post effects, GPU timing | `gl_post_effects`, `gl_frame_pacing`, `gl_fill_rate_lab` |
 | culling with occlusion queries | `gl_occlusion_queries` |
 | skinned characters, particles | `gl_skinning`, `gl_particles` |
+| screen transitions (fades, wipes, shatter, dust) | `graphics_opengl/gl_transitions` |
 | everything together | `showcase/neon_alley` |
 | video on a mesh | `media/video_on_mesh` |
 | 3D sound, effects, music | `audio/audio_spatial`, `audio_effects`, `audio_midi` |

@@ -47,6 +47,9 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <td align="left" valign="top" width="33%"><a href="graphics_opengl/gl_water/"><img src="graphics_opengl/gl_water/screenshot.png" alt="gl_water" width="300" height="225"></a><br><b><a href="graphics_opengl/gl_water/">gl_water</a></b><br><sub>rippling reflections with a texture shader's offset read</sub></td>
 <td align="left" valign="top" width="33%"><a href="graphics_opengl/gl_glow/"><img src="graphics_opengl/gl_glow/screenshot.png" alt="gl_glow" width="300" height="225"></a><br><b><a href="graphics_opengl/gl_glow/">gl_glow</a></b><br><sub>glow gathered small in BGRA targets, blurred and added once</sub></td>
 </tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="graphics_opengl/gl_transitions/"><img src="graphics_opengl/gl_transitions/screenshot.png" alt="gl_transitions" width="300" height="225"></a><br><b><a href="graphics_opengl/gl_transitions/">gl_transitions</a></b><br><sub>every screen transition, inside the title and across a relaunch</sub></td>
+</tr>
 </table>
 
 ## Graphics: GPU

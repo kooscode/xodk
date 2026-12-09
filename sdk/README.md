@@ -110,7 +110,7 @@ Every area follows one pattern:
 | files | `xodk/runtime/files/`: `safe_save`, `ini`, `json`, `zip` | files saved so a power cut never leaves half of one; INI settings files edited without disturbing hand edits; JSON documents; zip archives ([files](docs/files.md)) |
 | network | `xodk/network/`: `network`, `sockets`, `tls`, `settings`, `nic`; `<sys/socket.h>`, `<netdb.h>`, `<winsock2.h>`, ... | DHCP or the console's settings, TCP/UDP, DNS, POSIX and Winsock sockets, TLS 1.2/1.3, HTTPS, downloads ([networking](docs/networking.md)) |
 | media | `xodk/media/video.hpp` | MPEG-1/2 `.mpg` files played full screen with sound, or decoded frame by frame with their sound, into OpenGL textures too ([media](docs/media.md)) |
-| OpenGL 1.5 | `GL/gl.h`, `GL/glext.h`, `xodk/graphics/gl.hpp`, `xodk/graphics/gl/`: `text`, `frame_statistics` | fixed function, vertex programs, register combiners, texture shaders, FBOs, shadow maps, multisampling, occlusion and timer queries; text on screen; frame statistics ([OpenGL](docs/opengl.md)) |
+| OpenGL 1.5 | `GL/gl.h`, `GL/glext.h`, `xodk/graphics/gl.hpp`, `xodk/graphics/gl/`: `text`, `frame_statistics`, `transitions` | fixed function, vertex programs, register combiners, texture shaders, FBOs, shadow maps, multisampling, occlusion and timer queries; text on screen; frame statistics; screen transitions ([OpenGL](docs/opengl.md)) |
 | OpenGL ES 1.1 | `GLES/gl.h` | on the same core as OpenGL 1.5, started with `glContextInit` |
 | SDL3 | `SDL3/SDL.h`, `SDL_image.h`, `SDL_ttf.h`, `SDL_mixer.h`, `SDL_net.h` | XODK's video, NV2A renderer, audio, gamepad, thread and file backends ([SDL3](docs/sdl3.md)) |
 

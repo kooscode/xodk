@@ -251,6 +251,36 @@ gl::DrawString(font, 32, 440, "PAUSED", {.color = 0xFFFFFFFF, .outlineColor = 0x
   in a few calls with `\n` between lines, not a call a word.
 - Draws at once even while a display list is compiled, and is not recorded in it.
 
+## Screen transitions
+
+`xodk/graphics/gl/transitions.hpp` (C: `xodk/graphics/gl/transitions.h`) goes from one screen to the next with an
+effect: between a title's own scenes (menu to level), or from the title or dashboard that started it.
+
+```cpp
+gl::Transition *transition = gl::CreateTransition();  // once, at start-up
+// when the scene changes, its last frame once more:
+gl::BeginOldScreen(transition);
+DrawOldScene();
+gl::EndScreen(transition);
+// each frame while progress goes from 0 to 1:
+gl::BeginNewScreen(transition);
+DrawNewScene();
+gl::EndScreen(transition);
+gl::DrawTransition(transition, gl::TransitionEffect::SHATTER_AND_REASSEMBLE, progress);
+SDL_GL_SwapWindow(window);
+```
+
+- Effects: fade through black, crossfade, wipes in four directions, slide, iris, pixelate, smear, ripple, swirl,
+  dust to dust, shatter and reassemble, explode to pixels and reassemble (`DescribeTransitionEffect` names each).
+- The two screens are render targets the title draws into (the new one each frame, so it keeps moving under the
+  effect); nothing is copied or read back. They cost 7.2 MB at 720p (2.4 MB at 640 x 480) with their depth buffer:
+  make the transition once and keep it.
+- The title steps the progress, so it picks the length: step it by the frame's time clamped to 0.1 s, so a pause does
+  not skip the effect.
+- From the previous title: `video::TakePreviousTitleFrame` before the window, then `SetOldScreenFromPreviousTitle` and
+  `video::ReleasePreviousTitleFrame` ([system](system.md)).
+- Every GL state the title set is as it was after it. `samples/graphics_opengl/gl_transitions` plays each one.
+
 ## Texture memory
 
 - Textures, buffer objects and the staging ring live in the GPU heap (`gpu::GetMemoryStatistics`).
