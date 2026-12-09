@@ -209,15 +209,16 @@ function drive(target: ControllerTarget): void {
     const media = vscode.extensions.getExtension('xodk.xodk')?.extensionUri;
     const logo = media ? panel!.webview.asWebviewUri(vscode.Uri.joinPath(media, 'media', 'xodk_logo.png')).toString() : '';
     panel!.title = `Controller: ${target.name}`;
-    if (target.xemuFolder) {
-        const socketPath = padSocket(target.xemuFolder);
-        panel!.webview.html = page(panel!.webview, target.name, socketPath ? '' : missingPadReason(), logo, false);
-        if (socketPath) {
-            connection = new PadConnection(socketPath, status);
-            connectionIsConsole = false;
-            connection.send('release');
-        }
+    const xemuPad = target.xemuFolder ? padSocket(target.xemuFolder) : undefined;
+    if (xemuPad) {
+        panel!.webview.html = page(panel!.webview, target.name, '', logo, false);
+        connection = new PadConnection(xemuPad, status);
+        connectionIsConsole = false;
+        connection.send('release');
+    } else if (target.xemuFolder && !target.socketFor) {
+        panel!.webview.html = page(panel!.webview, target.name, missingPadReason(), logo, false);
     } else if (target.socketFor) {
+        // A console, or an xemu without the virtual pad: OXOS's remote pad (oxos_gdb and oxos_usb on).
         panel!.webview.html = page(panel!.webview, target.name, '', logo, true);
         void usePort(1);
     } else {

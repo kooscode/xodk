@@ -49,17 +49,19 @@ function processAlive(pid: number): boolean {
     }
 }
 
-// An xemu folder (one `xodk xemu setup` made), running or not; undefined when the folder is not set up.
+// An xemu folder: one `xodk xemu setup` made (running or not), or one whose run/status.json describes an xemu that runs
+// (started by other tools, with their own BIOS); undefined otherwise.
 export function readXemuFolder(folder: string): Console | undefined {
     const resolved = folder.startsWith('~') ? path.join(process.env.HOME ?? '', folder.slice(1)) : folder;
-    if (!fs.existsSync(path.join(resolved, 'bios.bin'))) {
-        return undefined;
-    }
     let status: XemuStatus | undefined;
     try {
         status = JSON.parse(fs.readFileSync(path.join(resolved, 'run', 'status.json'), 'utf8')) as XemuStatus;
     } catch {
         status = undefined;
     }
-    return xemuConsole(resolved, status, status !== undefined && processAlive(status.pid));
+    const alive = status !== undefined && typeof status.pid === 'number' && processAlive(status.pid);
+    if (!alive && !fs.existsSync(path.join(resolved, 'bios.bin'))) {
+        return undefined;
+    }
+    return xemuConsole(resolved, status, alive);
 }

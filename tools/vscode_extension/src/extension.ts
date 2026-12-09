@@ -146,7 +146,9 @@ function helpers(): Helpers {
 // The tool's environment for a console: on a serial port, its messages name the port rather than the helper's local address.
 function debuggerNaming(target: Console | undefined): Record<string, string> {
     const device = target ? serialDeviceOf(target) : undefined;
-    return device ? { XODK_DEBUGGER_NAME: `serial port ${device}` } : {};
+    // An xemu's folder tells the tool its forwarded ports (the debugger's discovery port: log, remote pad).
+    const folder: Record<string, string> = target?.xemuFolder ? { XODK_XEMU_FOLDER: target.xemuFolder } : {};
+    return device ? { ...folder, XODK_DEBUGGER_NAME: `serial port ${device}` } : folder;
 }
 
 async function tool(args: string[], quiet = false, target?: Console): Promise<{ code: number; output: string }> {
@@ -521,19 +523,17 @@ function select(target: Console): void {
     controllerFollows(controllerTarget(target));
 }
 
-// What the Virtual Controller drives for a console: an xemu's virtual pad, or a real console's remote pad through the
-// tool's relay for the chosen port (it starts one when none runs).
+// What the Virtual Controller drives for a console: an xemu's virtual pad, or OXOS's remote pad through the tool's relay
+// for the chosen port (it starts one when none runs). An xemu started without the virtual pad (by other tools) gets the
+// remote pad too, through its forwarded debugger ports.
 function controllerTarget(target: Console): ControllerTarget {
     const act = (action: ControllerAction) => void controllerAction(target, action);
-    if (target.xemuFolder) {
-        return { id: target.id, name: target.name, xemuFolder: target.xemuFolder, act };
-    }
     const debuggerAddress = target.debuggerAddress;
     if (!debuggerAddress) {
-        return { id: target.id, name: target.name, act };
+        return { id: target.id, name: target.name, xemuFolder: target.xemuFolder, act };
     }
     return {
-        id: target.id, name: target.name, act, socketFor: async (player: number) => {
+        id: target.id, name: target.name, xemuFolder: target.xemuFolder, act, socketFor: async (player: number) => {
             const result = await tool(['pad', '--console', debuggerAddress, '--player', String(player), 'socket'], true, target);
             const socketPath = result.output.trim().split('\n').pop() ?? '';
             if (result.code !== 0 || !socketPath.startsWith('/')) {

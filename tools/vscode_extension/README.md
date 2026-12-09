@@ -14,7 +14,7 @@ Debug XODK titles on original Xbox consoles and in xemu through OXOS's debugger 
   waits until the first ends.
 - **Virtual Controller** (on a console or a running xemu, its game-pad button, or the command palette): one panel with an
   Xbox pad that drives the active console and follows it when another is made active (an xemu's port 1, or a real
-  console's port 1 to 4 through OXOS's remote pad): click and hold the buttons, drag the sticks, slide the triggers, or use keys while the panel has
+  console's port 1 to 4 through OXOS's remote pad, as for an xemu started without the virtual pad): click and hold the buttons, drag the sticks, slide the triggers, or use keys while the panel has
   focus (Enter START, Space A, WASD the left stick, arrows the right stick, TFGH or the numpad the d-pad). Buttons at the
   top take a screenshot, restart the console or switch it off (an xemu is stopped). It uses the virtual pad `xodk xemu start` makes
   (Linux, with write access to `/dev/uinput`; setting `xodk.xemuVirtualPad`, on by default, which leaves port 1 to it).

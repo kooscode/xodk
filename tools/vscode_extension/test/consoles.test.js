@@ -89,3 +89,26 @@ test("an added console takes its own answers: from its host on any port, then al
     const xemu = { id: 'x', name: 'xemu', source: 'xemu', discoveryAddresses: ['localhost:12161'] };
     assert.deepEqual(answersFor(xemu, [{ answer: other, from: '127.0.0.1:12161' }, { answer: dashAnswer, from: '127.0.0.1:12162' }]), [other]);
 });
+
+test('an xemu folder counts when set up, or when its status file describes an xemu that runs', () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const { readXemuFolder } = require(out + '/discovery.js');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'xodk_xemu_'));
+    try {
+        assert.equal(readXemuFolder(folder), undefined);
+        fs.mkdirSync(path.join(folder, 'run'));
+        const status = { folder, 'xodk.consoleAddress': 'localhost:12159', discoveryAddresses: ['localhost:12161', 'localhost:12162'] };
+        fs.writeFileSync(path.join(folder, 'run', 'status.json'), JSON.stringify({ ...status, pid: process.pid }));
+        const running = readXemuFolder(folder);
+        assert.equal(running.xemuRunning, true);
+        assert.equal(running.debuggerAddress, 'localhost:12159');
+        fs.writeFileSync(path.join(folder, 'run', 'status.json'), JSON.stringify({ ...status, pid: 2147483646 }));
+        assert.equal(readXemuFolder(folder), undefined);
+        fs.writeFileSync(path.join(folder, 'bios.bin'), '');
+        assert.equal(readXemuFolder(folder).xemuRunning, false);
+    } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+    }
+});
