@@ -133,6 +133,9 @@ on a console (what changed, the numbers, which title), so title developers and l
   (version and SHA-256 in OXOS's `tools/xodk_version.mk`). So: XODK's regression runs against OXOS's current build, XODK is
   tagged, packaged and released; OXOS pins it, rebuilds, runs its own regression and releases; then XODK's notes are
   edited to link that OXOS release (`make xemu_setup` downloads OXOS's latest, so xemu gets its debugger only then).
+- **Branches:** `dev-main` is the development branch: work is committed and pushed there (or to other branches merged
+  into it), never to `main`. `main` holds releases only: when a release is ready, `dev-main` is merged into `main`, and the
+  release is tagged and built from `main`.
 - Tag the release in the clone before packaging: XODK Dash takes its version from `git describe` (an untagged tree shows `0.1.8-39-g...`).
 - Build a release package from a clean clone (`make package VERSION=X.Y.Z`), so nothing uncommitted gets in, and check the zip holds no
   personal paths.
