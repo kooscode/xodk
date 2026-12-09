@@ -111,7 +111,11 @@ For a title:
   attaches). The debugger keeps that wait for the title's later starts.
 - `make run`: sends the title and starts it at once, turning the debugger's wait off: the way to run a title without gdb.
 - `xodk screenshot HOST[:PORT] OUT.png`: saves the console's screen (16- or 32-bit, tiled or not) as a PNG through its
-  debugger; `--wait-for-title NAME` first waits until that title runs and draws.
+  debugger; `--wait-for-title NAME` first waits until that title runs and draws. The PNG has the shape the TV shows: a
+  480-line frame is stretched to 16:9 (854 x 480) when the console's widescreen setting or video output is widescreen
+  (OXOS's oxos_gdb 1.2.2 reports them), else 4:3; 720p stays as it is, and 1080i's frame (one field, 1920 x 540) is
+  shown at 1920 x 1080. `--aspect 4:3` or `16:9` overrides it,
+  for a 4:3-only title on a console set to widescreen.
 - `xodk discover` lists the consoles' XODK Dash and debugger addresses; `xodk status HOST` shows what runs and whether
   titles wait for gdb (`waiting`). The tool takes `XODK_CONSOLE`, `XODK_CONSOLE_MAC` and `XODK_FTP` from the environment
   or `local.mk`; `xodk discover --save` writes the console's into `local.mk`. With the debugger on, the dash has a network

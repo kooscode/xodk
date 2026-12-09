@@ -3,8 +3,8 @@
 # SPDX-FileCopyrightText: 2026 XODK contributors
 """The xodk tool's screenshots on the build machine (tools/xodk/xodk.py screenshot): a stand-in debugger on a local TCP
 port answers `monitor display` and memory reads from a made-up frame. Each pixel format, a pitch wider than the picture,
-the run-length encoding of replies, a display that is off, an older debugger without `monitor display`, and a frame
-read elsewhere (--pixels, as VS Code's debug session does)."""
+the run-length encoding of replies, a display that is off, an older debugger without `monitor display`, a frame
+read elsewhere (--pixels, as VS Code's debug session does), and the shape a TV shows (480 lines as 4:3 or 16:9)."""
 import json
 import os
 import socket
@@ -226,6 +226,47 @@ except (IndexError, ValueError):
 check(result.returncode == 0 and facts.get("waiting") == "1" and facts.get("title_name") == "My Title"
       and facts.get("title", "").endswith("my title\\default.xbe"), f"status reads `monitor info` from XODK_CONSOLE ({result.stderr.strip()})")
 check("wait for gdb" in result.stdout + result.stderr, "status says that titles wait for gdb")
+
+# The shape the TV shows: 480-line frames 4:3, or 16:9 when the output or the console's widescreen setting says so.
+def shaped(width, height, tail, *extra):
+    memory = bytes((index * 13) & 255 for index in range(width * 4 * height))
+    raw = os.path.join(folder, "shape.raw")
+    open(raw, "wb").write(memory)
+    out = os.path.join(folder, "shape.png")
+    result = screenshot(["--pixels", raw, "--display", f"framebuffer 0x{PHYSICAL:x} width {width} height {height} pitch {width * 4} "
+                         f"format X8R8G8B8 gpu idle{tail}", out, *extra])
+    if result.returncode != 0:
+        return None, None
+    return png_rows(out), json.loads(result.stdout.splitlines()[-1])
+
+
+for width, height, tail, extra, shown, what in (
+        (640, 480, " aspect 4:3 widescreen_setting on", (), (854, 480), "480 lines with the widescreen setting on: 16:9"),
+        (640, 480, " aspect 16:9", (), (854, 480), "480 lines with a widescreen output: 16:9"),
+        (640, 480, " aspect 4:3 widescreen_setting off", (), (640, 480), "480 lines, widescreen off: 4:3 as read"),
+        (640, 480, "", (), (640, 480), "an older debugger without the aspect fields: 4:3"),
+        (720, 480, " aspect 4:3", (), (640, 480), "a 720-wide 480-line frame in 4:3: narrowed to 640"),
+        (720, 480, " aspect 4:3 widescreen_setting on", ("--aspect", "4:3"), (640, 480), "--aspect 4:3 overrides the setting"),
+        (640, 480, " aspect 4:3 widescreen_setting off", ("--aspect", "16:9"), (854, 480), "--aspect 16:9 overrides the setting"),
+        (1280, 720, " aspect 16:9 widescreen_setting on", (), (1280, 720), "720p stays as read"),
+        (1280, 720, " aspect 4:3", ("--aspect", "4:3"), (1280, 720), "a frame 16:9 already is never narrowed")):
+    picture, facts = shaped(width, height, tail, *extra)
+    size = picture and picture[:2]
+    check(size == shown and facts["width"] == shown[0] and facts["frame_width"] == width, f"{what} ({size})")
+picture, facts = shaped(64, 18, " aspect 16:9")
+check(picture and picture[:2] == (64, 36) and all(picture[2][line * 2] == picture[2][line * 2 + 1] for line in range(18)),
+      "a 1080i field (wider than 16:9) is shown twice as tall, each line twice")
+picture, facts = shaped(64, 18, "")
+check(picture and picture[:2] == (64, 18), "a frame wider than 16:9 with no widescreen report stays as read")
+picture, facts = shaped(640, 480, " aspect 4:3 widescreen_setting on")
+check(facts and facts["aspect"] == "16:9" and facts["output_aspect"] == "4:3" and facts["widescreen_setting"] == "on",
+      "the facts name the shape, the output's aspect and the setting")
+
+# A display that is on in a mode the debugger cannot place a frame in: it says so, with the registers it sent.
+result = screenshot(["--pixels", os.path.join(folder, "shape.raw"), "--display",
+                     "framebuffer none start 0x1fe0000 hend 0x77f vend 0x437 general 0x100030", os.path.join(folder, "none.png")])
+check(result.returncode != 0 and "`monitor display`: framebuffer none" in result.stdout and "hend 0x77f" in result.stdout,
+      "a mode the debugger cannot read is named, not reported as a display that is off")
 
 print(f"screenshot_host: {failures} failed", flush=True)
 sys.exit(1 if failures else 0)

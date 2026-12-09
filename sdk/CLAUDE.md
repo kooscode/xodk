@@ -177,7 +177,7 @@ rule 2), and when there is none, say that the speed and pictures are xemu's.
 | what runs | `bin/xodk status [HOST]`: the running title, `waiting` (1: titles wait for gdb at their start) and `held` as JSON, asked without stopping the console |
 | debug | `make debug` (gdb in the terminal), or F5 in VS Code with the extension in `../vscode_extension/` |
 | wait for the debugger | `bin/xodk wait HOST[:PORT] --timeout 60` |
-| see the screen | `bin/xodk screenshot HOST[:PORT] OUT.png`: the frame on screen as a PNG, while the title runs (about 2 s at 720p). `--wait-for-title NAME` first waits until that title runs and draws |
+| see the screen | `bin/xodk screenshot HOST[:PORT] OUT.png`: the frame on screen as a PNG, while the title runs (about 2 s at 720p). `--wait-for-title NAME` first waits until that title runs and draws. The PNG has the TV's shape: 480-line frames are stretched to 16:9 when the console is set to widescreen (`aspect` in the printed JSON; `--aspect 4:3` for a 4:3-only title), so at 480 lines a title follows that setting (SDL's `XODK.display.widescreen`) with a 16:9 projection |
 | ask the debugger | `bin/xodk monitor HOST[:PORT] COMMAND...` (the monitor commands below) |
 | what the console holds | `bin/xodk console info`: the dash's facts, the dev builds and the title folders, as JSON |
 | list a folder | `bin/xodk console list PATH` (`/` for the drives) |
@@ -203,7 +203,7 @@ one title into the next.
 | Monitor command (`monitor ...` in gdb, `-exec monitor ...` in VS Code, or `bin/xodk monitor`) | Does |
 |---|---|
 | `info` | one line: `name`, `ip`, `mac`, `port`, `transport`, `attached` (a client is connected; the connection asking counts), `peer` (that client's address), `waiting` (the setting, 1: titles stop at their first instruction until gdb attaches), `held` (1: a title is held for gdb right now, at its start or a bug check), `kernel`, `title_id`, `title_name` (percent-encoded), `title` (its path). `bin/xodk status` prints it as JSON |
-| `display` | the frame buffer on screen (address, size, pitch, format) and whether the GPU is idle: what the screenshot reads |
+| `display` | the frame buffer on screen (address, size, pitch, format), whether the GPU is idle, and (oxos_gdb 1.2.2) the output's `aspect` and the console's `widescreen_setting`: what the screenshot reads |
 | `launch PATH` | starts another XBE when gdb continues (`launch C:\OXOS\apps\xodk_dash.xbe` brings the dash back) |
 | `title NAME` | the title this session debugs (the one whose path contains NAME): needed when attaching by hand while another runs |
 | `symbols FILE` | names the title's symbol file for gdb's library list |

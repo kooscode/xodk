@@ -12,8 +12,8 @@ usage:
   xodk log [HOST] [--all] [--seconds SECONDS] [--until TEXT] [--grep TEXT]
   xodk wait HOST[:PORT] [--timeout SECONDS]
   xodk monitor HOST[:PORT] COMMAND...
-  xodk screenshot [HOST[:PORT]] OUT.png [--wait-for-title NAME] [--timeout SECONDS]
-  xodk screenshot --pixels FILE --display TEXT OUT.png
+  xodk screenshot [HOST[:PORT]] OUT.png [--wait-for-title NAME] [--timeout SECONDS] [--aspect auto|4:3|16:9]
+  xodk screenshot --pixels FILE --display TEXT OUT.png [--aspect auto|4:3|16:9]
   xodk console info|reboot [--ftp HOST[:PORT]] [--console HOST[:PORT]] [--active-address ADDRESS] [--folder DRIVE_PATH]
   xodk console launch NAME|PATH [--ftp HOST[:PORT]] [--console HOST[:PORT]] [--active-address ADDRESS] [--folder DRIVE_PATH]
   xodk console delete NAME [--ftp HOST[:PORT]] [--active-address ADDRESS] [--folder DRIVE_PATH]
@@ -88,6 +88,11 @@ run while it is stopped, answers `gpu busy`, which changes nothing about the pic
 debugger has them, else hex (`m`). --pixels and --display turn a frame read some other way (VS Code's
 debug session) into the PNG: the bytes from the linear view and `monitor display`'s answer. --wait-for-title NAME
 first waits (--timeout, 60 s) until the debugger names a title whose path holds NAME and the screen is not all black.
+The PNG has the shape the TV shows: a frame narrower than 16:9 (480 lines: 640 or 720 x 480) is stretched to 16:9 (854 x
+480) when the video output is widescreen (`aspect 16:9`) or the console's widescreen setting is on (`widescreen_setting
+on`; titles that follow it draw squeezed, anamorphic, for the TV to stretch), else shown 4:3 (640 x 480); 720p and 1080i
+frames are 16:9 already, and 1080i's frame (one field, 1920 x 540) is shown at 1920 x 1080, each line twice.
+--aspect 4:3 or 16:9 overrides it (a 4:3-only title on a console set to widescreen).
 monitor: sends gdb's `monitor COMMAND` to the debugger and prints its answer (e.g. `xodk monitor oxos-gdb.local wait on`).
 vscode: the SDK's VS Code files (TEMPLATE, the SDK's vscode/) into OUT (a title's .vscode/) with the SDK's path and the
 title's debug build folder filled in; files already in OUT stay as they are.
@@ -1779,6 +1784,83 @@ def parse_display(text, ram_bytes=None):
     return physical, width, height, pitch, pixel_format
 
 
+def display_aspect(text):
+    """The aspect `monitor display` reports after the frame (oxos_gdb 1.2.2 on): the video output's (`aspect 16:9|4:3`,
+    the AV connector's widescreen line) and the console's widescreen setting (`widescreen_setting on|off`), each None
+    when not reported."""
+    output = re.search(r"\baspect\s+(16:9|4:3)", text)
+    setting = re.search(r"\bwidescreen_setting\s+(on|off)", text)
+    return (output.group(1) if output else None), (setting.group(1) if setting else None)
+
+
+def shown_shape(width, height, text, choice="auto"):
+    """The aspect ("16:9" or "4:3"), width and height the TV shows a width x height frame at. The screen is 16:9 when
+    the output is widescreen or the widescreen setting is on (a 480p output never reports widescreen, though titles that
+    follow the setting draw anamorphic), else 4:3; choice "4:3" or "16:9" overrides that. A 16:9 frame (720p) stays as
+    it is; a narrower one (480 lines) is widened; a wider one (1080i's frame holds one field, 1920 x 540) is made taller,
+    each line twice, as the TV shows it. A 4:3 screen narrows a narrower frame and leaves a wider one."""
+    if width * 9 == height * 16:
+        return "16:9", width, height
+    output, setting = display_aspect(text)
+    wide = choice == "16:9" or (choice == "auto" and (output == "16:9" or setting == "on"))
+    if width * 9 > height * 16:
+        return ("16:9", width, -(-width * 9 // 16)) if wide else ("16:9", width, height)
+    return ("16:9", -(-height * 16 // 9), height) if wide else ("4:3", -(-height * 4 // 3), height)
+
+
+def resample_rows(rows, width, new_width):
+    """RGB rows resampled to new_width pixels (linear between the two nearest pixels)."""
+    if new_width == width:
+        return rows
+    taps = []
+    for x in range(new_width):
+        source = min(max((x + 0.5) * width / new_width - 0.5, 0.0), width - 1.0)
+        left = int(source)
+        weight = round((source - left) * 256)
+        taps.append((left * 3, min(left + 1, width - 1) * 3, weight, 256 - weight))
+    resampled = []
+    for row in rows:
+        out = bytearray(new_width * 3)
+        place = 0
+        for left, right, weight, rest in taps:
+            out[place] = (row[left] * rest + row[right] * weight + 128) >> 8
+            out[place + 1] = (row[left + 1] * rest + row[right + 1] * weight + 128) >> 8
+            out[place + 2] = (row[left + 2] * rest + row[right + 2] * weight + 128) >> 8
+            place += 3
+        resampled.append(bytes(out))
+    return resampled
+
+
+def save_screenshot(out, pixels, display, text, choice):
+    """Writes the PNG in the shape the TV shows (shown_shape) and returns the facts the tool prints."""
+    physical, width, height, pitch, pixel_format = display
+    aspect, new_width, new_height = shown_shape(width, height, text, choice)
+    rows = resample_rows(rgb_rows(pixels, width, height, pitch, pixel_format), width, new_width)
+    # Taller: each line repeated (a field's lines shown twice).
+    rows = [rows[line * height // new_height] for line in range(new_height)]
+    write_png(out, new_width, new_height, rows)
+    output, setting = display_aspect(text)
+    return {"path": str(out), "width": new_width, "height": new_height, "aspect": aspect, "frame_width": width, "frame_height": height,
+            "format": pixel_format, "output_aspect": output, "widescreen_setting": setting}
+
+
+def describe_shape(facts):
+    """`640 x 480 X8R8G8B8 frame, saved 16:9 (854 x 480; widescreen setting on)` for the tool's message."""
+    reasons = [f"output {facts['output_aspect']}"] if facts["output_aspect"] else []
+    reasons += [f"widescreen setting {facts['widescreen_setting']}"] if facts["widescreen_setting"] else []
+    return (f"{facts['frame_width']} x {facts['frame_height']} {facts['format']} frame, saved {facts['aspect']} ({facts['width']} x {facts['height']}"
+            + (f"; {', '.join(reasons)})" if reasons else ")"))
+
+
+def no_frame_reason(text):
+    """Why `monitor display` named no frame: the display is off, or (a debugger that adds the video registers, oxos_gdb
+    1.2.2 on) a display is on but the debugger cannot place its frame in this video mode."""
+    registers = re.search(r"framebuffer\s+none\s+(\S.*)", text)
+    if not registers:
+        return "the console's display is off"
+    return f"`monitor display`: framebuffer none {registers.group(1).strip()}"
+
+
 def rgb_rows(pixels, width, height, pitch, pixel_format):
     """The frame's rows as packed RGB bytes."""
     rows = []
@@ -1881,11 +1963,10 @@ def screenshot(arguments):
     if arguments.pixels:
         display = parse_display(arguments.display or "")
         if display is None:
-            fail("the console's display is off")
-        physical, width, height, pitch, pixel_format = display
-        pixels = pathlib.Path(arguments.pixels).read_bytes()
-        write_png(arguments.out, width, height, rgb_rows(pixels, width, height, pitch, pixel_format))
-        print(json.dumps({"path": str(arguments.out), "width": width, "height": height, "format": pixel_format}))
+            fail(no_frame_reason(arguments.display or ""))
+        facts = save_screenshot(arguments.out, pathlib.Path(arguments.pixels).read_bytes(), display, arguments.display, arguments.aspect)
+        say(f"{arguments.out}: {describe_shape(facts)}")
+        print(json.dumps(facts))
         return
     if not arguments.debugger:
         fail("screenshot needs the debugger, HOST[:PORT]")
@@ -1908,11 +1989,10 @@ def screenshot(arguments):
         fail(f"{debugger_name(host, port)} has no `monitor display` (screenshots need OXOS 0.6.8 or later, with its oxos_gdb 1.2.0)")
     display = parse_display(text)
     if display is None:
-        fail("the console's display is off")
-    physical, width, height, pitch, pixel_format = display
-    write_png(arguments.out, width, height, rgb_rows(pixels, width, height, pitch, pixel_format))
-    say(f"{arguments.out}: {width} x {height} {pixel_format}, read in {seconds:.1f} s")
-    print(json.dumps({"path": str(arguments.out), "width": width, "height": height, "format": pixel_format}))
+        fail(no_frame_reason(text))
+    facts = save_screenshot(arguments.out, pixels, display, text, arguments.aspect)
+    say(f"{arguments.out}: {describe_shape(facts)}, read in {seconds:.1f} s")
+    print(json.dumps(facts))
 
 
 # --- The serial bridge
@@ -3592,6 +3672,8 @@ def main():
     screenshot_parser.add_argument("--wait-for-title", metavar="NAME",
                                    help="first wait until a title whose path holds NAME runs and draws something that is not black")
     screenshot_parser.add_argument("--timeout", type=float, default=60, help="seconds for --wait-for-title")
+    screenshot_parser.add_argument("--aspect", choices=["auto", "4:3", "16:9"], default="auto",
+                                   help="the shape of a 480-line picture: auto (16:9 when the output or the console's widescreen setting is)")
     screenshot_parser.set_defaults(run=screenshot)
 
     doctor_parser = commands.add_parser("doctor", help="check this PC, xemu and the consoles on the network, and say what to fix")

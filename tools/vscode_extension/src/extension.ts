@@ -19,7 +19,7 @@ import { ConsoleRegistry, ConsoleState, Title, TitleFolder, TitleXbe } from './r
 import { readXemuFolder, scanNetwork } from './discovery';
 import { Helpers, planSession, SessionSettings, TitlePaths } from './session';
 import { lastJson, run } from './tool';
-import { ControllerTarget, controllerFollows, showController } from './virtual_pad';
+import { ControllerAction, ControllerTarget, controllerFollows, showController } from './virtual_pad';
 import { bridgeLine, debuggerWentQuiet, SerialFacts, takeSerialLine, withSerialPort } from './transport';
 import { Answer, parseAnswer } from './answers';
 
@@ -224,8 +224,9 @@ function screenshotPath(target: Console): string {
     return path.join(folder, `${name}_${stamp}.png`);
 }
 
-// The debugger's line naming the frame on screen (tools/xodk/xodk.py, parse_display).
-const DISPLAY_LINE = /framebuffer\s+(none|0x[0-9a-fA-F]+\s+width\s+\d+\s+height\s+\d+\s+pitch\s+\d+\s+format\s+\w+)/;
+// The debugger's line naming the frame on screen (tools/xodk/xodk.py, parse_display), whole: the tool reads the aspect
+// fields after the format too.
+const DISPLAY_LINE = /framebuffer\s+(none|0x[0-9a-fA-F]+\s+width\s+\d+\s+height\s+\d+\s+pitch\s+\d+\s+format\s+\w+)[^\r\n]*/;
 const BYTES_PER_PIXEL: Record<string, number> = { X8R8G8B8: 4, R5G6B5: 2, X1R5G5B5: 2 };
 // The GPU's linear view of memory: tiled buffers read untiled through it.
 const LINEAR_VIEW = 0xF0000000;
@@ -259,7 +260,8 @@ async function screenshotThroughSession(session: vscode.DebugSession, out: strin
         }
         const fields = line[1].split(/\s+/);
         if (fields[0] === 'none') {
-            void vscode.window.showErrorMessage('XODK: the console\'s display is off');
+            // A debugger that adds the video registers after `none` has a display on that it cannot read.
+            void vscode.window.showErrorMessage(`XODK: Screenshot failed (${/none\s+\S/.test(line[0]) ? `\`monitor display\`: ${line[0].trim()}` : 'the console\'s display is off'})`);
             return false;
         }
         const physical = parseInt(fields[0], 16);
@@ -303,7 +305,9 @@ async function takeScreenshot(target: Console): Promise<void> {
             const result = await tool(['screenshot', target.debuggerAddress!, out], false, target);
             ok = result.code === 0;
             if (!ok) {
-                void vscode.window.showErrorMessage('XODK: the screenshot failed (see the XODK output)');
+                // The tool's own reason, in the message itself.
+                const reason = result.output.split('\n').reverse().find((line) => line.startsWith('xodk: error: '))?.slice('xodk: error: '.length);
+                void vscode.window.showErrorMessage(`XODK: Screenshot failed (${reason ?? 'see the XODK output'})`);
             }
         });
         return ok;
@@ -520,15 +524,16 @@ function select(target: Console): void {
 // What the Virtual Controller drives for a console: an xemu's virtual pad, or a real console's remote pad through the
 // tool's relay for the chosen port (it starts one when none runs).
 function controllerTarget(target: Console): ControllerTarget {
+    const act = (action: ControllerAction) => void controllerAction(target, action);
     if (target.xemuFolder) {
-        return { id: target.id, name: target.name, xemuFolder: target.xemuFolder };
+        return { id: target.id, name: target.name, xemuFolder: target.xemuFolder, act };
     }
     const debuggerAddress = target.debuggerAddress;
     if (!debuggerAddress) {
-        return { id: target.id, name: target.name };
+        return { id: target.id, name: target.name, act };
     }
     return {
-        id: target.id, name: target.name, socketFor: async (player: number) => {
+        id: target.id, name: target.name, act, socketFor: async (player: number) => {
             const result = await tool(['pad', '--console', debuggerAddress, '--player', String(player), 'socket'], true, target);
             const socketPath = result.output.trim().split('\n').pop() ?? '';
             if (result.code !== 0 || !socketPath.startsWith('/')) {
@@ -538,6 +543,23 @@ function controllerTarget(target: Console): ControllerTarget {
             return socketPath;
         },
     };
+}
+
+// The controller panel's buttons, for the console as the last scan found it: the same actions as the Consoles view's
+// (each asks first), with Power Off stopping an xemu.
+async function controllerAction(target: Console, action: ControllerAction): Promise<void> {
+    const entry = consoles.find((known) => known.id === target.id) ?? target;
+    if (action === 'screenshot') {
+        await takeScreenshot(entry);
+    } else if (action === 'reboot') {
+        await vscode.commands.executeCommand('xodk.reboot', { entry });
+    } else if (entry.xemuFolder) {
+        if (await confirm(`Stop ${entry.name}?`)) {
+            await vscode.commands.executeCommand('xodk.stopXemu', { entry });
+        }
+    } else {
+        await vscode.commands.executeCommand('xodk.powerOff', { entry });
+    }
 }
 
 // Whether this user can make a virtual input device (Linux uinput): xemu's virtual pad needs it.
