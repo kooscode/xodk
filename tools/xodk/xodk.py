@@ -2790,13 +2790,13 @@ def xemu_setup(arguments):
     if arguments.bios:
         shutil.copyfile(arguments.bios, folder / "bios.bin")
     else:
-        release = zipfile.ZipFile(oxos_release_asset(arguments.oxos_release, r"oxos_v[0-9.]+[a-z]?\.zip", folder))
-        bioses = [name for name in release.namelist() if re.fullmatch(r"OXOS/bios/bios_v[0-9.]+[a-z]?\.bin", name)]
+        release = zipfile.ZipFile(oxos_release_asset(arguments.oxos_release, r"oxos_v[0-9.]+[a-z]?(-[A-Za-z0-9]+)?\.zip", folder))
+        bioses = [name for name in release.namelist() if re.fullmatch(r"OXOS/bios/bios_v[0-9.]+[a-z]?(-[A-Za-z0-9]+)?\.bin", name)]
         if not bioses:
             fail("the OXOS release has no OXOS/bios/bios_vX.Y.Z.bin")
         (folder / "bios.bin").write_bytes(release.read(bioses[0]))
     disk = pathlib.Path(arguments.base_disk) if arguments.base_disk else \
-        oxos_release_asset(arguments.oxos_release, r"oxos_v[0-9.]+[a-z]?_xemu_disk\.zip", folder,
+        oxos_release_asset(arguments.oxos_release, r"oxos_v[0-9.]+[a-z]?(-[A-Za-z0-9]+)?_xemu_disk\.zip", folder,
                            " (OXOS's xemu disk comes with its releases after v0.6.6; until then name a disk with a dashboard: --base-disk)")
     if zipfile.is_zipfile(disk):
         with zipfile.ZipFile(disk) as archive:
