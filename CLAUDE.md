@@ -53,6 +53,10 @@ and ES 1.1, one `libxodk.a`, the standard libraries in `include/stdlib/` and `li
   (`tools/picolibc_sources.py`). All build output under `build/`.
 - **Never hand-roll what the SDK provides.** Samples, titles' code and XODK's own code use the SDK's libraries and APIs (cglm for 3D math, the
   C and C++ libraries, XODK's system/graphics/audio/input/network APIs, the bundled third-party libraries) instead of writing their own copies.
+- **XODK's own code obeys the guides it ships.** Before writing SDK code (helpers, engines, samples), read `sdk/PERFORMANCE.md` and
+  `sdk/CLAUDE.md` and check every per-frame call against them, including how XODK implements it (a GL call may take a CPU path). Measure
+  the frame rate before showing anything that moves. A transitions helper that called `glCopyTexSubImage2D` each frame (a CPU read-back
+  the guide forbids) ran at 4 fps.
 - **C++23 for everything XODK owns**, imported code and samples included; only unchanged upstream code in `third_party/` stays C. Code that
   comes into `src/` or `sdk/samples/` is converted to C++23 and to the style guide right away, never left as it was "for now". Per the style
   guide:
