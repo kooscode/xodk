@@ -22,7 +22,9 @@
 // From the title that started this one: video::TakePreviousTitleFrame before the window (docs/system.md), then
 // SetOldScreenFromPreviousTitle once the transition is made, and video::ReleasePreviousTitleFrame.
 //
-// The progress is the title's to step, so the length (and pausing, or running backwards) is its choice. A transition
+// The progress is the title's to step, so the length (and pausing, or running backwards) is its choice. Effects with
+// random parts (melt, dust, shatter, explode) take a new pattern each time BeginOldScreen or
+// SetOldScreenFromPreviousTitle starts a transition, and keep it until the next one. A transition
 // costs a full-screen layer or two of fill for most effects, a few thousand point sprites for the specks of
 // DUST_TO_DUST and EXPLODE_TO_PIXELS_AND_REASSEMBLE, and the two targets' memory: 7.2 MB at 720p, 2.4 MB at 640 x
 // 480, with one depth buffer for both.
@@ -42,7 +44,9 @@ enum class TransitionEffect : uint32_t {
     WIPE_RIGHT,                        // from left to right
     WIPE_UP,                           // from the bottom up
     WIPE_DOWN,                         // from the top down
+    MELT,                              // the old screen runs down in ragged columns, uncovering the new one behind it
     SLIDE_LEFT,                        // the new screen pushes the old one out to the left
+    FLIP,                              // the old screen on a thin slab with rounded grey sides turns over to the new one
     IRIS,                              // the new screen opens in a circle from the centre
     PIXELATE,                          // the old screen breaks into ever bigger blocks, the new one sharpens out of them
     SMEAR,                             // both screens smeared sideways while one fades into the other
@@ -53,7 +57,7 @@ enum class TransitionEffect : uint32_t {
     EXPLODE_TO_PIXELS_AND_REASSEMBLE,  // the old screen overloads and bursts into sparks; the new one's swirl in and settle
 };
 
-inline constexpr int TRANSITION_EFFECT_COUNT = 15;
+inline constexpr int TRANSITION_EFFECT_COUNT = 17;
 
 // The effect's name for menus and logs ("Iris"; "Unknown" for a value outside the list).
 [[nodiscard]] const char *DescribeTransitionEffect(TransitionEffect effect);

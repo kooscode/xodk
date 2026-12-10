@@ -138,7 +138,7 @@ void DrawMenu(gl::TextFont *font, int chosen, int tenths)
         bool marked = effect == chosen;
         gl::TextStyle line = style;
         line.color = marked ? 0xFFFFE040u : 0xFFFFFFFFu;
-        gl::PrintString(font, left, (40.0f + 22.0f * static_cast<float>(effect)) * unit, line, "%s %s", marked ? ">" : " ",
+        gl::PrintString(font, left, (40.0f + 20.0f * static_cast<float>(effect)) * unit, line, "%s %s", marked ? ">" : " ",
                         gl::DescribeTransitionEffect(static_cast<gl::TransitionEffect>(effect)));
     }
     gl::DrawString(font, left, 440.0f * unit, "A: relaunch  X: play  Y: pause  left/right: time", style);

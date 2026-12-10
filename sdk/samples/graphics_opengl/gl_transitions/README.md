@@ -3,7 +3,7 @@ gl_transitions
 
 ![screenshot](screenshot.png)
 
-Every effect of `<xodk/graphics/gl/transitions.hpp>`, from one screen to the next: fades, wipes, a slide, an iris,
+Every effect of `<xodk/graphics/gl/transitions.hpp>`, from one screen to the next: fades, wipes, a melt, a slide, a flip, an iris,
 pixelate, smear, ripple, swirl, dust to dust, shatter and reassemble, and explode to pixels and reassemble. Four scenes take turns behind the list.
 
 - **Inside the title:** the old scene is drawn once more into the transition's old screen (`gl::BeginOldScreen`), the

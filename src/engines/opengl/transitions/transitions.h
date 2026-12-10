@@ -23,7 +23,9 @@ typedef enum xodk_gl_transition_effect {
     XODK_GL_TRANSITION_WIPE_RIGHT,
     XODK_GL_TRANSITION_WIPE_UP,
     XODK_GL_TRANSITION_WIPE_DOWN,
+    XODK_GL_TRANSITION_MELT,
     XODK_GL_TRANSITION_SLIDE_LEFT,
+    XODK_GL_TRANSITION_FLIP,
     XODK_GL_TRANSITION_IRIS,
     XODK_GL_TRANSITION_PIXELATE,
     XODK_GL_TRANSITION_SMEAR,
@@ -34,7 +36,7 @@ typedef enum xodk_gl_transition_effect {
     XODK_GL_TRANSITION_EXPLODE_TO_PIXELS_AND_REASSEMBLE,
 } xodk_gl_transition_effect;
 
-#define XODK_GL_TRANSITION_EFFECT_COUNT 15
+#define XODK_GL_TRANSITION_EFFECT_COUNT 17
 
 const char *xodk_gl_describe_transition_effect(xodk_gl_transition_effect effect);
 // Null without a current context or GPU memory.

@@ -270,7 +270,7 @@ gl::DrawTransition(transition, gl::TransitionEffect::SHATTER_AND_REASSEMBLE, pro
 SDL_GL_SwapWindow(window);
 ```
 
-- Effects: fade through black, crossfade, wipes in four directions, slide, iris, pixelate, smear, ripple, swirl,
+- Effects: fade through black, crossfade, wipes in four directions, melt, slide, flip, iris, pixelate, smear, ripple, swirl,
   dust to dust, shatter and reassemble, explode to pixels and reassemble (`DescribeTransitionEffect` names each).
 - The two screens are render targets the title draws into (the new one each frame, so it keeps moving under the
   effect); nothing is copied or read back. They cost 7.2 MB at 720p (2.4 MB at 640 x 480) with their depth buffer:

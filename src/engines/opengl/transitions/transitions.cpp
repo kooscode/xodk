@@ -52,6 +52,19 @@ struct Corner {
     uint8_t color[4];
 };
 
+// A corner of a solid in perspective: its place on the screen in pixels times w, and w (the distance from the eye in
+// units of the screen's own), so that GL divides by w itself and textures stay in perspective; its texture coordinates
+// and its colour.
+struct SolidCorner {
+    float x;
+    float y;
+    float z;
+    float w;
+    float u;
+    float v;
+    uint8_t color[4];
+};
+
 // A point sprite: its centre on the screen, its texel of a screen (on texture unit 1) and its colour.
 struct Speck {
     float x;
@@ -98,6 +111,10 @@ struct Transition {
     std::vector<Speck> specks;
     std::vector<Speck> glows;
     std::vector<PatchCorner> patches;
+    std::vector<SolidCorner> solids;
+    // Mixed into every random choice of the effects: new for each transition (BeginOldScreen,
+    // SetOldScreenFromPreviousTitle), so no two look the same, and fixed while it plays, so any frame can be drawn again.
+    uint32_t seed = 0;
     // The title's state while the transition draws.
     std::unique_ptr<State> saved;
 };
@@ -167,16 +184,38 @@ void DrawCorners(Transition &transition, const ScreenTexture &screen, GLint filt
     transition.corners.clear();
 }
 
-// A number from 0 to 1 that stays the same for the same index and salt (a hash), for the pieces' random paths.
+// The seed of the transition being drawn (Transition::seed), set by DrawTransition.
+uint32_t drawingSeed = 0;
+
+// A number from 0 to 1 that stays the same for the same index and salt (a hash) within a transition, for the pieces'
+// random paths.
 float Random(uint32_t index, uint32_t salt)
 {
-    uint32_t value = index * 0x9E3779B1u ^ salt * 0x85EBCA77u;
+    uint32_t value = index * 0x9E3779B1u ^ salt * 0x85EBCA77u ^ drawingSeed * 0xC2B2AE3Du;
     value ^= value >> 15;
     value *= 0x2C1B3C6Du;
     value ^= value >> 12;
     value *= 0x297A2D39u;
     value ^= value >> 15;
     return static_cast<float>(value & 0xFFFFFF) / static_cast<float>(0xFFFFFF);
+}
+
+// Smooth noise from 0 to 1 at (x, y) in units of the noise's cells: hashed corners blended with a smooth step.
+float SmoothNoise(float x, float y, uint32_t salt)
+{
+    float cellX = std::floor(x);
+    float cellY = std::floor(y);
+    float fractionX = x - cellX;
+    float fractionY = y - cellY;
+    fractionX = fractionX * fractionX * (3.0f - 2.0f * fractionX);
+    fractionY = fractionY * fractionY * (3.0f - 2.0f * fractionY);
+    auto corner = [&](float offsetX, float offsetY) {
+        auto index = static_cast<uint32_t>(static_cast<int32_t>(cellX + offsetX) * 7919 + static_cast<int32_t>(cellY + offsetY) * 104729);
+        return Random(index, salt);
+    };
+    float top = corner(0.0f, 0.0f) + (corner(1.0f, 0.0f) - corner(0.0f, 0.0f)) * fractionX;
+    float bottom = corner(0.0f, 1.0f) + (corner(1.0f, 1.0f) - corner(0.0f, 1.0f)) * fractionX;
+    return top + (bottom - top) * fractionY;
 }
 
 // sin(angle), within a thousandth, for angles from -pi to pi: the specks call it thousands of times a frame, where the
@@ -336,6 +375,206 @@ void DrawSlideLeft(Transition &transition, float progress)
     DrawCorners(transition, transition.oldScreen);
     AddWholeScreen(transition, transition.newScreen, offset + static_cast<float>(transition.width), 0.0f, 1.0f, 1.0f);
     DrawCorners(transition, transition.newScreen);
+}
+
+// --- Melt
+
+// The old screen oozes down off the screen like something thick and molten, uncovering the new screen behind it. It is
+// cut into narrow strips whose start follows smooth noise across the screen (broad waves, narrow drips running far ahead
+// of them, and a little of each strip's own), so the front hangs down in long streaks. Each strip falls under gravity,
+// its bottom faster than its top, so the picture stretches downwards as it goes; the last strip's top leaves the screen
+// at progress 1. The noise comes from the transition's seed: each melt runs differently.
+constexpr float MELT_STRIP_PIXELS_AT_640 = 2.0f;
+constexpr float MELT_LONGEST_DELAY = 0.55f;
+constexpr float MELT_TOP_SHARE = 0.2f;  // how far a strip's top falls for each pixel its bottom falls
+constexpr int MELT_STRIP_PIECES = 6;    // the stretched strip bends: pieces down it
+constexpr float MELT_WAVE_PIXELS_AT_640 = 170.0f;
+constexpr float MELT_DRIP_PIXELS_AT_640 = 9.0f;
+constexpr float MELT_STREAK_PIXELS_AT_640 = 3.0f;
+
+void DrawMelt(Transition &transition, float progress)
+{
+    AddWholeScreen(transition, transition.newScreen, 0.0f, 0.0f, 1.0f, 1.0f);
+    DrawCorners(transition, transition.newScreen);
+    auto width = static_cast<float>(transition.width);
+    auto height = static_cast<float>(transition.height);
+    float scale = width / 640.0f;
+    float stripWidth = std::max(std::round(MELT_STRIP_PIXELS_AT_640 * scale), 1.0f);
+    int strips = static_cast<int>(std::ceil(width / stripWidth));
+    float fallTime = 1.0f - MELT_LONGEST_DELAY;
+    // The fall a strip's bottom needs for its top to leave the screen.
+    float longestFall = height / MELT_TOP_SHARE;
+    const ScreenTexture &screen = transition.oldScreen;
+    for (int strip = 0; strip < strips; strip++) {
+        float left = static_cast<float>(strip) * stripWidth;
+        float right = std::min(left + stripWidth, width);
+        float middle = (left + right) / 2.0f;
+        float wave = SmoothNoise(middle / (MELT_WAVE_PIXELS_AT_640 * scale), 0.0f, 1);
+        float drip = SmoothNoise(middle / (MELT_DRIP_PIXELS_AT_640 * scale), 7.0f, 2);
+        float streak = SmoothNoise(middle / (MELT_STREAK_PIXELS_AT_640 * scale), 13.0f, 3);
+        // Drips run far ahead of the wave they hang from: few, pointed, long.
+        float lead = std::clamp(0.4f * wave + 0.5f * drip * drip * drip + 0.1f * streak, 0.0f, 1.0f);
+        float start = MELT_LONGEST_DELAY * (1.0f - lead);
+        float time = std::clamp((progress - start) / fallTime, 0.0f, 1.0f);
+        float fall = longestFall * time * time;
+        if (fall * MELT_TOP_SHARE >= height)
+            continue;
+        // Down the strip, a source row's fall grows from the top's share at the top to the whole fall at the bottom,
+        // faster near the bottom, as a thick liquid's leading edge sags.
+        auto fallen = [&](float sourceY) {
+            float down = sourceY / height;
+            return sourceY + fall * (MELT_TOP_SHARE + (1.0f - MELT_TOP_SHARE) * down * down);
+        };
+        int pieces = fall > 0.0f ? MELT_STRIP_PIECES : 1;
+        for (int piece = 0; piece < pieces; piece++) {
+            float sourceTop = height * static_cast<float>(piece) / static_cast<float>(pieces);
+            float sourceBottom = height * static_cast<float>(piece + 1) / static_cast<float>(pieces);
+            float top = fallen(sourceTop);
+            if (top >= height)
+                break;
+            float bottom = fallen(sourceBottom);
+            transition.corners.push_back(ScreenCorner(transition, screen, left, top, left, sourceTop, 1.0f, 1.0f));
+            transition.corners.push_back(ScreenCorner(transition, screen, right, top, right, sourceTop, 1.0f, 1.0f));
+            transition.corners.push_back(ScreenCorner(transition, screen, right, bottom, right, sourceBottom, 1.0f, 1.0f));
+            transition.corners.push_back(ScreenCorner(transition, screen, left, bottom, left, sourceBottom, 1.0f, 1.0f));
+        }
+    }
+    DrawCorners(transition, screen);
+}
+
+// --- Flip
+
+// The old screen is the front of a thin slab with rounded grey sides, the new screen its back. The slab turns half a
+// turn about the screen's upright centre line, moving away from the eye on the way so its near side stays on screen,
+// and ends face on, filling the screen with the new one. Seen in perspective from where the slab at rest fills the
+// screen; only the faces and side strips turned towards the eye are drawn (the slab is convex), so no depth buffer.
+constexpr float FLIP_THICKNESS = 1.0f / 36.0f;  // of the screen's width
+constexpr float FLIP_EYE_DISTANCE = 1.0f;       // of the screen's width, from the slab at rest
+constexpr float FLIP_MOVE_BACK = 0.55f;         // of the screen's width, half way through the turn
+constexpr int FLIP_SIDE_STRIPS = 10;
+constexpr float FLIP_SIDE_GREY = 0.62f;
+
+// A point of the slab (x across, y down, z away from the eye, from its centre) turned by the angle's cosine and sine
+// and seen from the eye.
+struct FlipView {
+    float halfWidth;
+    float halfHeight;
+    float cosine;
+    float sine;
+    float distance;
+    float focal;
+
+    // The point turned, in the eye's coordinates (z: distance from the eye).
+    void Turn(float x, float z, float &turnedX, float &turnedZ) const
+    {
+        turnedX = x * cosine + z * sine;
+        turnedZ = -x * sine + z * cosine + distance;
+    }
+
+    SolidCorner Corner(float x, float y, float z, float u, float v, uint8_t grey) const
+    {
+        float turnedX = 0.0f;
+        float turnedZ = 0.0f;
+        Turn(x, z, turnedX, turnedZ);
+        float w = turnedZ / focal;
+        return SolidCorner{(halfWidth + turnedX / w) * w, (halfHeight + y / w) * w, 0.0f, w, u, v, {grey, grey, grey, 255}};
+    }
+
+    // Whether a part of the slab at (x, z) with the outward normal (normalX, normalZ) faces the eye, and how squarely
+    // (0 edge on, 1 face on).
+    float Facing(float x, float z, float normalX, float normalZ) const
+    {
+        float turnedX = 0.0f;
+        float turnedZ = 0.0f;
+        Turn(x, z, turnedX, turnedZ);
+        float turnedNormalX = normalX * cosine + normalZ * sine;
+        float turnedNormalZ = -normalX * sine + normalZ * cosine;
+        float length = std::sqrt(turnedX * turnedX + turnedZ * turnedZ);
+        return -(turnedNormalX * turnedX + turnedNormalZ * turnedZ) / length;
+    }
+};
+
+void DrawSolids(Transition &transition, const ScreenTexture *screen)
+{
+    if (transition.solids.empty())
+        return;
+    if (screen != nullptr) {
+        glBindTexture(GL_TEXTURE_2D, screen->texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    } else {
+        glDisable(GL_TEXTURE_2D);
+    }
+    const SolidCorner *corners = transition.solids.data();
+    glVertexPointer(4, GL_FLOAT, sizeof(SolidCorner), &corners->x);
+    glTexCoordPointer(2, GL_FLOAT, sizeof(SolidCorner), &corners->u);
+    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(SolidCorner), corners->color);
+    glDrawArrays(GL_QUADS, 0, static_cast<GLsizei>(transition.solids.size()));
+    transition.solids.clear();
+    if (screen == nullptr)
+        glEnable(GL_TEXTURE_2D);
+}
+
+void DrawFlip(Transition &transition, float progress)
+{
+    auto width = static_cast<float>(transition.width);
+    auto height = static_cast<float>(transition.height);
+    float angle = PI * Ease(progress);
+    float radius = width * FLIP_THICKNESS / 2.0f;
+    FlipView view{width / 2.0f, height / 2.0f, std::cos(angle), std::sin(angle), 0.0f, 0.0f};
+    // At rest the front face lies where the screen is: a pixel of it is a pixel of the screen.
+    view.focal = width * FLIP_EYE_DISTANCE;
+    view.distance = view.focal + radius + width * FLIP_MOVE_BACK * std::sin(angle);
+    float top = -height / 2.0f;
+    float bottom = height / 2.0f;
+    float left = -width / 2.0f;
+    float right = width / 2.0f;
+
+    // The face turned towards the eye, a little darker as it turns away: the old screen in front, the new one behind,
+    // whose left is the slab's right.
+    bool front = view.Facing(0.0f, -radius, 0.0f, -1.0f) > 0.0f;
+    const ScreenTexture &screen = front ? transition.oldScreen : transition.newScreen;
+    float z = front ? -radius : radius;
+    uint8_t faceGrey = ColorByte(0.55f + 0.45f * std::fabs(view.cosine));
+    auto u = [&](float x) {
+        float across = (x - left) / width;
+        return (front ? across : 1.0f - across) * screen.uExtent;
+    };
+    auto v = [&](float y) {
+        float down = (y - top) / height;
+        return (screen.topRowFirst ? down : 1.0f - down) * screen.vExtent;
+    };
+    transition.solids.push_back(view.Corner(left, top, z, u(left), v(top), faceGrey));
+    transition.solids.push_back(view.Corner(right, top, z, u(right), v(top), faceGrey));
+    transition.solids.push_back(view.Corner(right, bottom, z, u(right), v(bottom), faceGrey));
+    transition.solids.push_back(view.Corner(left, bottom, z, u(left), v(bottom), faceGrey));
+    DrawSolids(transition, &screen);
+
+    // The rounded sides: half cylinders from the front face round to the back one, in strips lit by how squarely
+    // they face the eye.
+    for (float side : {-1.0f, 1.0f}) {
+        for (int strip = 0; strip < FLIP_SIDE_STRIPS; strip++) {
+            float first = -PI / 2.0f + PI * static_cast<float>(strip) / FLIP_SIDE_STRIPS;
+            float second = -PI / 2.0f + PI * static_cast<float>(strip + 1) / FLIP_SIDE_STRIPS;
+            float middle = (first + second) / 2.0f;
+            float centreX = side * width / 2.0f;
+            float normalX = side * std::cos(middle);
+            float normalZ = std::sin(middle);
+            float facing = view.Facing(centreX + radius * normalX, radius * normalZ, normalX, normalZ);
+            if (facing <= 0.0f)
+                continue;
+            uint8_t grey = ColorByte(FLIP_SIDE_GREY * (0.35f + 0.65f * facing));
+            float firstX = centreX + side * radius * std::cos(first);
+            float secondX = centreX + side * radius * std::cos(second);
+            float firstZ = radius * std::sin(first);
+            float secondZ = radius * std::sin(second);
+            transition.solids.push_back(view.Corner(firstX, top, firstZ, 0.0f, 0.0f, grey));
+            transition.solids.push_back(view.Corner(secondX, top, secondZ, 0.0f, 0.0f, grey));
+            transition.solids.push_back(view.Corner(secondX, bottom, secondZ, 0.0f, 0.0f, grey));
+            transition.solids.push_back(view.Corner(firstX, bottom, firstZ, 0.0f, 0.0f, grey));
+        }
+    }
+    DrawSolids(transition, nullptr);
 }
 
 // --- Iris
@@ -534,24 +773,6 @@ constexpr int DUST_FLAKES = 3;
 constexpr float DUST_LAG = 0.03f;
 // The last stretch, where the whole new screen fades over the patches.
 constexpr float DUST_FINISH = 0.92f;
-
-// Smooth noise from 0 to 1 at (x, y) in units of the noise's cells: hashed corners blended with a smooth step.
-float SmoothNoise(float x, float y, uint32_t salt)
-{
-    float cellX = std::floor(x);
-    float cellY = std::floor(y);
-    float fractionX = x - cellX;
-    float fractionY = y - cellY;
-    fractionX = fractionX * fractionX * (3.0f - 2.0f * fractionX);
-    fractionY = fractionY * fractionY * (3.0f - 2.0f * fractionY);
-    auto corner = [&](float offsetX, float offsetY) {
-        auto index = static_cast<uint32_t>(static_cast<int32_t>(cellX + offsetX) * 7919 + static_cast<int32_t>(cellY + offsetY) * 104729);
-        return Random(index, salt);
-    };
-    float top = corner(0.0f, 0.0f) + (corner(1.0f, 0.0f) - corner(0.0f, 0.0f)) * fractionX;
-    float bottom = corner(0.0f, 1.0f) + (corner(1.0f, 1.0f) - corner(0.0f, 1.0f)) * fractionX;
-    return top + (bottom - top) * fractionY;
-}
 
 // A smooth noise from 0 to 1 over a width x height screen at (x, y), two octaves, with salt picking the pattern.
 float Blotches(float x, float y, float height, uint32_t salt)
@@ -955,6 +1176,15 @@ bool MakeSpot(Transition &transition)
 }
 
 // Binds target's framebuffer object (0: the window's) with a viewport over all of it.
+// A new seed for a transition starting: the processor's cycle count, which differs from one start to the next and from
+// one boot to the next.
+void NewSeed(Transition &transition)
+{
+    uint64_t cycles = __builtin_ia32_rdtsc();
+    auto mixed = static_cast<uint32_t>(cycles ^ (cycles >> 29));
+    transition.seed = mixed * 0x9E3779B1u + transition.seed + 1;
+}
+
 void BindTarget(Transition &transition, const Target *target)
 {
     glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, target != nullptr ? target->framebuffer : 0);
@@ -992,8 +1222,12 @@ const char *DescribeTransitionEffect(TransitionEffect effect)
         return "Wipe up";
     case TransitionEffect::WIPE_DOWN:
         return "Wipe down";
+    case TransitionEffect::MELT:
+        return "Melt";
     case TransitionEffect::SLIDE_LEFT:
         return "Slide left";
+    case TransitionEffect::FLIP:
+        return "Flip";
     case TransitionEffect::IRIS:
         return "Iris";
     case TransitionEffect::PIXELATE:
@@ -1072,6 +1306,7 @@ void BeginOldScreen(Transition *transition)
     if (transition == nullptr || CurrentContext() == nullptr)
         return;
     transition->oldIsPreviousTitle = false;
+    NewSeed(*transition);
     BindTarget(*transition, &transition->oldTarget);
 }
 
@@ -1099,6 +1334,7 @@ bool SetOldScreenFromPreviousTitle(Transition *transition, const video::Previous
         made = UploadScreen(transition->previousTitle, frame.width, frame.height, frame.pixels, frame.pitch, frame.bitsPerPixel);
     });
     transition->oldIsPreviousTitle = made && clean;
+    NewSeed(*transition);
     return transition->oldIsPreviousTitle;
 }
 
@@ -1109,6 +1345,7 @@ void DrawTransition(Transition *transition, TransitionEffect effect, float progr
         return;
     transition->oldScreen = transition->oldIsPreviousTitle ? transition->previousTitle : transition->oldTarget.screen;
     transition->newScreen = transition->newTarget.screen;
+    drawingSeed = transition->seed;
     GuardAllocations([&] {
         InOwnState(*context, *transition->saved, [&] {
             BindTarget(*transition, nullptr);
@@ -1139,8 +1376,14 @@ void DrawTransition(Transition *transition, TransitionEffect effect, float progr
             case TransitionEffect::WIPE_DOWN:
                 DrawWipe(*transition, progress, false, false);
                 break;
+            case TransitionEffect::MELT:
+                DrawMelt(*transition, progress);
+                break;
             case TransitionEffect::SLIDE_LEFT:
                 DrawSlideLeft(*transition, progress);
+                break;
+            case TransitionEffect::FLIP:
+                DrawFlip(*transition, progress);
                 break;
             case TransitionEffect::IRIS:
                 DrawIris(*transition, progress);

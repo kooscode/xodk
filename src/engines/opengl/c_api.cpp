@@ -29,6 +29,8 @@ static_assert(sizeof(xodk_gl_text_style) == sizeof(gl::TextStyle) && offsetof(xo
 static_assert(offsetof(xodk_gl_text_style, outline_color) == offsetof(gl::TextStyle, outlineColor));
 static_assert(sizeof(xodk_gl_text_size) == sizeof(gl::TextSize));
 static_assert(XODK_GL_TRANSITION_EFFECT_COUNT == gl::TRANSITION_EFFECT_COUNT);
+static_assert(XODK_GL_TRANSITION_FLIP == static_cast<int>(gl::TransitionEffect::FLIP));
+static_assert(XODK_GL_TRANSITION_MELT == static_cast<int>(gl::TransitionEffect::MELT));
 static_assert(XODK_GL_TRANSITION_EXPLODE_TO_PIXELS_AND_REASSEMBLE == static_cast<int>(gl::TransitionEffect::EXPLODE_TO_PIXELS_AND_REASSEMBLE));
 static_assert(sizeof(xodk_video_previous_title_frame) == sizeof(video::PreviousTitleFrame));
 static_assert(XODK_GL_TEXT_GLYPH_PIXELS == gl::TEXT_GLYPH_PIXELS && XODK_GL_TEXT_LINE_PIXELS == gl::TEXT_LINE_PIXELS);
