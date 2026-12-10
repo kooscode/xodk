@@ -173,6 +173,11 @@ Each is a complete title with its own README, in [`sdk/samples/`](sdk/samples/).
 <td align="left" valign="top" width="33%"><a href="sdk/samples/graphics_opengl/gl_water/"><img src="sdk/samples/graphics_opengl/gl_water/screenshot.png" alt="gl_water" width="300" height="225"></a><br><b><a href="sdk/samples/graphics_opengl/gl_water/">gl_water</a></b><br><sub>rippling reflections with a texture shader's offset read</sub></td>
 <td align="left" valign="top" width="33%"><a href="sdk/samples/graphics_opengl/gl_glow/"><img src="sdk/samples/graphics_opengl/gl_glow/screenshot.png" alt="gl_glow" width="300" height="225"></a><br><b><a href="sdk/samples/graphics_opengl/gl_glow/">gl_glow</a></b><br><sub>glow gathered small in BGRA targets, blurred and added once</sub></td>
 </tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/graphics_opengl/gl_transitions/"><img src="sdk/samples/graphics_opengl/gl_transitions/screenshot.png" alt="gl_transitions" width="300" height="225"></a><br><b><a href="sdk/samples/graphics_opengl/gl_transitions/">gl_transitions</a></b><br><sub>every screen transition, inside the title and across a relaunch</sub></td>
+<td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
+</tr>
 </table>
 
 ### Graphics: GPU
