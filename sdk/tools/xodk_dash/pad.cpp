@@ -27,7 +27,7 @@ constexpr uint8_t TRIGGER_THRESHOLD = 0x7F;
 constexpr auto STARTUP_QUIET = std::chrono::milliseconds(200);
 constexpr auto STARTUP_LIMIT = std::chrono::milliseconds(1500);
 
-constexpr std::array BUTTONS = {Button::A, Button::B, Button::BACK, Button::DPAD_UP, Button::DPAD_DOWN, Button::DPAD_LEFT, Button::DPAD_RIGHT,
+constexpr std::array BUTTONS = {Button::A, Button::B, Button::BACK, Button::START, Button::DPAD_UP, Button::DPAD_DOWN, Button::DPAD_LEFT, Button::DPAD_RIGHT,
                                 Button::LEFT_TRIGGER, Button::RIGHT_TRIGGER};
 
 struct Held {
@@ -55,6 +55,7 @@ uint32_t HeldButtonsOf(const xid::GamepadReport &report)
     hold(Button::A, report.a > BUTTON_THRESHOLD);
     hold(Button::B, report.b > BUTTON_THRESHOLD);
     hold(Button::BACK, (report.buttons & xid::GAMEPAD_BACK) != 0);
+    hold(Button::START, (report.buttons & xid::GAMEPAD_START) != 0);
     hold(Button::DPAD_UP, (report.buttons & xid::GAMEPAD_DPAD_UP) != 0);
     hold(Button::DPAD_DOWN, (report.buttons & xid::GAMEPAD_DPAD_DOWN) != 0);
     hold(Button::DPAD_LEFT, (report.buttons & xid::GAMEPAD_DPAD_LEFT) != 0);

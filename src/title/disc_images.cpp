@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
-// Disc images as the console's disc (<xodk/title/title.hpp>): a request to the kernel's virtual disc device, in the
+// Disc images as the console's disc, and what is in the drive (<xodk/title/title.hpp>): a request to the kernel's virtual disc device, in the
 // layout disc image tools send (four bytes of part count and type, eight counted-string paths of the parts, the link
 // name the image takes; 0x4C bytes), with the control codes of NKPatcher's virtual drive.
 
@@ -24,6 +24,14 @@ constexpr UCHAR PLAIN_IMAGE = 0;
 constexpr UCHAR CCI_IMAGE = 'd';
 constexpr int MOST_PARTS = 8;
 constexpr size_t PATH_BYTES = 300;
+constexpr const char *DISC_TITLE_PATH = "\\Device\\CdRom0\\default.xbe";
+// The kernel's answers to opening the disc's default.xbe (CheckDisc), as the NT status codes define them.
+constexpr uint32_t NO_MEDIA_IN_DEVICE = 0xC0000013;
+constexpr uint32_t NAME_NOT_FOUND = 0xC0000034;
+constexpr uint32_t PATH_NOT_FOUND = 0xC000003A;
+constexpr uint32_t DEVICE_NOT_READY = 0xC00000A3;
+constexpr uint32_t UNRECOGNIZED_VOLUME = 0xC000014F;
+constexpr uint32_t IO_DEVICE_ERROR = 0xC0000185;
 
 struct MountRequest {
     UCHAR partCount;
@@ -109,6 +117,60 @@ DiscImageResult MountDiscImage(const char *path)
 DiscImageResult UnmountDiscImage()
 {
     return SendToDevice(UNMOUNT_CONTROL, nullptr);
+}
+
+const char *DescribeDiscState(DiscState state)
+{
+    switch (state) {
+    case DiscState::TITLE:
+        return "title disc";
+    case DiscState::DVD_MOVIE:
+        return "DVD movie";
+    case DiscState::UNKNOWN_DISC:
+        return "unknown disc";
+    case DiscState::NO_DISC:
+        return "no disc";
+    case DiscState::NOT_READY:
+        return "drive not ready";
+    case DiscState::UNREADABLE:
+        return "unrecognized disc";
+    case DiscState::READ_ERROR:
+        return "disc read error";
+    }
+    return "unknown state";
+}
+
+DiscState CheckDisc()
+{
+    ANSI_STRING path;
+    RtlInitAnsiString(&path, DISC_TITLE_PATH);
+    OBJECT_ATTRIBUTES attributes;
+    InitializeObjectAttributes(&attributes, &path, OBJ_CASE_INSENSITIVE, nullptr, nullptr);
+    HANDLE file;
+    IO_STATUS_BLOCK ioStatus;
+    NTSTATUS status = NtOpenFile(&file, GENERIC_READ | SYNCHRONIZE, &attributes, &ioStatus, FILE_SHARE_READ,
+                                 FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE);
+    if (NT_SUCCESS(status)) {
+        NtClose(file);
+        return DiscState::TITLE;
+    }
+    switch (static_cast<uint32_t>(status)) {
+    // A DVD movie mounts only its video part, which has no default.xbe.
+    case NAME_NOT_FOUND:
+        return DiscState::DVD_MOVIE;
+    // An audio CD or a PC disc mounts no volume the kernel knows.
+    case PATH_NOT_FOUND:
+    case UNRECOGNIZED_VOLUME:
+        return DiscState::UNKNOWN_DISC;
+    case NO_MEDIA_IN_DEVICE:
+        return DiscState::NO_DISC;
+    case DEVICE_NOT_READY:
+        return DiscState::NOT_READY;
+    case IO_DEVICE_ERROR:
+        return DiscState::READ_ERROR;
+    default:
+        return DiscState::UNREADABLE;
+    }
 }
 
 }  // namespace xodk::title

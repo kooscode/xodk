@@ -64,6 +64,7 @@ make -C sdk/tools/xodk_dash [iso]           # in the tree, as a sample builds: b
 | D-pad | moves within the tab (left and right: between two choices or buttons, closing and opening folders on TITLES; in the log, by a page) |
 | A | selects: starts a build, picks a choice, opens an address, presses a button, exits |
 | B | deletes the selected build (asked first: A yes, B no); puts an address being edited back as it was |
+| START | launches the disc in the DVD drive, or shows a message if the drive is empty or the disc is not an Xbox title (a DVD movie or an audio CD) |
 | BACK | reboots the console at once |
 
 ### The DEBUGGER line

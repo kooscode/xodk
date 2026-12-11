@@ -23,6 +23,13 @@ static_assert(XODK_TITLE_DISC_IMAGE_INVALID_PATH == static_cast<uint32_t>(title:
 static_assert(XODK_TITLE_DISC_IMAGE_NOT_FOUND == static_cast<uint32_t>(title::DiscImageResult::NOT_FOUND));
 static_assert(XODK_TITLE_DISC_IMAGE_NO_DEVICE == static_cast<uint32_t>(title::DiscImageResult::NO_DEVICE));
 static_assert(XODK_TITLE_DISC_IMAGE_FAILED == static_cast<uint32_t>(title::DiscImageResult::FAILED));
+static_assert(XODK_TITLE_DISC_STATE_TITLE == static_cast<uint32_t>(title::DiscState::TITLE));
+static_assert(XODK_TITLE_DISC_STATE_DVD_MOVIE == static_cast<uint32_t>(title::DiscState::DVD_MOVIE));
+static_assert(XODK_TITLE_DISC_STATE_UNKNOWN_DISC == static_cast<uint32_t>(title::DiscState::UNKNOWN_DISC));
+static_assert(XODK_TITLE_DISC_STATE_NO_DISC == static_cast<uint32_t>(title::DiscState::NO_DISC));
+static_assert(XODK_TITLE_DISC_STATE_NOT_READY == static_cast<uint32_t>(title::DiscState::NOT_READY));
+static_assert(XODK_TITLE_DISC_STATE_UNREADABLE == static_cast<uint32_t>(title::DiscState::UNREADABLE));
+static_assert(XODK_TITLE_DISC_STATE_READ_ERROR == static_cast<uint32_t>(title::DiscState::READ_ERROR));
 static_assert(XODK_TITLE_DASHBOARD_PAGE_MAIN == static_cast<uint32_t>(title::DashboardPage::MAIN));
 static_assert(XODK_TITLE_DASHBOARD_PAGE_ERROR == static_cast<uint32_t>(title::DashboardPage::ERROR));
 static_assert(XODK_TITLE_DASHBOARD_PAGE_SAVED_GAMES == static_cast<uint32_t>(title::DashboardPage::SAVED_GAMES));
@@ -91,6 +98,16 @@ extern "C" xodk_title_disc_image_result xodk_title_mount_disc_image(const char *
 extern "C" xodk_title_disc_image_result xodk_title_unmount_disc_image(void)
 {
     return static_cast<xodk_title_disc_image_result>(title::UnmountDiscImage());
+}
+
+extern "C" const char *xodk_title_describe_disc_state(xodk_title_disc_state state)
+{
+    return title::DescribeDiscState(static_cast<title::DiscState>(state));
+}
+
+extern "C" xodk_title_disc_state xodk_title_check_disc(void)
+{
+    return static_cast<xodk_title_disc_state>(title::CheckDisc());
 }
 
 extern "C" void xodk_title_launch_disc(void)

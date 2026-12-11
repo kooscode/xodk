@@ -6,7 +6,9 @@
 own copy of the disk): main boots an OXOS serial kernel and checks the FTP server (active mode: xemu's nat network
 forwards no passive ports), the SITE commands, the UDP 2161 discovery answers, a fixed address set in the IP ADDRESS
 tab with the pad and applied, the tabs, deleting a build on the TITLES tab, and that SITE LAUNCH starts an XODK
-sample; delete checks only deleting a build; subfolders that a title folder's folders without XBEs are read only when
+sample; delete checks only deleting a build; disc checks START with the dash's own disc in the drive (it starts again
+from it), disc-empty and disc-plain with an empty drive and a disc that is not an Xbox disc (the dash as the boot
+dashboard); subfolders that a title folder's folders without XBEs are read only when
 opened, one level at a time; fallback a kernel without the extension list; debugger-on/off/broken the
 extension list with oxos_gdb (OXOS's build files, --oxos-artifacts); no-dhcp a network without a DHCP server. The dev
 builds and OXOS's files go onto the disk before the boot. Every wait has a timeout.
@@ -50,11 +52,12 @@ FTP_HOST_PORT = 0
 DISCOVERY_HOST_PORT = 0
 GDB_SERIAL_PORT = 0
 OXOS_ARTIFACTS = pathlib.Path()
-SUITES = ["main", "delete", "subfolders", "fallback", "debugger-on", "debugger-off", "debugger-broken", "no-dhcp"]
+SUITES = ["main", "delete", "subfolders", "disc", "disc-empty", "disc-plain", "fallback", "debugger-on", "debugger-off", "debugger-broken", "no-dhcp"]
 HD_720P = 0x00020000
 HD_480P = 0x00080000
 PAD = {"A": ("A", 1), "B": ("B", 1), "X": ("X", 1), "Y": ("Y", 1), "UP": ("HATY", -1), "DOWN": ("HATY", 1), "LEFT": ("HATX", -1),
-       "RIGHT": ("HATX", 1), "LT": ("LT", 255), "RT": ("RT", 255)}
+       "RIGHT": ("HATX", 1), "LT": ("LT", 255), "RT": ("RT", 255),
+       "START": ("START", 1)}
 
 results = []
 
@@ -714,6 +717,10 @@ def disk_files(suite, arguments, work):
         settings.write_text(SUBFOLDER_SETTINGS, newline="")
         return [f"{arguments.dash_xbe}=E:\\XODK-DEV\\xodk_dash\\default.xbe", f"{settings}=E:\\XODK-DEV\\xodk_dash\\xodk_dash.ini"] + \
             [f"{arguments.launch_xbe}={title}" for title in SUBFOLDER_TITLES]
+    if suite in ("disc-empty", "disc-plain"):
+        settings = work / "oxos_settings.ini"
+        settings.write_text(BOOT_DASHBOARD_SETTINGS, newline="")
+        return [f"{arguments.dash_xbe}=C:\\OXOS\\apps\\xodk_dash.xbe", f"{settings}=C:\\OXOS\\oxos_settings.ini"]
     if not suite.startswith("debugger-"):
         return []
     # The shipped oxos_extensions.ini (its oxos_igs section names a file this disk does not have: FAILED, NOT_READ),
@@ -734,6 +741,40 @@ def disk_files(suite, arguments, work):
     unlisted.write_bytes(b"an extension no section names\r\n" * 8)
     return [f"{extensions}=C:\\OXOS\\oxos_extensions.ini", f"{extension}=C:\\OXOS\\extensions\\oxos_gdb.xos",
             f"{settings}=C:\\OXOS\\extensions\\oxos_gdb.ini", f"{unlisted}=C:\\OXOS\\extensions\\unlisted.xos"]
+
+
+# The disc-empty and disc-plain suites start the dash as OXOS's boot dashboard, with no title disc in the drive.
+BOOT_DASHBOARD_SETTINGS = "[dashboard]\r\ndashboard_1 = C:\\OXOS\\apps\\xodk_dash.xbe\r\n\r\n[boot_video]\r\nboot_video_enabled = no\r\n"
+
+
+def make_plain_disc(work):
+    """A disc image with a file on it and no Xbox file system: what an audio CD or a PC disc is to the kernel."""
+    folder = work / "plain_disc"
+    folder.mkdir()
+    (folder / "readme.txt").write_text("a disc that is not an Xbox disc\n")
+    image = work / "plain.iso"
+    subprocess.run(["xorrisofs", "-quiet", "-o", str(image), str(folder)], check=True, timeout=60)
+    return image
+
+
+def disc_checks(pad, serial, shoot, suite):
+    """START: with the dash's own disc in the drive (disc: a title disc, the dash starts again from it), with the drive
+    empty (disc-empty) or with a disc that is no Xbox disc (disc-plain): the dash says so and stays."""
+    mark = len(serial.text())
+    press(pad, "START")
+    if suite == "disc":
+        check("START finds the title on the disc", serial.wait_for("ftp: START: title disc", 60, after=mark))
+        restarted = serial.wait_for("ftp: ftp://", 180, after=mark) and "ftp: XODK Dash" in serial.text()[mark:]
+        check("START starts the disc's title (the dash again)", restarted)
+        return
+    expected = "ftp: START: no disc" if suite == "disc-empty" else "ftp: START: unknown disc"
+    found = serial.wait_for(expected, 60, after=mark)
+    check(f"START says {expected.removeprefix('ftp: START: ')}", found, "" if found else serial.text()[mark:][-300:])
+    time.sleep(1)
+    shoot("02_notice.png")
+    press(pad, "A")
+    time.sleep(2)
+    check("the dash stays", "ftp: XODK Dash" not in serial.text()[mark:])
 
 
 def main_checks(xemu_pid, pad, serial, shoot, arguments):
@@ -818,12 +859,13 @@ def run_suite(suite, arguments):
                f"bind_addr = '127.0.0.1:{silent_ports[0]}'\nremote_addr = '127.0.0.1:{silent_ports[1]}'\n" if suite == "no-dhcp" else
                "\n[net]\nenable = true\nbackend = 'nat'\n[net.nat]\nforward_ports = ["
                f"{{host = {FTP_HOST_PORT}, guest = 21, protocol = 'tcp'}}, {{host = {DISCOVERY_HOST_PORT}, guest = 2161, protocol = 'udp'}}]\n")
+    disc = {"disc-empty": "", "disc-plain": make_plain_disc(work) if suite == "disc-plain" else ""}.get(suite, os.path.abspath(arguments.iso))
     config = work / "xemu.toml"
     config.write_text(
         "[general]\nshow_welcome = false\nskip_boot_anim = true\n\n"
         + f"[display.window]\nvsync = false\nstartup_size = '{'640x480' if sd else '1280x720'}'\n\n"
         + ("" if sd else "[sys]\navpack = 'hdtv'\n\n")
-        + f"[sys.files]\nflashrom_path = '{bios}'\neeprom_path = '{eeprom}'\nhdd_path = '{hdd}'\ndvd_path = '{os.path.abspath(arguments.iso)}'\n"
+        + f"[sys.files]\nflashrom_path = '{bios}'\neeprom_path = '{eeprom}'\nhdd_path = '{hdd}'\ndvd_path = '{disc}'\n"
         + XEMU_PORT1_BINDING + network)
     # A config xemu cannot parse would stop it at an error dialog: check it first.
     try:
@@ -867,6 +909,8 @@ def run_suite(suite, arguments):
                     delete_checks(pad, serial, shoot, arguments.dash_xbe)
                 elif suite == "subfolders":
                     subfolder_checks(pad, serial, shoot)
+                elif suite.startswith("disc"):
+                    disc_checks(pad, serial, shoot, suite)
                 else:
                     main_checks(xemu.pid, pad, serial, shoot, arguments)
     finally:
@@ -933,7 +977,9 @@ def main():
     parser.add_argument("--sample-line", default="text_input:", help="what the sample prints when it starts")
     parser.add_argument("--suite", action="append", choices=SUITES + ["all"],
                         help="what to check, each in a boot of its own (repeatable; default main): main (FTP, discovery, the address editor, "
-                        "the tabs, delete, SITE LAUNCH), delete (only deleting a build), fallback (a kernel without the extension list), "
+                        "the tabs, delete, SITE LAUNCH), delete (only deleting a build), "
+                        "disc, disc-empty, disc-plain (START with the disc's title, no disc, a disc that is not an Xbox disc), "
+                        "fallback (a kernel without the extension list), "
                         "debugger-on/off/broken (the extension list with oxos_gdb), no-dhcp; all: every one, --jobs at once")
     parser.add_argument("--jobs", type=int, default=4, help="xemus at once for several suites")
     parser.add_argument("--bios", help="an OXOS serial build (its serial log is read), for main, delete and no-dhcp")

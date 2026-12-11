@@ -1055,7 +1055,7 @@ void DrawDeleteConfirmation(const View &view, float t)
 
 // A question over the tab (EXIT's actions ask first), as the delete box shows its: the question on one line, what
 // follows from it under it in small text, A YES and B NO at the bottom; or a notice (why settings were not saved) with A
-// OK.
+// OK; or a wait (reading the disc) with PLEASE WAIT.
 void DrawQuestion(const View &view, float t)
 {
     Rect panel = RightBox();
@@ -1082,6 +1082,11 @@ void DrawQuestion(const View &view, float t)
         }
     }
     float buttonsY = box.y + box.h - 30;
+    // A wait: PLEASE WAIT in the body at the title's size, until the dash ends it.
+    if (view.questionIsWait) {
+        DrawText(box.x + (box.w - MeasureText("PLEASE WAIT", scale)) / 2, box.y + 56, scale, DIM_TEXT, "PLEASE WAIT");
+        return;
+    }
     if (view.questionIsNotice) {
         DrawHint(box.x + (box.w - 18 - 6 - MeasureText("OK", 1)) / 2, "A", "OK", buttonsY);
         return;
@@ -1204,6 +1209,8 @@ void DrawLegend(const View &view)
         DrawHint(x, "B", "CANCEL");
         return;
     }
+    if (!view.question.empty() && view.questionIsWait)
+        return;
     if (!view.question.empty() && view.questionIsNotice) {
         DrawHint(x, "A", "OK");
         return;
@@ -1231,6 +1238,7 @@ void DrawLegend(const View &view)
     } else {
         x = DrawHint(x, "A", "SELECT");
     }
+    x = DrawHint(x, "START", "LAUNCH DISC");
     DrawHint(x, "BACK", "REBOOT");
 }
 

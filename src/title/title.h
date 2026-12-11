@@ -39,6 +39,16 @@ typedef enum xodk_title_disc_image_result {
     XODK_TITLE_DISC_IMAGE_FAILED = 4,
 } xodk_title_disc_image_result;
 
+typedef enum xodk_title_disc_state {
+    XODK_TITLE_DISC_STATE_TITLE = 0,
+    XODK_TITLE_DISC_STATE_DVD_MOVIE = 1,
+    XODK_TITLE_DISC_STATE_UNKNOWN_DISC = 2,
+    XODK_TITLE_DISC_STATE_NO_DISC = 3,
+    XODK_TITLE_DISC_STATE_NOT_READY = 4,
+    XODK_TITLE_DISC_STATE_UNREADABLE = 5,
+    XODK_TITLE_DISC_STATE_READ_ERROR = 6,
+} xodk_title_disc_state;
+
 #define XODK_TITLE_LAUNCH_DATA_BYTES 3072
 #define XODK_TITLE_NAME_CHARACTERS 40
 
@@ -60,6 +70,8 @@ __attribute__((noreturn)) void xodk_title_launch_dashboard(xodk_title_dashboard_
 const char *xodk_title_describe_disc_image_result(xodk_title_disc_image_result result);
 xodk_title_disc_image_result xodk_title_mount_disc_image(const char *path);
 xodk_title_disc_image_result xodk_title_unmount_disc_image(void);
+const char *xodk_title_describe_disc_state(xodk_title_disc_state state);
+xodk_title_disc_state xodk_title_check_disc(void);
 __attribute__((noreturn)) void xodk_title_launch_disc(void);
 __attribute__((noreturn)) void xodk_title_reboot(void);
 __attribute__((noreturn)) void xodk_title_power_off(void);

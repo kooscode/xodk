@@ -104,6 +104,7 @@ struct View {
     bool confirmingDelete = false;  // the TITLES tab asks whether to delete deleteTitle's folder
     std::string question;           // a question answered with A (yes) or B (no) over the tab, empty when none
     bool questionIsNotice = false;  // the question is a notice: A or B closes it
+    bool questionIsWait = false;    // the question is a wait the dash ends itself: no buttons
     std::string questionDetail;     // a line under it in small text, empty when none
     std::string deleteRefusal;      // why it cannot be deleted (the dash runs from it), empty when it can
     bool launching = false;

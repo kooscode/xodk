@@ -92,10 +92,29 @@ enum class DiscImageResult : uint32_t {
 // The drive is the console's disc again.
 [[nodiscard]] DiscImageResult UnmountDiscImage();
 
-// Starts the disc's title (\Device\CdRom0\default.xbe) as the drive starts one, after MountDiscImage: the launch
-// data names no launching title, so a launcher carrying a game's certificate does not look like the game itself
-// relaunching. Does not return.
+// Starts the disc's title (\Device\CdRom0\default.xbe) as the drive starts one, on a disc CheckDisc finds a title on
+// or after MountDiscImage: the launch data names no launching title, so a launcher carrying a game's certificate does
+// not look like the game itself relaunching. Does not return.
 [[noreturn]] void LaunchDisc();
+
+// What is in the console's drive (CheckDisc).
+enum class DiscState : uint32_t {
+    TITLE = 0,         // an Xbox title: LaunchDisc launches it
+    DVD_MOVIE = 1,     // a DVD movie
+    UNKNOWN_DISC = 2,  // a disc that is neither (an audio CD, a PC disc)
+    NO_DISC = 3,       // the tray is empty
+    NOT_READY = 4,     // the drive is not ready yet; try again in a moment
+    UNREADABLE = 5,    // the drive cannot recognize the disc
+    READ_ERROR = 6,    // a read error, after the drive's retries
+};
+
+// A short description of state, for logs and messages.
+[[nodiscard]] const char *DescribeDiscState(DiscState state);
+
+// What is in the console's drive (\Device\CdRom0), from opening the disc's default.xbe: the kernel reads, checks and
+// mounts the disc on that open, and its answer tells a title disc from a video DVD, an audio CD or an empty tray. Takes
+// as long as the drive needs to start the disc.
+[[nodiscard]] DiscState CheckDisc();
 
 // --- The dashboard and the power
 

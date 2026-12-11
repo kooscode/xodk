@@ -16,6 +16,7 @@ enum class Button : uint8_t {
     A,
     B,
     BACK,
+    START,
     DPAD_UP,
     DPAD_DOWN,
     DPAD_LEFT,

@@ -19,6 +19,7 @@
 // address being edited; BACK reboots the console at once.
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -78,19 +79,25 @@ void StopEverything()
     pad::Stop();
 }
 
-// Starts the title at path. When the title cannot start, the dash starts itself again with a note saying so
-// (or, after a format, reboots).
-[[noreturn]] void Launch(screen::View &view, const std::string &path, const std::string &name, bool rebootOnFailure)
+// Plays the starting animation for name and stops the FTP server and the pads, before a launch. The screen stays up:
+// the GPU's shutdown at the reboot leaves its last frame on screen for the title, to start from or play a transition
+// from (video::TakePreviousTitleFrame).
+void PrepareLaunch(screen::View &view, const std::string &path, const std::string &name)
 {
     view.launching = true;
     view.message = "Starting " + name;
     for (uint64_t start = Ticks(); Ticks() - start < STARTING_ANIMATION_MS;)
         screen::Draw(view);
     Log(LogKind::INFO, "starting %s", path.c_str());
-    // The screen stays up: the GPU's shutdown at the reboot leaves its last frame on screen for the title, to start
-    // from or play a transition from (video::TakePreviousTitleFrame).
     ftp::Stop();
     pad::Stop();
+}
+
+// Starts the title at path. When the title cannot start, the dash starts itself again with a note saying so
+// (or, after a format, reboots).
+[[noreturn]] void Launch(screen::View &view, const std::string &path, const std::string &name, bool rebootOnFailure)
+{
+    PrepareLaunch(view, path, name);
     if (xodk::title::LaunchTitle(path.c_str(), nullptr) || rebootOnFailure)
         xodk::title::Reboot();
     std::array<uint8_t, xodk::title::LAUNCH_DATA_BYTES> data{};
@@ -624,11 +631,62 @@ void PressOnExit(screen::View &view, Button button)
     }
 }
 
+// START: checks the disc in the drive (the screen keeps drawing meanwhile) and starts its title, or shows why it cannot.
+void LaunchFromDrive(screen::View &view)
+{
+    std::atomic<bool> done = false;
+    xodk::title::DiscState state = xodk::title::DiscState::UNREADABLE;
+    std::thread reader([&done, &state] {
+        state = xodk::title::CheckDisc();
+        done = true;
+    });
+    view.question = "Loading disc";
+    view.questionIsWait = true;
+    while (!done) {
+        if (screen::IsOpen())
+            screen::Draw(view);
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    reader.join();
+    view.question.clear();
+    view.questionIsWait = false;
+    Log(state == xodk::title::DiscState::TITLE ? LogKind::INFO : LogKind::FAILURE, "START: %s", xodk::title::DescribeDiscState(state));
+    switch (state) {
+    case xodk::title::DiscState::TITLE:
+        PrepareLaunch(view, "\\Device\\CdRom0\\default.xbe", "the disc");
+        xodk::title::LaunchDisc();
+    case xodk::title::DiscState::DVD_MOVIE:
+    case xodk::title::DiscState::UNKNOWN_DISC:
+        Notify(view, "No title on this disc");
+        break;
+    case xodk::title::DiscState::NO_DISC:
+        Notify(view, "No disc");
+        break;
+    case xodk::title::DiscState::NOT_READY:
+        Notify(view, "The drive is not ready");
+        break;
+    case xodk::title::DiscState::UNREADABLE:
+        Notify(view, "The disc cannot be read");
+        break;
+    case xodk::title::DiscState::READ_ERROR:
+        // OXOS's DVD driver shows its own notice for a read that failed after its retries.
+        if (!console_status::Get().oxosKernel)
+            Notify(view, "The disc cannot be read");
+        break;
+    }
+}
+
 void PressButton(screen::View &view, Button button)
 {
     if (button == Button::BACK) {
         Log(LogKind::INFO, "BACK: reboot");
         xodk::title::Reboot();
+    }
+    if (button == Button::START) {
+        if (!view.address.editing && !view.confirmingDelete)
+            LaunchFromDrive(view);
+        return;
     }
     switch (view.tab) {
     case screen::Tab::TITLES:
