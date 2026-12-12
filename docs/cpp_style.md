@@ -119,8 +119,9 @@ context decides otherwise, the reason is written down beside the exception.
   `THIRD_PARTY.md` lists each with its version, licence and source. XODK's changes to upstream code are a fork the
   submodule points at (lwIP) or a patch the build applies (`make/libcxx/`), never edits in a copy.
 
-  An exception, for its reason: `third_party/ca_certificates/cacert.pem` is data that ships as it is, so a build of what
-  ships needs no download.
+  The exceptions, each for its reason: `third_party/ca_certificates/cacert.pem` is data that ships as it is, so a build of
+  what ships needs no download; `third_party/modern_dos/` holds the Modern DOS fonts because their author's repository is
+  gone and one font site is the only download left.
 - **Pins are checked:** before each release, and whenever a pinned dependency is worked on, compare each pin with its
   upstream's newest release (or newest commit) and tell the maintainer what is newer, what changed and whether moving is
   advised. A pin moves only on the maintainer's word, with the tests of what uses it.

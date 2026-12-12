@@ -82,6 +82,7 @@ Removed on the way in, and not to come back:
 | Data | Licence | Use |
 |---|---|---|
 | unscii-16 font (debug screen) | Public domain | title |
+| Modern DOS fonts, version 20190101.02, by Jayvee Enaguas (HarvettFox96): 8x8, 8x14, 8x16, 9x14 and 9x16 TTFs, unchanged, in `third_party/modern_dos/` (from https://www.dafont.com/modern-dos.font, zip SHA-256 119b1294...07e4; the author's repository is gone, so the files are kept here) | CC0-1.0 (`third_party/modern_dos/LICENSE.txt`; the fonts' name tables say so) | not used yet: the SDK's 8x8 and 8x16 text |
 | pbkit's 8 x 8 overlay font | MIT | title |
 | HRTF filter tables (`src/audio/apu/hrtf_*.inc`): SONICOM measurements, converted by Ryzee119 | CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/ (attribution in the files) | title; **open**: compatibility with GPLv2 OXOS apps to confirm |
 | GP DSP effects program (`src/audio/dsp/effects.out`) | MIT (XODK, assembled from `effects.a56`) | title |
