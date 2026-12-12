@@ -17,8 +17,8 @@ namespace {
 // The pool of buffer entries: a set bit is taken.
 std::bitset<MAX_BUFFER_ENTRIES> takenEntries;
 
-// The most blocks one segment holds.
-constexpr uint32_t MAX_SEGMENT_BLOCKS = 65535;
+// The most samples one segment holds (its 16-bit length).
+constexpr uint32_t MAX_SEGMENT_SAMPLES = 65535;
 
 // Samples an ADPCM block decodes to.
 constexpr uint32_t ADPCM_SAMPLES_PER_BLOCK = 64;
@@ -83,7 +83,8 @@ Result QueueSegments(Voice &voice, const Buffer &buffer, uint32_t list)
     uint32_t containerSize = ContainerSizeOf(voice.format);
     uint32_t firstSegment = voice.index * SEGMENTS_PER_VOICE + list * SEGMENTS_PER_LIST;
     uint32_t bytesPerBlock = BlocksToBytes(voice.format, 1);
-    uint32_t maxSegmentBytes = BlocksToBytes(voice.format, MAX_SEGMENT_BLOCKS);
+    uint32_t samplesPerBlock = voice.format.codec == Codec::ADPCM ? ADPCM_SAMPLES_PER_BLOCK : 1;
+    uint32_t maxSegmentBytes = BlocksToBytes(voice.format, MAX_SEGMENT_SAMPLES / samplesPerBlock);
 
     // The segments, worked out before the hardware is touched.
     PrdEntry segments[SEGMENTS_PER_LIST];
@@ -102,9 +103,7 @@ Result QueueSegments(Voice &voice, const Buffer &buffer, uint32_t list)
             break;
         address += bytes;
         remaining -= bytes;
-        uint32_t samples = bytes / bytesPerBlock;
-        if (voice.format.codec == Codec::ADPCM)
-            samples *= ADPCM_SAMPLES_PER_BLOCK;
+        uint32_t samples = BytesToSamples(voice.format, bytes);
         segments[count].physicalAddress = physicalAddress;
         segments[count].lengthAndFormat = (samples & 0xFFFF) | (containerSize << 16) | ((voice.format.channels - 1u) << 18)
                                           | ((voice.format.channels > 1 ? 1u : 0u) << 23);
@@ -127,11 +126,12 @@ Result QueueSegments(Voice &voice, const Buffer &buffer, uint32_t list)
 }
 
 // Maps buffer as the voice's static buffer: a buffer entry for each page it touches, the buffer starting at its offset
-// in the first page, and ending at its last block.
+// in the first page, and ending at its last sample (an ADPCM buffer's end offset counts its samples, 64 a block, not its
+// blocks: at the block count it played its first 1/64 on a 1.6, tests/apu_adpcm).
 Result MapStaticBuffer(Voice &voice, const Buffer &buffer)
 {
-    uint32_t blocks = BytesToBlocks(voice.format, buffer.bytes);
-    if (blocks == 0)
+    uint32_t samples = BytesToSamples(voice.format, buffer.bytes);
+    if (samples == 0)
         return Result::SUCCESS;
     auto *address = static_cast<const uint8_t *>(buffer.data);
     uint32_t pages = ((reinterpret_cast<uintptr_t>(address) & (PAGE_SIZE - 1)) + buffer.bytes + PAGE_SIZE - 1) / PAGE_SIZE;
@@ -150,7 +150,7 @@ Result MapStaticBuffer(Voice &voice, const Buffer &buffer)
     WriteVoiceMethods(voice, {{PIO_SET_VOICE_BUFFER_BASE, voice.firstBufferEntry * PAGE_SIZE + firstPageOffset},
                               {PIO_SET_VOICE_BUFFER_LOOP_OFFSET, 0},
                               {PIO_SET_VOICE_BUFFER_CURRENT_OFFSET, 0},
-                              {PIO_SET_VOICE_BUFFER_END_OFFSET, blocks - 1}});
+                              {PIO_SET_VOICE_BUFFER_END_OFFSET, samples - 1}});
     voice.queuedBuffers[0] = &buffer;
     return Result::SUCCESS;
 }
@@ -163,6 +163,12 @@ uint32_t BytesToBlocks(const Format &format, uint32_t bytes)
         return bytes / (36u * format.channels);
     uint32_t bytesPerSample = format.bytesPerSample == 3 ? 4 : format.bytesPerSample;
     return bytes / (bytesPerSample * format.channels);
+}
+
+uint32_t BytesToSamples(const Format &format, uint32_t bytes)
+{
+    uint32_t blocks = BytesToBlocks(format, bytes);
+    return format.codec == Codec::ADPCM ? blocks * ADPCM_SAMPLES_PER_BLOCK : blocks;
 }
 
 uint32_t BlocksToBytes(const Format &format, uint32_t blocks)

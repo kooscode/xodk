@@ -235,8 +235,11 @@ inline constexpr uint32_t STOP_WAIT_MICROSECONDS = 20000;
 [[nodiscard]] Result SetFilter(Voice &voice, FilterMode mode, uint8_t q, int16_t coefficient0, int16_t coefficient1, int16_t coefficient2,
                                int16_t coefficient3);
 
-// The playing position in a static buffer, in bytes.
+// The playing position in a static buffer, in samples of each channel (64 an ADPCM block).
 [[nodiscard]] uint32_t GetPlaybackOffset(const Voice &voice);
+// Moves a static voice to the sample at byteOffset in its buffer (for ADPCM, the start of the block it falls in). On a
+// 1.6 the voice processor does not take the move, before the start or while the voice plays: the voice plays on from
+// where it was (xemu takes it; tests/apu_adpcm shows both).
 [[nodiscard]] Result SetPlaybackOffset(Voice &voice, uint32_t byteOffset);
 
 // --- Buffers

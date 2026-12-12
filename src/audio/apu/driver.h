@@ -152,6 +152,10 @@ void WriteVoiceMethods(const Voice &voice, std::initializer_list<std::pair<uint3
 [[nodiscard]] uint32_t BytesToBlocks(const Format &format, uint32_t bytes);
 [[nodiscard]] uint32_t BlocksToBytes(const Format &format, uint32_t blocks);
 
+// The samples (of each channel) bytes hold: one a block, 64 a block for ADPCM. The voice processor counts a buffer's
+// offsets (current, loop, end) and a segment's length in samples, for ADPCM as for PCM.
+[[nodiscard]] uint32_t BytesToSamples(const Format &format, uint32_t bytes);
+
 // --- Buffer entries (the voice processor's scatter-gather entries for static buffers, a page each)
 
 // Frees count entries from first on.

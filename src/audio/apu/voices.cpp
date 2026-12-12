@@ -510,16 +510,17 @@ Result SetPlaybackOffset(Voice &voice, uint32_t byteOffset)
 {
     if (voice.streaming)
         return Result::UNSUPPORTED;
-    uint32_t blockOffset = BytesToBlocks(voice.format, byteOffset);
+    // The voice processor's offsets count samples (an ADPCM offset goes to the start of the block it falls in).
+    uint32_t sampleOffset = BytesToSamples(voice.format, byteOffset);
     // A voice just started is not set up in memory until the voice processor has taken it.
     if (GetVoiceState(voice) != VoiceState::STOPPED) {
         while ((hardwareVoices[voice.index].state & STATE_NEW_VOICE) != 0) {
             // Waits for the voice processor to take the new voice.
         }
     }
-    if (blockOffset > (hardwareVoices[voice.index].next & NEXT_END_OFFSET))
+    if (sampleOffset > (hardwareVoices[voice.index].next & NEXT_END_OFFSET))
         return Result::INVALID_PARAMETER;
-    WriteVoiceMethods(voice, {{PIO_SET_VOICE_BUFFER_CURRENT_OFFSET, blockOffset}});
+    WriteVoiceMethods(voice, {{PIO_SET_VOICE_BUFFER_CURRENT_OFFSET, sampleOffset}});
     return Result::SUCCESS;
 }
 
