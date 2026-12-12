@@ -575,7 +575,8 @@ scene, and 14 in its busiest fights (with see-through walls and grading), its wo
 | characters with rim light and specular | combiners | 0.3 ms |
 | the SDK's untimed rest | | 1 to 2 ms |
 
-Start a 3D title from this stack and drop from it ("Quality tiers" below) only when a console says the frame is over.
+Start a 3D title from this stack and build the whole look first, even if the frame runs over. Trim it ("Quality tiers"
+below) only once the look and the play are done, and ask the person before each cut ([`../CLAUDE.md`](../CLAUDE.md), rule 14).
 What that title cut first to hold 60 fps, each with no visible loss:
 
 1. The shadow map at 256 x 256 instead of 512 x 512: 2 to 0.8 ms.
@@ -641,7 +642,7 @@ A frame at 60 fps has 16.7 ms; GPU budgets below are for the GPU's whole frame, 
 | Rich | Base + per-pixel lighting and bump maps in the combiners, cube-map reflections, a planar reflection at a quarter of the screen | about 8 to 10 ms: `gl_per_pixel_lighting` (3.9 ms) and `gl_water` (4.6 ms) together, plus the glow |
 | Showcase | Rich + texture-shader water and haze, shadow maps, particles | `neon_alley` (all of it, 16-bit): 17.0 ms a frame |
 
-What to drop first when a frame runs over, cheapest picture loss first:
+What to offer first when a finished title's frame runs over, cheapest picture loss first (the person picks what goes):
 
 1. Full-size targets: draw reflections, glows and shadow maps smaller (a quarter of the screen, 256 or 512 maps).
 2. Blended full-screen layers: merge them into one pass, or into the glow's small target.

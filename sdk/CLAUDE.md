@@ -25,8 +25,9 @@ A title that respects this runs at 60 fps with rich effects. One that treats the
 
 ## 2. Golden rules
 
-1. **PERFORMANCE.md is the rulebook.** Follow it from the first line of code, not as a clean-up at the end. Re-read the
-   section that matches what you are about to build (fill, draws, textures, memory, CPU).
+1. **PERFORMANCE.md is the rulebook** for drawing each effect the fast way. Follow it from the first line of code, not as
+   a clean-up at the end. Re-read the section that matches what you are about to build (fill, draws, textures, memory,
+   CPU). It is not a reason to leave an effect out: rule 14 says when effects are traded for speed.
 2. **xemu is neither a speed nor a correctness reference** (PERFORMANCE.md section 1). It runs on the PC's GPU, ignores
    Z-cull and tiles, does not dither and accepts things the NV2A refuses. Develop in xemu for speed of iteration; **judge
    speed and pictures only on a console.**
@@ -51,6 +52,18 @@ A title that respects this runs at 60 fps with rich effects. One that treats the
     vertex programs, render targets and shadow maps ([`docs/effects.md`](docs/effects.md) maps each look to its feature,
     a sample and its cost; section 5 here has a 3D title's default look). Fixed function is a fallback, never a finished
     look: a title's pictures make or break it as much as its play, and GPU time left over goes into effects.
+14. **Looks and function first, then fast.** Build a title in two phases:
+    1. **Working and stunningly gorgeous:** amazing graphics, and play mechanics that are intuitive and amazing. Give it the
+       absolute best visuals possible, and accept a lower frame rate to get them.
+    2. **Fast and still great looking:** once all the graphics, visual effects and mechanics are in, make it go fast and
+       trim the fat: find the trade-offs that give the most speed for the least loss of look, keeping the title as
+       stunning as possible. **Never cut a visual effect without asking the person.** Give them options with measured
+       trade-offs (which effect buys how many milliseconds and frames a second, measured on a console) and recommend what
+       to keep based on what the title is about: a racing title may need fog least, and particles, reflections, bump
+       mapping and specular lighting most.
+    `showcase/neon_alley` was made this way: its full effects (A steps to them) looked and felt right before it was fast,
+    then trades such as 16-bit colour for 32-bit made it fast (21.3 to 17.0 ms a frame on a console, PERFORMANCE.md
+    section 2).
 
 **Before calling a title done**, check it against this list and fix what fails:
 1. 16-bit colour, unless the picture needs 32 (and the reason is written down)?
@@ -359,7 +372,8 @@ pictures (`docs/effects.md`), not left flat.
 2. **Build on the default stack**, copying the samples' code (`gl_per_pixel_lighting`, `gl_shadow`, `gl_water`,
    `gl_glow`, `showcase/neon_alley`), not on fixed-function lighting with plans to upgrade.
 3. **Measure each pass** on a console (`gl::BeginPass`) and spend the frame: GPU time left under about 13 ms at 60 fps
-   (or 28 ms at 30) goes into more looks; over it, drop from the cookbook's "Quality tiers" list, cheapest loss first.
+   (or 28 ms at 30) goes into more looks. Over it, keep building the look; cutting waits for the second phase
+   (rule 14), where the cookbook's "Quality tiers" list and the measured costs become options for the person.
 4. **Look at it** with `bin/xodk screenshot` after each change, and judge it against this list:
    - light with contrast: per-pixel diffuse and specular, a clear key light, shadows that ground things (not blobs);
    - depth: fog or mist, darker and bluer with distance; reflections where surfaces are wet, polished or water;
