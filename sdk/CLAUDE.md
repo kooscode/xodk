@@ -99,10 +99,11 @@ XODK_TEXTURES := assets/textures/wall.png      # pictures compressed into DDS fi
 include /path/to/xodk/xodk.mk
 ```
 
-Lay the title's folder out as [`docs/cpp_style.md`](docs/cpp_style.md) section 3.1 shows: `src/` by functional area with
+By default, lay the title's folder out as [`docs/cpp_style.md`](docs/cpp_style.md) section 3.1 shows: `src/` by functional area with
 each header beside its code, `assets/` for everything the title loads, `third_party/` for other people's code (a pinned
-release the Makefile fetches, else a submodule pinned to a commit; never a copy), and `build/` for all output, ignored by
-git. Check the pins for newer versions when working on what uses them, and tell the person; a pin moves only on their word.
+release the Makefile fetches, else a submodule pinned to a commit, rather than a copy), and `build/` for all output,
+ignored by git. These are defaults weighed in context: where the title needs something else, write the reason down
+beside it. Check the pins for newer versions when working on what uses them, and tell the person; a pin moves only on their word.
 
 Every setting is listed at the top of [`xodk.mk`](xodk.mk). The ones an agent reaches for:
 
