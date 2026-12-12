@@ -5,6 +5,7 @@
 #     make dash                 XODK Dash, the console-side debug dashboard, built inside the SDK: tools/xodk_dash/xodk_dash.xbe
 #     make isonator             XODK isonator's launcher, built inside the SDK: tools/isonator/isonator_launcher.xbe
 #     make dash_logo            XODK Dash's logo drawn into its PNG files (after a change to its SVG)
+#     make canvas_fonts         the canvas's font tables made from the Modern DOS 8 x 8 and 8 x 16 fonts
 #     make sdl_tests            SDL's test library and testautomation suites, for tests/sdl_testautomation
 #     make package VERSION=X.Y.Z  build/sdk/xodk_vX.Y.Z_<host>.zip, the SDK to hand out
 #     make clean                remove build/ except the downloads
@@ -36,6 +37,7 @@ include $(XODK)/src/title/title.mk
 include $(XODK)/src/debug/debug.mk
 include $(XODK)/src/graphics/graphics.mk
 include $(XODK)/src/input/input.mk
+include $(XODK)/src/ui/ui.mk
 include $(XODK)/src/crypto/crypto.mk
 include $(XODK)/src/network/network.mk
 include $(XODK)/src/audio/audio.mk
@@ -99,6 +101,13 @@ $(SVG_TO_PNG): $(XODK)/tools/svg_to_png/main.cpp
 	@mkdir -p $(@D)
 	@echo "[ HOST ] svg_to_png"
 	$(QUIET)$(HOST_CXX) -std=c++23 -O2 -w -isystem $(XODK)/third_party/SDL_image/src -isystem $(XODK)/third_party/stb -o $@ $< -lm
+# The canvas's fonts: the Modern DOS 8 x 8 and 8 x 16 TrueType files turned into tables of one-bit glyphs
+# (src/graphics/canvas/modern_dos_*.inc, kept in git), so the canvas draws text without a font library.
+BITMAP_FONT := $(XODK_BUILD)/tools/bitmap_font
+$(BITMAP_FONT): $(XODK)/tools/bitmap_font/main.cpp
+	@mkdir -p $(@D)
+	@echo "[ HOST ] bitmap_font"
+	$(QUIET)$(HOST_CXX) -std=c++23 -O2 -w -isystem $(XODK)/third_party/stb -o $@ $< -lm
 # The SDK this tree builds (build/sdk/xodk), as a title's make print-sdk prints its SDK: the VS Code extension asks it
 # when the open folder is this tree.
 .PHONY: print-sdk
@@ -109,6 +118,11 @@ print-sdk:
 dash_logo: $(SVG_TO_PNG)
 	$(QUIET)$(SVG_TO_PNG) $(XODK)/sdk/tools/xodk_dash/xodk_dash_logo.svg 640 104 $(XODK)/sdk/tools/xodk_dash/xodk_dash_logo_480.png
 	$(QUIET)$(SVG_TO_PNG) $(XODK)/sdk/tools/xodk_dash/xodk_dash_logo.svg 960 156 $(XODK)/sdk/tools/xodk_dash/xodk_dash_logo_720.png
+
+.PHONY: canvas_fonts
+canvas_fonts: $(BITMAP_FONT)
+	$(QUIET)$(BITMAP_FONT) $(XODK)/third_party/modern_dos/ModernDOS8x8.ttf 8 8 MODERN_DOS_8X8 $(XODK)/src/graphics/canvas/modern_dos_8x8.inc
+	$(QUIET)$(BITMAP_FONT) $(XODK)/third_party/modern_dos/ModernDOS8x16.ttf 8 16 MODERN_DOS_8X16 $(XODK)/src/graphics/canvas/modern_dos_8x16.inc
 
 samples: sdk dash isonator
 	$(QUIET)for sample in $(sort $(dir $(wildcard $(XODK_SDK)/samples/*/*/Makefile))); do \

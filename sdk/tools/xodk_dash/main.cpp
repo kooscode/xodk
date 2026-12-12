@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstring>
 #include <strings.h>
+#include <sys/stat.h>
 #include <thread>
 #include <xodk.hpp>
 #include "activity.hpp"
@@ -32,7 +33,6 @@
 #include "dash_settings.hpp"
 #include "file_system.hpp"
 #include "ftp_server.hpp"
-#include "pad.hpp"
 #include "screen.hpp"
 #include "extension_settings.hpp"
 #include "titles.hpp"
@@ -44,13 +44,13 @@ namespace {
 constexpr uint64_t SPEED_INTERVAL_MS = 1000;
 constexpr uint64_t CONSOLE_REFRESH_MS = 5000;
 constexpr int ROWS_PER_JUMP = 5;
-constexpr uint64_t REPEAT_DELAY_MS = 400;
-constexpr uint64_t REPEAT_INTERVAL_MS = 60;
 constexpr uint64_t STARTING_ANIMATION_MS = 700;
 constexpr uint64_t RESCAN_DELAY_MS = 1500;
 constexpr uint64_t BUSY_FRAME_MS = 100;
 
-using pad::Button;
+namespace gamepad = xodk::input::gamepad;
+namespace ui = xodk::ui;
+using gamepad::Button;
 
 // Milliseconds since the dash started.
 uint64_t Ticks()
@@ -76,7 +76,7 @@ void StopEverything()
 {
     ftp::Stop();
     screen::Close();
-    pad::Stop();
+    gamepad::Stop();
 }
 
 // Plays the starting animation for name and stops the FTP server and the pads, before a launch. The screen stays up:
@@ -90,15 +90,16 @@ void PrepareLaunch(screen::View &view, const std::string &path, const std::strin
         screen::Draw(view);
     Log(LogKind::INFO, "starting %s", path.c_str());
     ftp::Stop();
-    pad::Stop();
+    gamepad::Stop();
 }
 
-// Starts the title at path. When the title cannot start, the dash starts itself again with a note saying so
-// (or, after a format, reboots).
-[[noreturn]] void Launch(screen::View &view, const std::string &path, const std::string &name, bool rebootOnFailure)
+// Starts the title at path, with a way back to the dash when returnHere (ReturnToCaller). When the title cannot start,
+// the dash starts itself again with a note saying so (or, after a format, reboots).
+[[noreturn]] void Launch(screen::View &view, const std::string &path, const std::string &name, bool rebootOnFailure, bool returnHere = false)
 {
     PrepareLaunch(view, path, name);
-    if (xodk::title::LaunchTitle(path.c_str(), nullptr) || rebootOnFailure)
+    bool started = returnHere ? xodk::title::LaunchTitleAndReturn(path.c_str(), nullptr) : xodk::title::LaunchTitle(path.c_str(), nullptr);
+    if (started || rebootOnFailure)
         xodk::title::Reboot();
     std::array<uint8_t, xodk::title::LAUNCH_DATA_BYTES> data{};
     FailedLaunchNote note{};
@@ -164,8 +165,8 @@ bool Confirm(screen::View &view, const std::string &question, const std::string 
     view.question = question;
     view.questionDetail = detail;
     for (;;) {
-        pad::Event event;
-        while (pad::NextEvent(&event)) {
+        gamepad::ButtonEvent event;
+        while (gamepad::NextButtonEvent(&event)) {
             if (!event.pressed || (event.button != Button::A && event.button != Button::B))
                 continue;
             view.question.clear();
@@ -395,26 +396,33 @@ xodk::network::Ipv4Address &AddressOnRow(screen::AddressEditor &editor)
     return editor.values.addresses[static_cast<size_t>(editor.row - screen::FIRST_ADDRESS_ROW)];
 }
 
-// An address row being edited: left and right pick the octet, up and down change it (wrapping), A keeps it, B puts it
-// back as it was.
+// An address row being edited: typed in its text box on the IPv4 keyboard. Enter keeps the address when it is one
+// (else the box stays open and says so); BACK leaves it as it was.
 void PressWhileEditing(screen::AddressEditor &editor, Button button)
 {
-    xodk::network::Ipv4Address &address = AddressOnRow(editor);
-    uint8_t &octet = address.octets[static_cast<size_t>(editor.octet)];
-    if (button == Button::DPAD_LEFT) {
-        editor.octet = std::max(0, editor.octet - 1);
-    } else if (button == Button::DPAD_RIGHT) {
-        editor.octet = std::min(3, editor.octet + 1);
-    } else if (button == Button::DPAD_UP) {
-        octet = static_cast<uint8_t>(octet + 1);
-    } else if (button == Button::DPAD_DOWN) {
-        octet = static_cast<uint8_t>(octet - 1);
-    } else if (button == Button::A) {
+    ui::KeyboardResult result = ui::PressKeyboard(editor.keyboard, editor.box, button);
+    if (result == ui::KeyboardResult::CANCEL) {
         editor.editing = false;
-    } else if (button == Button::B) {
-        address = editor.before;
-        editor.editing = false;
+        return;
     }
+    if (result != ui::KeyboardResult::ENTER)
+        return;
+    std::optional<xodk::network::Ipv4Address> typed = xodk::network::ParseAddress(editor.box.text);
+    if (!typed) {
+        ui::ShowToast(editor.toast, "NOT AN IP ADDRESS");
+        return;
+    }
+    AddressOnRow(editor) = *typed;
+    editor.editing = false;
+}
+
+// Opens the selected address row's text box with its address, on the IPv4 keyboard.
+void StartEditing(screen::AddressEditor &editor)
+{
+    editor.editing = true;
+    editor.box = ui::TextBoxState{xodk::network::FormatAddress(AddressOnRow(editor)), 0, 15};
+    editor.box.caret = editor.box.text.size();
+    ui::OpenKeyboard(editor.keyboard, ui::KeyboardLayout::IPV4);
 }
 
 bool IsModeRow(int row)
@@ -484,9 +492,7 @@ void PressOnAddress(screen::View &view, Button button)
     } else if (button == Button::A && editor.row == screen::BUTTONS_ROW) {
         PressOnButtons(view);
     } else if (button == Button::A) {
-        editor.editing = true;
-        editor.octet = 0;
-        editor.before = AddressOnRow(editor);
+        StartEditing(editor);
     }
 }
 
@@ -616,18 +622,53 @@ void PressOnExtensions(screen::View &view, Button button)
 
 void PressOnExit(screen::View &view, Button button)
 {
+    std::vector<screen::ExitAction> actions = screen::ListExitActions(view);
+    int count = static_cast<int>(actions.size());
     if (button == Button::DPAD_UP) {
         view.exitSelected = std::max(0, view.exitSelected - 1);
     } else if (button == Button::DPAD_DOWN) {
-        view.exitSelected = std::min(screen::EXIT_ACTION_COUNT - 1, view.exitSelected + 1);
+        view.exitSelected = std::min(count - 1, view.exitSelected + 1);
     } else if (button == Button::A) {
-        auto action = static_cast<screen::ExitAction>(view.exitSelected);
-        if (action == screen::ExitAction::DASHBOARD && Confirm(view, "Leave for the dashboard?"))
+        screen::ExitAction action = actions[static_cast<size_t>(std::clamp(view.exitSelected, 0, count - 1))];
+        if (action == screen::ExitAction::BOOT_MANAGER)
+            Launch(view, screen::BOOT_MANAGER_PATH, "OXOS Boot Manager", false, true);
+        else if (action == screen::ExitAction::DASHBOARD && Confirm(view, "Leave for the dashboard?"))
             GoToDashboard();
         else if (action == screen::ExitAction::REBOOT && Confirm(view, "Reboot the console?"))
             xodk::title::Reboot();
         else if (action == screen::ExitAction::POWER_OFF && Confirm(view, "Switch the console off?"))
             xodk::title::PowerOff();
+    }
+}
+
+// --- The disc in the drive
+
+// What the drive holds, kept by WatchDisc.
+std::atomic<xodk::title::DiscState> discState = xodk::title::DiscState::NO_DISC;
+
+// Keeps discState, on a thread of its own (a check waits for the drive): the disc is checked at the start and again
+// when the tray changes. An empty or unready drive is checked again every few seconds too, as those answers read no
+// disc; a disc that failed to read is not read again until the tray changes.
+void WatchDisc()
+{
+    constexpr auto CHECK_INTERVAL = std::chrono::seconds(2);
+    uint32_t trayChanges = xodk::title::GetTrayChangeCount();
+    xodk::title::DiscState last = xodk::title::CheckDisc();
+    discState = last;
+    Log(LogKind::INFO, "Disc: %s", xodk::title::DescribeDiscState(last));
+    for (;;) {
+        std::this_thread::sleep_for(CHECK_INTERVAL);
+        uint32_t changes = xodk::title::GetTrayChangeCount();
+        bool emptyOrUnready = last == xodk::title::DiscState::NO_DISC || last == xodk::title::DiscState::NOT_READY;
+        if (changes == trayChanges && !emptyOrUnready)
+            continue;
+        trayChanges = changes;
+        xodk::title::DiscState state = xodk::title::CheckDisc();
+        if (state == last)
+            continue;
+        last = state;
+        discState = state;
+        Log(LogKind::INFO, "Disc: %s", xodk::title::DescribeDiscState(state));
     }
 }
 
@@ -679,12 +720,18 @@ void LaunchFromDrive(screen::View &view)
 
 void PressButton(screen::View &view, Button button)
 {
+    // While an address is typed, every button is the keyboard's (BACK cancels it, START enters it).
+    if (view.tab == screen::Tab::ADDRESS && view.address.editing) {
+        PressOnAddress(view, button);
+        return;
+    }
     if (button == Button::BACK) {
         Log(LogKind::INFO, "BACK: reboot");
         xodk::title::Reboot();
     }
     if (button == Button::START) {
-        if (!view.address.editing && !view.confirmingDelete)
+        // Only while a title's disc is in the drive, as the hint says.
+        if (!view.address.editing && !view.confirmingDelete && discState == xodk::title::DiscState::TITLE)
             LaunchFromDrive(view);
         return;
     }
@@ -707,11 +754,15 @@ void PressButton(screen::View &view, Button button)
     }
 }
 
-// The triggers switch tabs, once per pull (not while an address is being edited).
+// The triggers switch tabs, once per pull; while an address is typed they move its caret.
 void PullTrigger(screen::View &view, Button trigger)
 {
     bool left = trigger == Button::LEFT_TRIGGER;
-    if (!view.address.editing && !view.confirmingDelete) {
+    if (view.tab == screen::Tab::ADDRESS && view.address.editing) {
+        PressOnAddress(view, trigger);
+        return;
+    }
+    if (!view.confirmingDelete) {
         int tab = (static_cast<int>(view.tab) + (left ? screen::TAB_COUNT - 1 : 1)) % screen::TAB_COUNT;
         view.tab = static_cast<screen::Tab>(tab);
         if (view.tab == screen::Tab::ADDRESS)
@@ -719,32 +770,14 @@ void PullTrigger(screen::View &view, Button trigger)
     }
 }
 
-// The D-pad's up or down held: pressed again after a moment, then quickly, while it stays down.
-struct Repeater {
-    Button button = Button::NONE;
-    uint64_t next = 0;
-
-    void Press(Button pressed, uint64_t now)
-    {
-        bool repeats = pressed == Button::DPAD_UP || pressed == Button::DPAD_DOWN;
-        button = repeats ? pressed : Button::NONE;
-        next = now + REPEAT_DELAY_MS;
-    }
-
-    void Release(Button released)
-    {
-        if (released == button)
-            button = Button::NONE;
-    }
-
-    void Run(screen::View &view, uint64_t now)
-    {
-        if (button == Button::NONE || now < next)
-            return;
-        next = now + REPEAT_INTERVAL_MS;
-        PressButton(view, button);
-    }
-};
+// Whether a held direction repeats (the SDK's repeat, ui::Open): up and down in every list, and every direction on the
+// keyboard while an address is typed.
+bool RepeatsHere(const screen::View &view, Button button)
+{
+    if (view.tab == screen::Tab::ADDRESS && view.address.editing)
+        return true;
+    return button == Button::DPAD_UP || button == Button::DPAD_DOWN;
+}
 
 // --- Transfer speeds
 
@@ -771,7 +804,7 @@ struct SpeedMeter {
 
 int main()
 {
-    pad::Start();
+    gamepad::Start();
     file_system::MountDrives();
     Log(LogKind::INFO, "XODK Dash %s (%s)", VERSION, GetBuildTime());
     ReportFailedLaunch();
@@ -784,11 +817,14 @@ int main()
         Log(LogKind::FAILURE, "no screen (the debug output says why)");
 
     screen::View view;
+    // OXOS's Boot Manager is offered on the EXIT tab when the kernel is OXOS's and the Boot Manager is on C:.
+    struct stat bootManager {};
+    view.bootManager = console_status::Get().oxosKernel && stat(screen::BOOT_MANAGER_PATH, &bootManager) == 0;
     // The TITLES tree opens on the deploy folder, as VS Code's does.
     view.openFolders.insert(screen::TitleNodeKey(dashSettings.devFolder));
     RefreshTitles(view);
     LoadAddresses(view.address);
-    Repeater repeater;
+    std::thread(WatchDisc).detach();
     SpeedMeter uploads;
     SpeedMeter downloads;
     uint64_t lastSpeed = Ticks();
@@ -796,20 +832,16 @@ int main()
     uint64_t filesChangedAt = 0;
     uint64_t lastFrame = 0;
     for (;;) {
-        pad::Event event;
-        while (pad::NextEvent(&event)) {
+        gamepad::ButtonEvent event;
+        while (gamepad::NextButtonEvent(&event)) {
             bool trigger = event.button == Button::LEFT_TRIGGER || event.button == Button::RIGHT_TRIGGER;
             if (trigger) {
                 if (event.pressed)
                     PullTrigger(view, event.button);
-            } else if (event.pressed) {
-                repeater.Press(event.button, Ticks());
+            } else if (event.pressed && (!event.repeat || RepeatsHere(view, event.button))) {
                 PressButton(view, event.button);
-            } else {
-                repeater.Release(event.button);
             }
         }
-        repeater.Run(view, Ticks());
         if (std::optional<Request> request = TakeRequest())
             CarryOut(view, *request);
         uint64_t now = Ticks();
@@ -838,6 +870,7 @@ int main()
             continue;
         }
         lastFrame = now;
+        view.titleDisc = discState == xodk::title::DiscState::TITLE;
         screen::Draw(view);
     }
 }

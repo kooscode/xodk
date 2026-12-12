@@ -57,7 +57,10 @@ HD_720P = 0x00020000
 HD_480P = 0x00080000
 PAD = {"A": ("A", 1), "B": ("B", 1), "X": ("X", 1), "Y": ("Y", 1), "UP": ("HATY", -1), "DOWN": ("HATY", 1), "LEFT": ("HATX", -1),
        "RIGHT": ("HATX", 1), "LT": ("LT", 255), "RT": ("RT", 255),
-       "START": ("START", 1)}
+       "START": ("START", 1), "BACK": ("BACK", 1)}
+# The IPv4 keyboard's keys (src/input/screen_keyboard): row and column of each character, the selection starting on "1".
+IPV4_KEYS = {"1": (0, 0), "2": (0, 1), "3": (0, 2), "4": (1, 0), "5": (1, 1), "6": (1, 2), "7": (2, 0), "8": (2, 1), "9": (2, 2),
+             ".": (3, 0), "0": (3, 1)}
 
 results = []
 
@@ -151,6 +154,19 @@ def press(pad, button, hold=0.15):
     time.sleep(hold)
     pad.set(control, 0)
     time.sleep(0.35)
+
+
+def type_address(pad, text):
+    """Types text on the IPv4 keyboard just opened (its selection on "1"), each character by moving to its key and A."""
+    row, column = 0, 0
+    for character in text:
+        target_row, target_column = IPV4_KEYS[character]
+        for _ in range(abs(target_row - row)):
+            press(pad, "DOWN" if target_row > row else "UP")
+        for _ in range(abs(target_column - column)):
+            press(pad, "RIGHT" if target_column > column else "LEFT")
+        row, column = target_row, target_column
+        press(pad, "A")
 
 
 # By default xemu runs offscreen (SDL_VIDEODRIVER=offscreen: no window on the PC's desktop, the real GPU all the same)
@@ -461,7 +477,7 @@ def read_console_file(path):
 
 
 def debugger_address_checks(pad, shoot):
-    """IP ADDRESS's debugger section (oxos_gdb installed): STATIC, 10.0.2.250 typed with the pad, applied without starting
+    """IP ADDRESS's debugger section (oxos_gdb installed): STATIC, 10.0.2.250 typed on the IPv4 keyboard, applied without starting
     the dash again; oxos_gdb.ini gets static_ip and keeps its other lines."""
     before = read_console_file("/C/OXOS/extensions/oxos_gdb.ini")
     press(pad, "RT")
@@ -470,17 +486,11 @@ def debugger_address_checks(pad, shoot):
     press(pad, "RIGHT")
     press(pad, "A")  # STATIC
     press(pad, "DOWN")
-    press(pad, "A")  # edit the address, 0.0.0.0: 10, 0, 2, 250 (down from 0 wraps)
-    for _ in range(10):
-        press(pad, "UP")
-    press(pad, "RIGHT")
-    press(pad, "RIGHT")
-    for _ in range(2):
-        press(pad, "UP")
-    press(pad, "RIGHT")
-    for _ in range(6):
-        press(pad, "DOWN")
-    press(pad, "A")
+    press(pad, "A")  # type the address on the IPv4 keyboard: 0.0.0.0 deleted, 10.0.2.250 typed, START enters it
+    for _ in range(len("0.0.0.0")):
+        press(pad, "B")
+    type_address(pad, "10.0.2.250")
+    press(pad, "START")
     time.sleep(0.5)
     shoot("15_debugger_address.png")
     press(pad, "DOWN")
@@ -548,7 +558,7 @@ def delete_checks(pad, serial, shoot, dash_xbe):
     """Deleting a build on the TITLES tab: B asks, B again keeps it, B then A deletes its whole folder (subfolders too);
     A asks before a launch (B: none).
     Then the dash is started from its own dev folder, where B only says why it cannot delete itself. The builds on the
-    disk were put there before the boot; the one to delete is uploaded now, so it is the newest, first in the list."""
+    disk were put there before the boot; the one to delete is uploaded now, and is first in the list by name."""
     ftp = connect()
     for folder in ("/E/XODK-DEV/delete_me", "/E/XODK-DEV/delete_me/data"):
         try:
@@ -558,8 +568,8 @@ def delete_checks(pad, serial, shoot, dash_xbe):
     ftp.storbinary("STOR /E/XODK-DEV/delete_me/default.xbe", io.BytesIO(b"a build to delete\r\n" * 16))
     ftp.storbinary("STOR /E/XODK-DEV/delete_me/data/level.bin", io.BytesIO(b"level" * 1000))
     ftp.quit()
-    time.sleep(4)  # the list is read again after the files stop changing; the newest build is first
-    # The tree opens on the deploy folder (selected): its first folder is the newest build.
+    time.sleep(4)  # the list is read again after the files stop changing
+    # The tree opens on the deploy folder (selected): its first folder, by name, is delete_me.
     press(pad, "UP")
     press(pad, "DOWN")
     press(pad, "B")
@@ -578,7 +588,8 @@ def delete_checks(pad, serial, shoot, dash_xbe):
     shoot("22_after_delete.png")
     # A asks before a launch; B keeps the dash running. The deleted build's folder is gone: its title folder is selected.
     mark = len(serial.text())
-    press(pad, "DOWN")
+    press(pad, "DOWN")   # text_input (the builds are listed by name)
+    press(pad, "DOWN")   # xodk_dash
     press(pad, "RIGHT")  # opens the dash's own folder
     press(pad, "DOWN")   # its default.xbe
     time.sleep(1)
@@ -590,7 +601,7 @@ def delete_checks(pad, serial, shoot, dash_xbe):
     time.sleep(2)
     check("A asks before a launch; B starts nothing", "starting " not in serial.text()[mark:] and site_info().get("dash") == "xodk_dash")
 
-    # The dash started from E:\XODK-DEV\xodk_dash, made the newest build: B says it runs from there, A deletes nothing.
+    # The dash started from E:\XODK-DEV\xodk_dash: B on its folder says it runs from there, A deletes nothing.
     mark = len(serial.text())
     ftp = connect()
     with open(dash_xbe, "rb") as file:
@@ -602,7 +613,8 @@ def delete_checks(pad, serial, shoot, dash_xbe):
     if not restarted:
         return
     time.sleep(4)
-    press(pad, "DOWN")
+    press(pad, "DOWN")  # text_input
+    press(pad, "DOWN")  # xodk_dash
     press(pad, "B")
     time.sleep(1)
     shoot("23_refused.png")
@@ -758,8 +770,12 @@ def make_plain_disc(work):
 
 
 def disc_checks(pad, serial, shoot, suite):
-    """START: with the dash's own disc in the drive (disc: a title disc, the dash starts again from it), with the drive
-    empty (disc-empty) or with a disc that is no Xbox disc (disc-plain): the dash says so and stays."""
+    """START with the dash's own disc in the drive (disc: a title disc, the dash starts again from it), with the drive
+    empty (disc-empty) or with a disc that is no Xbox disc (disc-plain): the dash finds what is in the drive by itself,
+    and START does something only with a title disc."""
+    expected = {"disc": "ftp: Disc: title disc", "disc-empty": "ftp: Disc: no disc"}.get(suite, "ftp: Disc: unknown disc")
+    found = serial.wait_for(expected, 60)
+    check(f"the dash finds {expected.removeprefix('ftp: Disc: ')}", found, "" if found else serial.text()[-300:])
     mark = len(serial.text())
     press(pad, "START")
     if suite == "disc":
@@ -767,13 +783,9 @@ def disc_checks(pad, serial, shoot, suite):
         restarted = serial.wait_for("ftp: ftp://", 180, after=mark) and "ftp: XODK Dash" in serial.text()[mark:]
         check("START starts the disc's title (the dash again)", restarted)
         return
-    expected = "ftp: START: no disc" if suite == "disc-empty" else "ftp: START: unknown disc"
-    found = serial.wait_for(expected, 60, after=mark)
-    check(f"START says {expected.removeprefix('ftp: START: ')}", found, "" if found else serial.text()[mark:][-300:])
-    time.sleep(1)
-    shoot("02_notice.png")
-    press(pad, "A")
-    time.sleep(2)
+    time.sleep(3)
+    shoot("02_no_disc_hint.png")
+    check("START does nothing", "ftp: START:" not in serial.text()[mark:], serial.text()[mark:][-300:])
     check("the dash stays", "ftp: XODK Dash" not in serial.text()[mark:])
 
 
@@ -791,7 +803,7 @@ def main_checks(xemu_pid, pad, serial, shoot, arguments):
     check("a 96 MB upload with ALLO", not upload.is_alive())
     time.sleep(4)  # the lists are read again after the files stop changing
     shoot("03_titles.png")
-    # IP ADDRESS: STATIC, an octet edited and cancelled, then the current addresses applied.
+    # IP ADDRESS: STATIC, an address edited and cancelled, then the current addresses applied.
     press(pad, "RT")
     time.sleep(1)
     shoot("04_address_info.png")
@@ -801,12 +813,11 @@ def main_checks(xemu_pid, pad, serial, shoot, arguments):
     shoot("05_address_static.png")
     press(pad, "DOWN")
     press(pad, "A")
-    for _ in range(3):
-        press(pad, "RIGHT")
-    press(pad, "UP")
+    press(pad, "B")  # 10.0.2.1 left in the box
+    type_address(pad, "9")
     time.sleep(0.5)
     shoot("06_ip_editor.png")
-    press(pad, "B")
+    press(pad, "BACK")  # cancelled: the address stays 10.0.2.15
     for _ in range(5):
         press(pad, "DOWN")
     mark = len(serial.text())

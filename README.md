@@ -1,7 +1,7 @@
 > [!IMPORTANT]
 > This repository contains the SDK's source code - Get the pre-built SDK from [XODK releases](https://github.com/kooscode/xodk/releases).
 
-<p align="center"><img src="docs/images/xodk_lineage.svg" alt="nxdk, nxdk-pdclib, xgu, nxdk-sdl3, nxdk-gles11, nxdk-audio, LLVM 21, picolibc, SDL 3.4, lwIP, Mbed TLS and OXOS flowing into XODK" width="100%"></p>
+<p align="center"><img src="docs/images/xodk_lineage.svg" alt="nxdk, nxdk-pdclib, xgu, nxdk-sdl3, nxdk-gles11, nxdk-audio, LLVM 21, picolibc, SDL 3.4, lwIP, Mbed TLS, FreeType, Modern DOS, XODK's own OpenGL, video, audio, shaders, UI and debugging, and OXOS flowing into XODK" width="100%"></p>
 
 <h1 align="center">XODK</h1>
 <p align="center"><b>The Xbox Open Development Kit</b> &nbsp;·&nbsp; pronounced <i>“exotic”</i>: /ɪɡˈzɒtɪk/, <b>ig-ZOT-ik</b></p>
@@ -61,7 +61,7 @@ Debugging over the network or serial needs the **[OXOS](https://github.com/koosc
 </tr>
 <tr>
 <td><img src="docs/images/oxos_splash.jpg" alt="OXOS, the open BIOS and kernel with the debugger" width="450"></td>
-<td><img src="docs/images/xodk_dash.jpg" alt="XODK Dash: the title folders tree, with gdb attached over serial" width="450"></td>
+<td><img src="docs/images/xodk_dash.jpg" alt="XODK Dash: the title folders tree, built on XODK UI" width="450"></td>
 </tr>
 </table>
 
@@ -221,6 +221,26 @@ Each is a complete title with its own README, in [`sdk/samples/`](sdk/samples/).
 <tr>
 <td align="left" valign="top" width="33%"><a href="sdk/samples/audio/audio_stream/"><img src="sdk/samples/audio/audio_stream/screenshot.png" alt="audio_stream" width="300" height="225"></a><br><b><a href="sdk/samples/audio/audio_stream/">audio_stream</a></b><br><sub>an ADPCM stream on an APU voice</sub></td>
 <td align="left" valign="top" width="33%"><a href="sdk/samples/audio/audio_synth/"><img src="sdk/samples/audio/audio_synth/screenshot.png" alt="audio_synth" width="300" height="225"></a><br><b><a href="sdk/samples/audio/audio_synth/">audio_synth</a></b><br><sub>a polyphonic synth on hardware voices and their envelopes</sub></td>
+<td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
+</tr>
+</table>
+
+### User interface
+
+<table>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_gallery/"><img src="sdk/samples/ui/ui_gallery/screenshot.png" alt="ui_gallery" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_gallery/">ui_gallery</a></b><br><sub>XODK's widgets: tabs, panels, buttons, tree, dialogs</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_menu/"><img src="sdk/samples/ui/ui_menu/screenshot.png" alt="ui_menu" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_menu/">ui_menu</a></b><br><sub>a title's start screen with menu buttons</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_settings/"><img src="sdk/samples/ui/ui_settings/screenshot.png" alt="ui_settings" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_settings/">ui_settings</a></b><br><sub>an options screen: tabs, choices, volume bars</sub></td>
+</tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_saves/"><img src="sdk/samples/ui/ui_saves/screenshot.png" alt="ui_saves" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_saves/">ui_saves</a></b><br><sub>a save manager: rename, copy, delete</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_text_editor/"><img src="sdk/samples/ui/ui_text_editor/screenshot.png" alt="ui_text_editor" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_text_editor/">ui_text_editor</a></b><br><sub>a text editor on example files</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_file_browser/"><img src="sdk/samples/ui/ui_file_browser/screenshot.png" alt="ui_file_browser" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_file_browser/">ui_file_browser</a></b><br><sub>the drives as a tree; launching a title</sub></td>
+</tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_network/"><img src="sdk/samples/ui/ui_network/screenshot.png" alt="ui_network" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_network/">ui_network</a></b><br><sub>network settings typed on the on-screen keyboard</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_fonts/"><img src="sdk/samples/ui/ui_fonts/screenshot.png" alt="ui_fonts" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_fonts/">ui_fonts</a></b><br><sub>a TrueType font loaded into every widget</sub></td>
 <td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>

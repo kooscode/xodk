@@ -173,4 +173,13 @@ DiscState CheckDisc()
     }
 }
 
+uint32_t GetTrayChangeCount()
+{
+    ULONG state = 0;
+    ULONG changes = 0;
+    if (!NT_SUCCESS(HalReadSMCTrayState(&state, &changes)))
+        return 0;
+    return changes;
+}
+
 }  // namespace xodk::title

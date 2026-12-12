@@ -5,6 +5,7 @@
 // optimisation folds (docs/cpp_style.md section 8). The C enums carry the C++ enums' values, checked here.
 
 #include <algorithm>
+#include <cstring>
 #include <cstddef>
 #include <cstdio>
 #include <optional>
@@ -123,4 +124,59 @@ extern "C" void xodk_title_reboot(void)
 extern "C" void xodk_title_power_off(void)
 {
     title::PowerOff();
+}
+
+extern "C" void xodk_title_add_exit_step(xodk_title_exit_step step)
+{
+    title::AddExitStep(step);
+}
+
+extern "C" void xodk_title_run_exit_steps(void)
+{
+    title::RunExitSteps();
+}
+
+extern "C" bool xodk_title_read_title_name(const char *xbe_path, char *name, size_t size)
+{
+    std::string read = title::ReadTitleName(xbe_path);
+    if (read.empty() || size == 0)
+        return false;
+    size_t length = std::min(read.size(), size - 1);
+    std::memcpy(name, read.data(), length);
+    name[length] = '\0';
+    return true;
+}
+
+extern "C" void xodk_title_quick_reboot(void)
+{
+    title::QuickReboot();
+}
+
+extern "C" void xodk_title_reset_console(void)
+{
+    title::ResetConsole();
+}
+
+extern "C" bool xodk_title_launch_title_and_return(const char *path, const void *data)
+{
+    return title::LaunchTitleAndReturn(path, data);
+}
+
+extern "C" bool xodk_title_get_caller_path(char *path, size_t size)
+{
+    std::string caller = title::GetCallerPath();
+    if (caller.empty() || size == 0 || caller.size() + 1 > size)
+        return false;
+    std::memcpy(path, caller.c_str(), caller.size() + 1);
+    return true;
+}
+
+extern "C" void xodk_title_return_to_caller(void)
+{
+    title::ReturnToCaller();
+}
+
+extern "C" uint32_t xodk_title_get_tray_change_count(void)
+{
+    return title::GetTrayChangeCount();
 }

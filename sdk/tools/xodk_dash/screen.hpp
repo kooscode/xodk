@@ -3,12 +3,12 @@
 
 // The dash's screen, in the look of OXOS's trainers menu (the XODK logo over "DEBUG DASHBOARD", a green CRT style with a
 // sliding grid and sparks, rounded panels, status lamps and the button legend at the bottom), drawn on the GPU with the
-// dash's canvas (canvas.hpp) in SDL's debug font, on a canvas 480 units tall: 640 wide at 480p, 854 at 720p (when the
-// console offers it).
+// SDK's canvas and widgets (<xodk/ui/ui.hpp>) in the Modern DOS 8 x 8 font, on a canvas 480 units tall: 640 wide at 480p,
+// 854 at 720p (when the console offers it).
 //
 // Under the logo, the console's address (FTP) and the debugger's (DEBUGGER); under them five tabs, each with the rest of the
 // screen to itself: TITLES (each title folder's titles), IP ADDRESS (the console's network settings and the debugger's
-// address, edited with the pad), EXTENSIONS (OXOS's kernel extensions and their states, each turned on or off with its
+// address, typed on the on-screen keyboard), EXTENSIONS (OXOS's kernel extensions and their states, each turned on or off with its
 // radio buttons), ACTIVITY LOG and EXIT (dashboard, reboot, power off); the console card with its lamps beside them all,
 // and the dash's version under the tabs' box.
 
@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 #include <xodk/network/network.hpp>
+#include <xodk/ui/ui.hpp>
 #include "address_settings.hpp"
 #include "extensions.hpp"
 #include "titles.hpp"
@@ -36,13 +37,16 @@ enum class Tab : uint8_t {
 };
 inline constexpr int TAB_COUNT = 5;
 
-// The EXIT tab's buttons.
+// The EXIT tab's buttons: OXOS's Boot Manager first when the console has it (ListExitActions).
 enum class ExitAction : uint8_t {
+    BOOT_MANAGER,
     DASHBOARD,
     REBOOT,
     POWER_OFF,
 };
-inline constexpr int EXIT_ACTION_COUNT = 3;
+
+// Where OXOS keeps its Boot Manager.
+inline constexpr const char *BOOT_MANAGER_PATH = "C:\\OXOS\\apps\\oxos_boot_manager.xbe";
 
 // The IP ADDRESS tab's rows: the console's mode and its five addresses (address_settings::Address, one row each), the
 // debugger's mode and address (shown only when oxos_gdb is installed), the buttons.
@@ -67,9 +71,10 @@ struct AddressEditor {
     bool showDebugger = false;            // oxos_gdb is installed: its rows are shown
     int row = MODE_ROW;
     int column = FIRST_COLUMN;            // the highlighted choice on a mode row or the buttons row
-    bool editing = false;                 // an address row is open: left and right pick an octet, up and down change it
-    int octet = 0;
-    xodk::network::Ipv4Address before{};  // the address being edited as it was, for B
+    bool editing = false;                 // an address row is open: typed in its text box on the IPv4 keyboard
+    xodk::ui::TextBoxState box;           // the address as typed
+    xodk::ui::KeyboardState keyboard;
+    xodk::ui::Toast toast;                // why enter did not take what was typed
 };
 
 // Whether the tab holds changes not applied yet.
@@ -100,7 +105,9 @@ struct View {
     int extensionSelected = 0;  // the selected row of the EXTENSIONS tab (one past the list: its buttons)
     int extensionColumn = FIRST_COLUMN;  // ON or OFF on an extension's row, APPLY or RESET on the buttons
     std::map<std::string, bool> extensionChoices;  // by name, the extensions whose radio buttons were changed: on or off
-    int exitSelected = 0;       // the selected ExitAction
+    int exitSelected = 0;       // the selected button of the EXIT tab (an index into ListExitActions)
+    bool bootManager = false;   // OXOS's Boot Manager is on the console: the EXIT tab offers it
+    bool titleDisc = false;     // a title's disc is in the drive: START launches it
     bool confirmingDelete = false;  // the TITLES tab asks whether to delete deleteTitle's folder
     std::string question;           // a question answered with A (yes) or B (no) over the tab, empty when none
     bool questionIsNotice = false;  // the question is a notice: A or B closes it
@@ -162,6 +169,9 @@ struct TitleNode {
 
 // Whether any extension's radio buttons differ from oxos_extensions.ini.
 [[nodiscard]] bool HasExtensionChanges(const View &view, const std::vector<extensions::Extension> &list);
+
+// The EXIT tab's buttons, in order.
+[[nodiscard]] std::vector<ExitAction> ListExitActions(const View &view);
 
 // Draws view (animated: call it every frame) and shows it at the next vertical blank.
 void Draw(const View &view);

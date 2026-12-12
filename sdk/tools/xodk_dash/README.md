@@ -12,7 +12,8 @@ make -C sdk/tools/xodk_dash [iso]           # in the tree, as a sample builds: b
 
 ## The screen
 
-720p when the console offers it, else 480p.
+720p when the console offers it, else 480p. It is built with XODK's widgets (`xodk::ui`, [`docs/ui.md`](../../docs/ui.md))
+in the dash's own green theme, and reads the controllers as gamepad button events (`xodk::input::gamepad`).
 
 - **Header:** the XODK logo and DEBUG DASHBOARD banner, then two lines: `FTP: ADDRESS`, the console's own address, and
   `DEBUGGER: NAME.local / ADDRESS`, the debugger's (it has a network card address of its own), `DEBUGGER: SERIAL` without
@@ -30,9 +31,9 @@ make -C sdk/tools/xodk_dash [iso]           # in the tree, as a sample builds: b
   XODK release it comes with, is at the bottom right.
 - **Tabs** (right; LOG is the short name at 480p):
   - **TITLES:** a tree, as VS Code's XODK view shows it: each title folder (`xodk_dash.ini`) by its path, the deploy
-    folder's with (DEPLOY TARGET) in yellow and open at start; in an open one its titles' folders (a development
-    build's with its size and deploy time); in an open folder its XBEs, each with the title's name in brackets when the
-    XBE names one. Up and down move; right opens a folder (or goes into an open one), left closes it (or goes up to the
+    folder's with (DEPLOY TARGET) in yellow and open at start; in an open one its subfolders, then its titles' folders,
+    each A to Z (a development build's with its size and deploy time); in an open folder its XBEs, each with the title's
+    name in brackets when the XBE names one. Up and down move; right opens a folder (or goes into an open one), left closes it (or goes up to the
     folder it is in); A opens or closes a folder, and on an XBE asks (LAUNCH NAME?), then starts it. B on a
     development build's folder or XBE deletes the folder after a red box asks (DELETE FOLDER?, its size and path; A
     yes, B no), and the log says so. Titles in other title folders and the dash's own folder are never deleted. The
@@ -56,7 +57,8 @@ make -C sdk/tools/xodk_dash [iso]           # in the tree, as a sample builds: b
     (adding the section for one no section names; every other line kept) and starts the dash again: the kernel loads extensions before each title and
     unloads them when it ends, never while one runs, because their hooks bind to a title's imports as it loads.
   - **ACTIVITY LOG:** every command and what it did.
-  - **EXIT:** DASHBOARD, REBOOT and POWER OFF, each asked again.
+  - **EXIT:** OXOS BOOT MANAGER (when OXOS and its Boot Manager are on the console; it can come back to the dash),
+    DASHBOARD, REBOOT and POWER OFF, each asked again.
 
 | Button | Does |
 |---|---|
@@ -64,7 +66,7 @@ make -C sdk/tools/xodk_dash [iso]           # in the tree, as a sample builds: b
 | D-pad | moves within the tab (left and right: between two choices or buttons, closing and opening folders on TITLES; in the log, by a page) |
 | A | selects: starts a build, picks a choice, opens an address, presses a button, exits |
 | B | deletes the selected build (asked first: A yes, B no); puts an address being edited back as it was |
-| START | launches the disc in the DVD drive, or shows a message if the drive is empty or the disc is not an Xbox title (a DVD movie or an audio CD) |
+| START | launches the title disc in the DVD drive; shown only while one is in it |
 | BACK | reboots the console at once |
 
 ### The DEBUGGER line

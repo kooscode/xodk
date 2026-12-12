@@ -340,6 +340,10 @@ and the root commands `doctor` prints (`/dev/uinput` for xemu's pad). Ask for th
   sprites. A 2D title that should look rich (glow, light, distortion, particles, parallax) draws with OpenGL in an
   orthographic projection instead: sprites as textured quads in buffer objects, and every effect below is open to it.
 - 3D title: **OpenGL 1.5 through SDL** (`SDL_GL_CreateContext`) with the NV2A's extensions ([`docs/opengl.md`](docs/opengl.md)).
+- Menus, tools, dashboards and 2D titles made of menus: XODK's widgets (`xodk::ui`: panels, tabs, buttons, lists, trees,
+  dialogs, in a theme) on the canvas (`xodk::graphics::canvas`), with gamepad button events (`xodk::input::gamepad`); no
+  SDL or OpenGL ([`docs/ui.md`](docs/ui.md), `samples/ui/ui_gallery`). The canvas owns the GPU while it is open: a 3D
+  title draws its menus with OpenGL instead.
 - Ports of OpenGL ES 1.1 code: `GLES/gl.h`. Expert work straight on the push buffer: `xodk::graphics::gpu`.
 
 **Set up the context for speed** (SDL GL attributes before the window; [`docs/opengl.md`](docs/opengl.md), "Context attributes"):
@@ -470,9 +474,11 @@ indices stay below 65 536 per draw.
 |---|---|---|
 | sound effects, music | SDL_mixer on SDL audio, or APU voices directly (`xodk::audio::apu`: hardware mixing, pitch, envelopes, HRTF 3D); one-shot effects on a voice pool (`<xodk/audio/voice_pool.hpp>`: `CreateVoicePool`, `PlaySound`), loops restarted with `RestartVoice`; balance them (gain staging in `docs/audio.md`) | [`docs/audio.md`](docs/audio.md), `samples/audio/` |
 | reverb and effects | the DSP (`xodk::audio::apu`, `<xodk/audio/effects.hpp>`): I3DL2 reverb, chains; costs in PERFORMANCE.md section 10 | [`docs/audio.md`](docs/audio.md) |
-| controllers | SDL3 gamepads (rumble, hot-plug), or `xodk::input::xid` for every Xbox input device | `samples/input/` |
-| text entry | SDL's text input shows XODK's on-screen keyboard | [`docs/sdl3.md`](docs/sdl3.md) |
+| controllers | SDL3 gamepads (rumble, hot-plug), `xodk::input::gamepad` for button presses and releases without SDL (menus, tools), or `xodk::input::xid` for every Xbox input device | `samples/input/`, [`docs/ui.md`](docs/ui.md) |
+| menus, options, dialogs, text entry, tool screens | `xodk::ui` on the canvas, in a theme the title sets (`ui::SetTheme`); text boxes typed on its on-screen keyboard (SDL's layouts) | [`docs/ui.md`](docs/ui.md), `samples/ui/ui_gallery` |
+| text entry | SDL's text input shows XODK's on-screen keyboard; without SDL, `ui::TextBoxState` typed with `ui::OpenKeyboard` and `ui::PressKeyboard` (the same layouts) | [`docs/sdl3.md`](docs/sdl3.md), [`docs/ui.md`](docs/ui.md) |
 | video | `xodk::media::video`: full screen with sound, or frame by frame into a texture | [`docs/media.md`](docs/media.md) |
+| a menu that starts tools and gets them back | `title::LaunchTitleAndReturn` in the menu, `title::ReturnToCaller` at the tool's end (the dashboard when nothing called it) | [`docs/system.md`](docs/system.md) |
 | saves | `xodk::console::saves` (dashboard-listed saves) with `xodk::runtime::files::safe_save` (power-cut safe) | [`docs/system.md`](docs/system.md), [`docs/files.md`](docs/files.md) |
 | settings files | `xodk::runtime::files::ini` and `json` | [`docs/files.md`](docs/files.md) |
 | a transition from one screen to the next, or from the title that started this one | `<xodk/graphics/gl/transitions.hpp>`: `gl::CreateTransition` once, the scenes drawn between `gl::BeginOldScreen`/`BeginNewScreen` and `EndScreen` (or `SetPreviousTitleScreen` after `video::TakePreviousTitleFrame` before the mode is set), `gl::DrawTransition` | [`docs/opengl.md`](docs/opengl.md), [`docs/system.md`](docs/system.md) |
@@ -510,6 +516,10 @@ Each sample in [`samples/`](samples/README.md) is a complete title with a README
 | 3D sound, effects, music | `audio/audio_spatial`, `audio_effects`, `audio_midi` |
 | loading on a thread, saves, files | `system/threads`, `system/saves`, `system/files` |
 | controllers, text input | `input/gamepad`, `input/text_input` |
+| every widget on one screen (no SDL or OpenGL) | `ui/ui_gallery` |
+| a start menu, an options screen, a save manager | `ui/ui_menu`, `ui/ui_settings`, `ui/ui_saves` |
+| a file browser that launches titles, a text editor | `ui/ui_file_browser`, `ui/ui_text_editor` |
+| typing addresses, URLs, numbers and logins; a TrueType font in every widget | `ui/ui_network`, `ui/ui_fonts` |
 | networking | `network/https_client`, `http_server`, `lan` |
 
 ## 11. Code style

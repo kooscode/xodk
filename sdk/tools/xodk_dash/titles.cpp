@@ -1,18 +1,13 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
-// The titles in the title folders (titles.hpp). A title's name is read from its XBE: the image header gives
-// its base address (+0x104), the size of the headers (+0x108) and the certificate's address (+0x118); the certificate
-// holds the name as 40 UTF-16 characters at +0x0C (the XBE format as Caustik's and the Xbox-Linux project's public
-// descriptions of it give it).
+// The titles in the title folders (titles.hpp), each named from its XBE's certificate (xodk::title::ReadTitleName).
 
 #include "titles.hpp"
 
-#include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <map>
 #include <mutex>
 #include <strings.h>
 #include <sys/stat.h>
@@ -22,53 +17,6 @@
 namespace dash::titles {
 
 namespace {
-
-constexpr uint32_t XBE_MAGIC = 0x48454258;  // "XBEH"
-// The certificate is in the XBE's headers, usually in their first page; more is read only when it is past that.
-constexpr size_t XBE_FIRST_READ_BYTES = 4 * 1024;
-constexpr size_t XBE_HEADER_READ_BYTES = 64 * 1024;
-constexpr size_t CERTIFICATE_NAME_OFFSET = 0x0C;
-
-template <typename Value>
-Value ReadValue(const std::vector<uint8_t> &bytes, size_t offset)
-{
-    Value value{};
-    if (offset + sizeof(Value) <= bytes.size())
-        std::memcpy(&value, bytes.data() + offset, sizeof(Value));
-    return value;
-}
-
-// The title name in the XBE at path as UTF-8; empty when the file is not an XBE or names no title.
-std::string ReadTitleName(const std::string &path)
-{
-    std::FILE *file = std::fopen(path.c_str(), "rb");
-    if (file == nullptr)
-        return "";
-    std::vector<uint8_t> header(XBE_FIRST_READ_BYTES);
-    header.resize(std::fread(header.data(), 1, header.size(), file));
-    uint32_t base = ReadValue<uint32_t>(header, 0x104);
-    uint32_t certificate = ReadValue<uint32_t>(header, 0x118);
-    size_t nameOffset = certificate - base + CERTIFICATE_NAME_OFFSET;
-    size_t nameBytes = xodk::title::TITLE_NAME_CHARACTERS * 2;
-    bool valid = ReadValue<uint32_t>(header, 0) == XBE_MAGIC && certificate >= base;
-    if (valid && nameOffset + nameBytes > header.size() && header.size() == XBE_FIRST_READ_BYTES) {
-        size_t had = header.size();
-        header.resize(XBE_HEADER_READ_BYTES);
-        header.resize(had + std::fread(header.data() + had, 1, header.size() - had, file));
-    }
-    std::fclose(file);
-    if (!valid)
-        return "";
-    if (nameOffset + nameBytes > header.size())
-        return "";
-    size_t characters = 0;
-    while (characters < xodk::title::TITLE_NAME_CHARACTERS && ReadValue<uint16_t>(header, nameOffset + 2 * characters) != 0)
-        characters++;
-    char *converted = SDL_iconv_string("UTF-8", "UTF-16LE", reinterpret_cast<const char *>(header.data() + nameOffset), characters * 2);
-    std::string name = converted != nullptr ? converted : "";
-    SDL_free(converted);
-    return name;
-}
 
 // Everything in folder and its subfolders, in bytes.
 uint64_t MeasureFolder(const std::string &folder)
@@ -94,19 +42,13 @@ bool IsXbe(const std::string &name)
     return ending == ".xbe";
 }
 
-// Puts titles (one folder's) in the order the TITLES tab shows them: a folder's XBEs together, by file name. In the
-// deploy folder the folders come newest deploy first (a folder's newest XBE), elsewhere by name.
-void SortTitles(std::vector<InstalledTitle> &titles, bool deployFolder)
+// Puts titles (one folder's) in the order the TITLES tab shows them: by folder name, a folder's XBEs together by file
+// name, letters in either case alike.
+void SortTitles(std::vector<InstalledTitle> &titles)
 {
-    std::map<std::string, time_t> newest;
-    for (const InstalledTitle &title : titles)
-        newest[title.folder] = std::max(newest[title.folder], title.deployed);
-    std::sort(titles.begin(), titles.end(), [deployFolder, &newest](const InstalledTitle &left, const InstalledTitle &right) {
-        if (left.folder != right.folder) {
-            if (deployFolder && newest[left.folder] != newest[right.folder])
-                return newest[left.folder] > newest[right.folder];
+    std::sort(titles.begin(), titles.end(), [](const InstalledTitle &left, const InstalledTitle &right) {
+        if (left.folder != right.folder)
             return strcasecmp(left.folder.c_str(), right.folder.c_str()) < 0;
-        }
         return strcasecmp(left.file.c_str(), right.file.c_str()) < 0;
     });
 }
@@ -127,7 +69,7 @@ std::optional<InstalledTitle> DescribeTitle(const std::string &path, bool measur
     size_t folderStart = folderPath.find_last_of('\\');
     std::string location = folderStart == std::string::npos ? folderPath : folderPath.substr(0, folderStart);
     std::string folder = folderStart == std::string::npos ? folderPath : folderPath.substr(folderStart + 1);
-    std::string certificateName = ReadTitleName(path);
+    std::string certificateName = xodk::title::ReadTitleName(path.c_str());
     std::string name = certificateName.empty() ? folder : certificateName;
     return InstalledTitle{name, certificateName, folder, file, path, location, location, false, measure ? MeasureFolder(folderPath) : 0, status.st_mtime};
 }
@@ -164,7 +106,7 @@ void ListFolder(const std::string &folder, const std::string &location, bool dep
         if (!hasTitle)
             subfolders.push_back(Subfolder{entry.name, folderPath, folder, location, deployFolder});
     }
-    SortTitles(found, deployFolder);
+    SortTitles(found);
     std::sort(subfolders.begin(), subfolders.end(), [](const Subfolder &left, const Subfolder &right) {
         return strcasecmp(left.name.c_str(), right.name.c_str()) < 0;
     });

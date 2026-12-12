@@ -198,9 +198,15 @@ $(BUILD)/main.exe: $(TITLE_OBJECTS) $(XODK_LINKED) $(XODK_LIBRARIES_EXTRA) $(XOD
 	    || { rm -f $@; exit 1; }
 	$(QUIET)python3 -I $(XODK_HOST_TOOLS)/compact_unwind_tables.py $@ || { rm -f $@; exit 1; }
 
+# What cxbe writes into the XBE besides the image (the title, its ID, the memory limit), kept in a file rewritten only
+# when one of them changes, so that changing XODK_TITLE_ID alone builds the XBE again.
+XBE_SETTINGS := $(BUILD)/xbe_settings
+$(shell mkdir -p '$(BUILD)' && printf '%s\n' $(XODK_TITLE_WORD) '$(XODK_TITLE_ID)' '$(XODK_MEMORY_128MB)' > '$(XBE_SETTINGS).new' \
+    && { cmp -s '$(XBE_SETTINGS).new' '$(XBE_SETTINGS)' && rm -f '$(XBE_SETTINGS).new' || mv -f '$(XBE_SETTINGS).new' '$(XBE_SETTINGS)'; })
+
 # The XBE carries no debug information: it is built from a copy of the image without it. A title without its own ID
 # shares the saves folder of every other such title (E:\UDATA\FFFF0002), so the build warns.
-$(XBOX_DIR)/default.xbe: $(BUILD)/main.exe $(CXBE)
+$(XBOX_DIR)/default.xbe: $(BUILD)/main.exe $(CXBE) $(XBE_SETTINGS)
 	@mkdir -p $(@D)
 	@echo "[ XBE  ] default.xbe"
 	$(if $(XODK_TITLE_ID),,@echo "warning: XODK_TITLE_ID is not set, so" $(XODK_TITLE_WORD) "shares the saves folder FFFF0002 with every title without one;" \

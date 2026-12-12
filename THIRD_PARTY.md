@@ -44,7 +44,6 @@ marked **open** below.
 | Mesa's `GL/gl.h` | as in libglvnd 1.7 (`src/engines/opengl/include/GL/gl.h`) | MIT | title | The OpenGL 1.5 header; XODK sets `APIENTRY` and `GL_GLEXT_PROTOTYPES` at the two places marked `XODK:` |
 | Khronos `GL/glext.h` | 20220530 (`src/engines/opengl/include/GL/glext.h`, unchanged) | MIT | title | The extension header `<GL/gl.h>` includes |
 | extract-xiso | 3f5b62c (`third_party/extract-xiso`) | BSD-style (`LICENSE.TXT`) | host | Builds `make iso` images |
-| SDL's debug font | from SDL release-3.4.20 (`sdk/tools/xodk_dash/debug_font.inc`, the glyph bytes of `src/render/SDL_render_debug_font.h`) | Zlib (the glyphs: public domain, Marcel Sondaar and IBM) | title (XODK Dash) | XODK Dash draws its text with it on its own canvas, as SDL_RenderDebugText did |
 | nanosvg, nanosvgrast, stb_image_write | as bundled in SDL_image 3.4.8 and stb 6b5799b | Zlib; MIT or public domain | host | `tools/svg_to_png` draws XODK Dash's logo into PNG files (`make dash_logo`) |
 
 ## Code XODK took over and rewrote
@@ -82,11 +81,12 @@ Removed on the way in, and not to come back:
 | Data | Licence | Use |
 |---|---|---|
 | unscii-16 font (debug screen) | Public domain | title |
-| Modern DOS fonts, version 20190101.02, by Jayvee Enaguas (HarvettFox96): 8x8, 8x14, 8x16, 9x14 and 9x16 TTFs, unchanged, in `third_party/modern_dos/` (from https://www.dafont.com/modern-dos.font, zip SHA-256 119b1294...07e4; the author's repository is gone, so the files are kept here) | CC0-1.0 (`third_party/modern_dos/LICENSE.txt`; the fonts' name tables say so) | not used yet: the SDK's 8x8 and 8x16 text |
+| Modern DOS fonts, version 20190101.02, by Jayvee Enaguas (HarvettFox96): 8x8, 8x14, 8x16, 9x14 and 9x16 TTFs, unchanged, in `third_party/modern_dos/` (from https://www.dafont.com/modern-dos.font, zip SHA-256 119b1294...07e4; the author's repository is gone, so the files are kept here) | CC0-1.0 (`third_party/modern_dos/LICENSE.txt`; the fonts' name tables say so) | title: the canvas's text (`xodk::graphics::canvas`, XODK's widgets, XODK Dash), from the 8x8 and 8x16 files turned into tables by `tools/bitmap_font` (`make canvas_fonts`, `src/graphics/canvas/modern_dos_*.inc`) |
 | pbkit's 8 x 8 overlay font | MIT | title |
 | HRTF filter tables (`src/audio/apu/hrtf_*.inc`): SONICOM measurements, converted by Ryzee119 | CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/ (attribution in the files) | title; **open**: compatibility with GPLv2 OXOS apps to confirm |
 | GP DSP effects program (`src/audio/dsp/effects.out`) | MIT (XODK, assembled from `effects.a56`) | title |
 | nxdk-audio's GP pass-through program (`tests/apu_effects_host/passthrough.a56`, Ryzee119) | MIT | test only: the reference the effects program's output is compared with |
+| Orbitron (`Orbitron[wght].ttf` as `sdk/samples/ui/ui_fonts/assets/orbitron.ttf`, unchanged, with its `OFL.txt`), from github.com/google/fonts at commit 8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5 (`ofl/orbitron`, SHA-256 f42db2dd...87e8fd); "Copyright 2018 The Orbitron Project Authors", Reserved Font Name "Orbitron" | OFL-1.1 (`LICENSES/OFL-1.1.txt`) | sample only: the `ui_fonts` sample's disc, loaded at run time; kept in the tree as a sample's data that ships as it is |
 | Roboto-Regular.ttf, version 3.015 ("Copyright 2011 The Roboto Project Authors", https://github.com/googlefonts/roboto-classic), as nxdk-sdl3's example ships it (tests/sdl_renderer_compare; the gl_fill_rate_lab, gl_frame_pacing, gl_occlusion_queries, gl_post_effects, gl_stencil, neon_alley, saves, sdl_game and video_modes samples) | OFL-1.1 (`LICENSES/OFL-1.1.txt`; the font's own name table says so) | sample only: built into those XBEs |
 | sample.jpg (tests/sdl_renderer_compare), from nxdk-sdl3's example (4403736) | nxdk-sdl3's licence (MIT / Zlib), as part of its example; no other source stated | test only |
 | TimGM6mb.sf2 (audio_midi sample's SoundFont; Debian timgm6mb-soundfont 1.3-5, from MuseScore) | GPL-2.0 (2004 Tim Brechbill, 2010 David Bolton) | sample only: a data file loaded at run time, not linked into libxodk.a |

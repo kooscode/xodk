@@ -80,14 +80,36 @@ LaunchKind GetLaunchData(const uint8_t **data)
 
 void Reboot()
 {
+    RunExitSteps();
     HalReturnToFirmware(HalRebootRoutine);
     __builtin_unreachable();
+}
+
+void QuickReboot()
+{
+    RunExitSteps();
+    HalReturnToFirmware(HalQuickRebootRoutine);
+    __builtin_unreachable();
+}
+
+void ResetConsole()
+{
+    // The SMC's power register (0x02): 0x01 resets the console (xboxdevwiki.net, "PIC").
+    constexpr UCHAR SMC_WRITE_ADDRESS = 0x20;
+    constexpr UCHAR SMC_POWER_REGISTER = 0x02;
+    constexpr ULONG SMC_RESET = 0x01;
+    RunExitSteps();
+    static_cast<void>(HalWriteSMBusValue(SMC_WRITE_ADDRESS, SMC_POWER_REGISTER, FALSE, SMC_RESET));
+    for (;;) {
+        Sleep(1000);
+    }
 }
 
 void PowerOff()
 {
     // The kernel asks the system management controller to switch the power off and returns; the power goes within
     // moments, so the thread waits for it.
+    RunExitSteps();
     HalInitiateShutdown();
     for (;;) {
         Sleep(1000);

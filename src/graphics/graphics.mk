@@ -1,4 +1,4 @@
-# The graphics area: the GPU, shaders, swizzling, the video output.
+# The graphics area: the GPU, the canvas (2D drawing on it), shaders, swizzling, images, the video output.
 # libxodk_graphics.a.
 
 GRAPHICS_SOURCES := \
@@ -30,6 +30,8 @@ GRAPHICS_SOURCES := \
     src/graphics/image/block_compression.cpp \
     src/graphics/image/compressed_images.cpp \
     src/graphics/image/dds_files.cpp \
+    src/graphics/canvas/canvas.cpp \
+    src/graphics/canvas/font_loading.cpp \
     src/graphics/c_api.cpp
 
 GRAPHICS_ARCHIVE := $(LIBRARIES)/libxodk_graphics.a
@@ -40,11 +42,15 @@ $(GRAPHICS_OBJECTS): $(XODK)/src/graphics/graphics.mk
 $(GRAPHICS_OBJECTS): EXTRA_FLAGS := -I$(XODK)/src
 # The image decoder, stb_image, compiled into the image loading only; the DXT compressor, stb_dxt, into the block compression.
 $(call xodk_objects,src/graphics/image/image_loading.cpp src/graphics/image/block_compression.cpp): EXTRA_FLAGS += -isystem $(XODK)/third_party/stb
+# The canvas's font loading reads fonts with the SDK's FreeType (src/engines/sdl3/sdl3_ttf.mk builds it).
+$(call xodk_objects,src/graphics/canvas/font_loading.cpp): EXTRA_FLAGS += -I$(XODK)/third_party/freetype/include
 $(GRAPHICS_ARCHIVE): $(GRAPHICS_OBJECTS)
 XODK_ARCHIVES += $(GRAPHICS_ARCHIVE)
 
 # The area's public headers (beside their code) and where they go in the SDK's include folder.
 XODK_PUBLIC_HEADERS += \
+    src/graphics/canvas/canvas.h:xodk/graphics/canvas.h \
+    src/graphics/canvas/canvas.hpp:xodk/graphics/canvas.hpp \
     src/graphics/gpu/gpu.h:xodk/graphics/gpu.h \
     src/graphics/gpu/gpu.hpp:xodk/graphics/gpu.hpp \
     src/graphics/gpu/nv2a_methods.h:xodk/graphics/gpu/nv2a_methods.h \

@@ -23,6 +23,20 @@ a virtual disc device, as OXOS's (`\Device\CdRom1`); on a stock kernel the launc
 - `CheckDisc()` returns what is in the DVD drive: `TITLE`, `DVD_MOVIE`, `UNKNOWN_DISC` (an audio CD or a PC disc),
   `NO_DISC`, `NOT_READY`, `UNREADABLE` or `READ_ERROR`. If it returns `TITLE`, `LaunchDisc()` launches it.
 
+## Starting a title with a way back
+
+A menu that starts tools (a boot manager, a launcher) starts them with `title::LaunchTitleAndReturn(path, data)`
+instead of `LaunchTitle`: the menu's own path goes along, in the launch data page's spare room, so `data`'s
+`LAUNCH_DATA_BYTES` stay the title's. The title started reads it with `title::GetCallerPath()` (empty when anything else
+started it: the kernel at power-on, a dashboard, `LaunchTitle`) and goes back with `title::ReturnToCaller()`, which runs
+the exit steps and starts the caller, or the dashboard when there is no caller or its file is gone. Every other launch
+clears the caller, so a title never finds an old one.
+
+```cpp
+// At the end of a tool: back to the menu that started it, or on to the dashboard.
+xodk::title::ReturnToCaller();
+```
+
 ## The last frame, from one title to the next
 
 When an XODK title that draws with the GPU (OpenGL, SDL's renderer, `xodk::graphics::gpu`) starts another title or

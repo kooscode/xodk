@@ -15,6 +15,7 @@
 
 #include <cctype>
 #include <cstring>
+#include <string>
 #include "runtime/kernel/kernel.h"
 #include <xodk/title/title.hpp>
 #include <windows.h>
@@ -137,6 +138,10 @@ PLAUNCH_DATA_PAGE PrepareLaunchPage(DWORD launchType)
     return page;
 }
 
+// LaunchTitleAndReturn's note in the launch data page's spare room (Pad, which the kernel keeps across the quick
+// reboot with the rest of the page): this mark, then the caller's kernel path, ending in a 0.
+constexpr char CALLER_MARK[] = "XODK-CALLER";
+
 // Puts the title at path (any form ConvertToKernelPath takes) into page as "<device folder>;<file>".
 bool SetLaunchPath(PLAUNCH_DATA_PAGE page, const char *path)
 {
@@ -150,9 +155,8 @@ bool SetLaunchPath(PLAUNCH_DATA_PAGE page, const char *path)
     return true;
 }
 
-}  // namespace
-
-bool LaunchTitle(const char *path, const void *data)
+// LaunchTitle and LaunchTitleAndReturn: the launch, with the caller's path noted when returnHere is true.
+bool Launch(const char *path, const void *data, bool returnHere)
 {
     PLAUNCH_DATA_PAGE page = PrepareLaunchPage(LDT_TITLE);
     if (page == nullptr)
@@ -161,10 +165,60 @@ bool LaunchTitle(const char *path, const void *data)
         SetLastError(ERROR_INVALID_DRIVE);
         return false;
     }
+    // A missing XBE would reboot into the dashboard instead: it is refused here, with the title still running.
+    char kernelPath[MAX_PATH];
+    if (!ConvertToKernelPath(path, kernelPath, sizeof(kernelPath)) || !FileExists(kernelPath)) {
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return false;
+    }
     if (data != nullptr)
         memcpy(page->LaunchData, data, LAUNCH_DATA_BYTES);
+    if (returnHere) {
+        auto *note = reinterpret_cast<char *>(page->Pad);
+        memcpy(note, CALLER_MARK, sizeof(CALLER_MARK));
+        if (!GetImagePath(note + sizeof(CALLER_MARK), sizeof(page->Pad) - sizeof(CALLER_MARK)))
+            memset(note, 0, sizeof(page->Pad));
+    }
+    RunExitSteps();
     HalReturnToFirmware(HalQuickRebootRoutine);
     return false;
+}
+
+}  // namespace
+
+bool LaunchTitle(const char *path, const void *data)
+{
+    return Launch(path, data, false);
+}
+
+bool LaunchTitleAndReturn(const char *path, const void *data)
+{
+    return Launch(path, data, true);
+}
+
+std::string GetCallerPath()
+{
+    // Only the page the kernel handed this title, never one made for it.
+    PLAUNCH_DATA_PAGE page = LaunchDataPage;
+    if (page == nullptr || page->Header.dwLaunchDataType != LDT_TITLE)
+        return "";
+    const auto *note = reinterpret_cast<const char *>(page->Pad);
+    if (memcmp(note, CALLER_MARK, sizeof(CALLER_MARK)) != 0)
+        return "";
+    const char *path = note + sizeof(CALLER_MARK);
+    size_t length = strnlen(path, sizeof(page->Pad) - sizeof(CALLER_MARK));
+    if (length == 0 || length == sizeof(page->Pad) - sizeof(CALLER_MARK))
+        return "";
+    return std::string(path, length);
+}
+
+void ReturnToCaller()
+{
+    std::string caller = GetCallerPath();
+    if (!caller.empty())
+        static_cast<void>(LaunchTitle(caller.c_str(), nullptr));
+    // No caller, or its file is gone: the dashboard.
+    LaunchDashboard(DashboardPage::MAIN);
 }
 
 void LaunchDisc()
@@ -175,6 +229,7 @@ void LaunchDisc()
         // with no data, which a game takes for a return from its own relaunch.
         page->Header.dwTitleId = NO_LAUNCHING_TITLE;
         strcpy(page->Header.szLaunchPath, "\\Device\\CdRom0;default.xbe");
+        RunExitSteps();
         HalReturnToFirmware(HalQuickRebootRoutine);
     }
     __builtin_unreachable();
@@ -190,6 +245,7 @@ void LaunchDashboard(DashboardPage dashboardPage)
         if (dashboardPage >= DashboardPage::NETWORK && FileExists(ONLINE_DASHBOARD_PATH))
             SetLaunchPath(page, ONLINE_DASHBOARD_PATH);
     }
+    RunExitSteps();
     HalReturnToFirmware(HalQuickRebootRoutine);
     __builtin_unreachable();
 }

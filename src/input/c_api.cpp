@@ -6,6 +6,8 @@
 // here; a C xodk_xid_device is the C++ xid::Device.
 
 #include <cstddef>
+#include <xodk/input/gamepad.h>
+#include <xodk/input/gamepad.hpp>
 #include <xodk/input/usb.h>
 #include <xodk/input/usb.hpp>
 #include <xodk/input/xid.h>
@@ -159,4 +161,53 @@ extern "C" xodk_xid_transfer_result xodk_xid_write(xodk_xid_device *device, cons
 extern "C" xodk_xid_transfer_result xodk_xid_rumble(xodk_xid_device *device, uint16_t left_motor, uint16_t right_motor)
 {
     return static_cast<xodk_xid_transfer_result>(xid::Rumble(DeviceOf(device), left_motor, right_motor));
+}
+
+// --- Gamepad button events
+
+static_assert(XODK_GAMEPAD_LEFT_STICK_RIGHT == static_cast<int>(gamepad::Button::LEFT_STICK_RIGHT));
+static_assert(XODK_GAMEPAD_START == static_cast<int>(gamepad::Button::START));
+
+extern "C" void xodk_gamepad_start(void)
+{
+    gamepad::Start();
+}
+
+extern "C" void xodk_gamepad_start_without_waiting(void)
+{
+    gamepad::Start(false);
+}
+
+extern "C" xodk_gamepad_button_kind xodk_gamepad_get_button_kind(xodk_gamepad_button button)
+{
+    return static_cast<xodk_gamepad_button_kind>(gamepad::GetButtonKind(static_cast<gamepad::Button>(button)));
+}
+
+extern "C" void xodk_gamepad_stop(void)
+{
+    gamepad::Stop();
+}
+
+extern "C" bool xodk_gamepad_next_button_event(xodk_gamepad_button_event *event)
+{
+    gamepad::ButtonEvent next{};
+    if (!gamepad::NextButtonEvent(&next))
+        return false;
+    *event = xodk_gamepad_button_event{static_cast<xodk_gamepad_button>(next.button), next.pressed, next.port, next.repeat};
+    return true;
+}
+
+extern "C" const char *xodk_gamepad_describe_button(xodk_gamepad_button button)
+{
+    return gamepad::DescribeButton(static_cast<gamepad::Button>(button));
+}
+
+extern "C" int xodk_gamepad_count_controllers(void)
+{
+    return gamepad::CountControllers();
+}
+
+extern "C" void xodk_gamepad_set_repeat(int delay_milliseconds, int interval_milliseconds)
+{
+    gamepad::SetRepeat(delay_milliseconds, interval_milliseconds);
 }

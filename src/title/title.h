@@ -72,8 +72,21 @@ xodk_title_disc_image_result xodk_title_mount_disc_image(const char *path);
 xodk_title_disc_image_result xodk_title_unmount_disc_image(void);
 const char *xodk_title_describe_disc_state(xodk_title_disc_state state);
 xodk_title_disc_state xodk_title_check_disc(void);
+uint32_t xodk_title_get_tray_change_count(void);
 __attribute__((noreturn)) void xodk_title_launch_disc(void);
+// The XBE's title name as UTF-8 in name (size bytes, NUL-terminated); false when it names none.
+bool xodk_title_read_title_name(const char *xbe_path, char *name, size_t size);
+// LaunchTitleAndReturn: the launch with the caller's path noted for xodk_title_return_to_caller.
+bool xodk_title_launch_title_and_return(const char *path, const void *data);
+// The caller's kernel path in path (size bytes); false when this title has no caller.
+bool xodk_title_get_caller_path(char *path, size_t size);
+__attribute__((noreturn)) void xodk_title_return_to_caller(void);
+typedef void (*xodk_title_exit_step)(void);
+void xodk_title_add_exit_step(xodk_title_exit_step step);
+void xodk_title_run_exit_steps(void);
 __attribute__((noreturn)) void xodk_title_reboot(void);
+__attribute__((noreturn)) void xodk_title_quick_reboot(void);
+__attribute__((noreturn)) void xodk_title_reset_console(void);
 __attribute__((noreturn)) void xodk_title_power_off(void);
 
 #ifdef __cplusplus

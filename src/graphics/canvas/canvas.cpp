@@ -2,15 +2,16 @@
 // SPDX-FileCopyrightText: 2025 Ryan Wendland
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
-// The dash's drawing on the GPU (canvas.hpp). It draws each call at once the way XODK's NV2A renderer for SDL
+// The canvas: 2D drawing on the GPU (canvas.hpp). It draws each call at once the way XODK's NV2A renderer for SDL
 // (src/engines/sdl3/render/sdl_render_nv2a.cpp, whose state, combiner set-up, vertex arena, pixel-art sampling and
-// present this follows) draws SDL's queued commands, and turns the dash's calls into vertices the way SDL's renderer
+// present this follows) draws SDL's queued commands, and turns its calls into vertices the way SDL's renderer
 // (third_party/SDL/src/render/SDL_render.c) does before it queues them: positions times the render and logical
 // scales, colours rounded to bytes, rectangles as quads, lines as a quad at each end and the segment between, text as
-// one quad a character from an atlas of SDL's debug font. So the screen looks as it did when the dash drew with SDL.
+// one quad a character from an atlas of a Modern DOS font (8 x 8 or 8 x 16).
 
-#include "canvas.hpp"
+#include <xodk/graphics/canvas.hpp>
 
+#include "graphics/canvas/loaded_fonts.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -18,15 +19,18 @@
 #include <cstring>
 #include <optional>
 #include <vector>
-#include <xodk.hpp>
+#include <xodk/debug/output.hpp>
+#include <xodk/graphics/gpu.hpp>
+#include <xodk/graphics/gpu/push_buffer.hpp>
+#include <xodk/graphics/swizzle.hpp>
+#include <xodk/graphics/video.hpp>
 
-namespace dash::canvas {
+namespace xodk::graphics::canvas {
 
 namespace {
 
-using namespace xodk::graphics;
-
-#include "debug_font.inc"
+#include "modern_dos_8x8.inc"
+#include "modern_dos_8x16.inc"
 
 // The vertex arena grows in blocks of this size, and keeps at most this many spare blocks for reuse.
 constexpr size_t VERTEX_BLOCK_BYTES = 128 * 1024;
@@ -48,8 +52,8 @@ constexpr int FRAMEBUFFERS = 2;
 constexpr size_t TEXTURE_ALIGNMENT = 128;
 constexpr int PITCH_ALIGNMENT = 64;
 
-// The debug font's atlas as SDL lays it out: 14 glyphs a row, each with a pixel of space around it.
-constexpr int GLYPH_SIZE = 8;
+// The font's atlas: 14 glyphs a row, each with a pixel of space around it.
+constexpr int GLYPH_WIDTH = 8;
 constexpr int GLYPHS_PER_ROW = 14;
 
 // Pixel art (SDL_SCALEMODE_PIXELART): stage 0 reads a correction table, stage 1 samples the texture at its coordinate
@@ -140,10 +144,29 @@ struct State {
     std::vector<GpuBlock> spareVertexBlocks;
     // The textures drawn with this frame, which take its fence.
     std::vector<GpuBlock *> frameBlocks;
-    Texture *fontAtlas = nullptr;
+    Texture *fontAtlases[FONT_COUNT] = {};  // by Font
 };
 
 State state;
+// The fonts loaded from files (LoadFont), by Font value past FONT_COUNT; an unloaded one leaves its place empty.
+std::vector<std::optional<LoadedFont>> loadedFonts;
+
+// The loaded font font names, or null for a built-in one.
+const LoadedFont *FindLoadedFont(Font font)
+{
+    size_t index = static_cast<size_t>(font);
+    if (index < FONT_COUNT || index - FONT_COUNT >= loadedFonts.size() || !loadedFonts[index - FONT_COUNT])
+        return nullptr;
+    return &*loadedFonts[index - FONT_COUNT];
+}
+
+// A loaded font's glyph for character; '?' for one it has none for.
+const LoadedGlyph &LoadedGlyphOf(const LoadedFont &font, uint32_t character)
+{
+    if (character < FIRST_LOADED_CHARACTER || character > LAST_LOADED_CHARACTER)
+        character = '?';
+    return font.glyphs[character - FIRST_LOADED_CHARACTER];
+}
 // The block of methods being written: it stays open from draw to draw (ended every BLOCK_KICK_WORDS, so the GPU starts
 // on it) until the frame is presented.
 gpu::PushBuffer push(nullptr);
@@ -485,7 +508,7 @@ void SendAllState()
     push.Method(NV097_WAIT_FOR_IDLE, 0);
     EndMethods();
     if (!gpu::SetRenderTarget(gpu::GetBackBufferTarget()))
-        xodk::debug::output::Print("XODK Dash: the GPU cannot draw into the back buffer\n");
+        debug::output::Print("canvas: the GPU cannot draw into the back buffer\n");
     BeginMethods();
     push.SetViewportOffset(0.0f, 0.0f, 0.0f, 0.0f);
     PushCurrentScissor();
@@ -807,24 +830,25 @@ Texture *MakeTexture(int width, int height, const uint32_t *pixels, Filter filte
     return texture;
 }
 
-// SDL's debug font atlas: each glyph white where it is set, with a pixel of space around it.
-Texture *MakeFontAtlas()
+// A font's atlas: each of its glyphs (rows of height bytes, bit 0 the leftmost pixel) white where it is set, with a
+// pixel of space around it, GLYPHS_PER_ROW a row.
+Texture *MakeFontAtlas(const uint8_t *rows, int glyphs, int height)
 {
-    constexpr int ROWS = DEBUG_FONT_GLYPHS / GLYPHS_PER_ROW + 1;
-    constexpr int WIDTH = (GLYPH_SIZE + 2) * GLYPHS_PER_ROW;
-    constexpr int HEIGHT = ROWS * (GLYPH_SIZE + 2);
-    std::vector<uint32_t> pixels(WIDTH * HEIGHT, 0);
-    for (int glyph = 0; glyph < DEBUG_FONT_GLYPHS; glyph++) {
-        int left = (glyph % GLYPHS_PER_ROW) * (GLYPH_SIZE + 2) + 1;
-        int top = (glyph / GLYPHS_PER_ROW) * (GLYPH_SIZE + 2) + 1;
-        for (int y = 0; y < GLYPH_SIZE; y++) {
-            for (int x = 0; x < GLYPH_SIZE; x++) {
-                if ((DEBUG_FONT[glyph * 8 + y] & (1 << x)) != 0)
-                    pixels[static_cast<size_t>((top + y) * WIDTH + left + x)] = 0xFFFFFFFF;
+    const int atlasRows = glyphs / GLYPHS_PER_ROW + 1;
+    const int width = (GLYPH_WIDTH + 2) * GLYPHS_PER_ROW;
+    const int atlasHeight = atlasRows * (height + 2);
+    std::vector<uint32_t> pixels(static_cast<size_t>(width) * atlasHeight, 0);
+    for (int glyph = 0; glyph < glyphs; glyph++) {
+        int left = (glyph % GLYPHS_PER_ROW) * (GLYPH_WIDTH + 2) + 1;
+        int top = (glyph / GLYPHS_PER_ROW) * (height + 2) + 1;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < GLYPH_WIDTH; x++) {
+                if ((rows[glyph * height + y] & (1 << x)) != 0)
+                    pixels[static_cast<size_t>((top + y) * width + left + x)] = 0xFFFFFFFF;
             }
         }
     }
-    return MakeTexture(WIDTH, HEIGHT, pixels.data(), Filter::PIXEL_ART);
+    return MakeTexture(width, atlasHeight, pixels.data(), Filter::PIXEL_ART);
 }
 
 // The next character of UTF-8 text (as SDL_StepUTF8 reads it; a malformed sequence is U+FFFD), and moves text past it.
@@ -895,7 +919,7 @@ bool Open()
         width = 640;
         height = 480;
         if (!video::SetMode(width, height, 32, video::DEFAULT_REFRESH_HZ)) {
-            xodk::debug::output::Print("XODK Dash: no video mode\n");
+            debug::output::Print("canvas: no video mode\n");
             return false;
         }
     }
@@ -904,7 +928,7 @@ bool Open()
     static_cast<void>(gpu::SetDepthBufferEnabled(false));
     gpu::InitializeResult started = gpu::Acquire();
     if (started != gpu::InitializeResult::SUCCESS) {
-        xodk::debug::output::Print("XODK Dash: the GPU did not start: %s\n", gpu::DescribeInitializeResult(started));
+        debug::output::Print("canvas: the GPU did not start: %s\n", gpu::DescribeInitializeResult(started));
         return false;
     }
     video::SetOutputEnabled(true);
@@ -915,7 +939,8 @@ bool Open()
     state.outputHeight = static_cast<int>(gpu::GetFramebufferHeight());
     static_cast<void>(gpu::ClaimState(STATE_OWNER));
     SendAllState();
-    state.fontAtlas = MakeFontAtlas();
+    state.fontAtlases[static_cast<int>(Font::MODERN_DOS_8X8)] = MakeFontAtlas(MODERN_DOS_8X8, MODERN_DOS_8X8_GLYPHS, MODERN_DOS_8X8_HEIGHT);
+    state.fontAtlases[static_cast<int>(Font::MODERN_DOS_8X16)] = MakeFontAtlas(MODERN_DOS_8X16, MODERN_DOS_8X16_GLYPHS, MODERN_DOS_8X16_HEIGHT);
     return true;
 }
 
@@ -925,7 +950,13 @@ void Close()
         return;
     ClosePush();
     static_cast<void>(gpu::WaitForFence(gpu::InsertFence(), FENCE_WAIT_MILLISECONDS));
-    DestroyTexture(state.fontAtlas);
+    for (Texture *atlas : state.fontAtlases)
+        DestroyTexture(atlas);
+    for (std::optional<LoadedFont> &loaded : loadedFonts) {
+        if (loaded)
+            DestroyTexture(loaded->atlas);
+    }
+    loadedFonts.clear();
     FreeVertexArena();
     for (PixelArtTable &table : state.pixelArtTables)
         FreeBlock(&table.texels);
@@ -949,6 +980,16 @@ void SetLogicalSize(int width, int height)
     state.logicalScaleX = static_cast<float>(state.outputWidth) / static_cast<float>(width);
     state.logicalScaleY = static_cast<float>(state.outputHeight) / static_cast<float>(height);
     UpdatePixelClip();
+}
+
+float GetLogicalWidth()
+{
+    return static_cast<float>(state.outputWidth) / state.logicalScaleX;
+}
+
+float GetLogicalHeight()
+{
+    return static_cast<float>(state.outputHeight) / state.logicalScaleY;
 }
 
 void SetScale(float scale)
@@ -1083,32 +1124,95 @@ void DrawTexture(const Texture *texture, const Rect &destination, Colour colour,
     DrawTextureRegion(texture, Rect{0, 0, static_cast<float>(texture->width), static_cast<float>(texture->height)}, destination, colour, blend);
 }
 
-void DrawDebugText(float x, float y, Colour colour, const char *text)
+float GetPixelsPerUnit()
 {
-    if (state.fontAtlas == nullptr)
+    return state.logicalScaleY;
+}
+
+std::optional<Font> AddLoadedFont(const LoadedFont &font)
+{
+    for (size_t index = 0; index < loadedFonts.size(); index++) {
+        if (!loadedFonts[index]) {
+            loadedFonts[index] = font;
+            return static_cast<Font>(FONT_COUNT + index);
+        }
+    }
+    if (FONT_COUNT + loadedFonts.size() > 255)
+        return std::nullopt;
+    loadedFonts.push_back(font);
+    return static_cast<Font>(FONT_COUNT + loadedFonts.size() - 1);
+}
+
+void UnloadFont(Font font)
+{
+    const LoadedFont *loaded = FindLoadedFont(font);
+    if (loaded == nullptr)
         return;
+    DestroyTexture(loaded->atlas);
+    loadedFonts[static_cast<size_t>(font) - FONT_COUNT].reset();
+}
+
+float GetFontHeight(Font font)
+{
+    if (const LoadedFont *loaded = FindLoadedFont(font))
+        return loaded->height;
+    return font == Font::MODERN_DOS_8X16 ? MODERN_DOS_8X16_HEIGHT : MODERN_DOS_8X8_HEIGHT;
+}
+
+float MeasureText(const char *text, Font font)
+{
+    const LoadedFont *loaded = FindLoadedFont(font);
+    float width = 0;
+    for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text))
+        width += loaded != nullptr ? LoadedGlyphOf(*loaded, character).advance / loaded->pixelsPerUnit : GLYPH_WIDTH;
+    return width;
+}
+
+void DrawText(float x, float y, Colour colour, const char *text, Font font)
+{
     // SDL_RenderDebugText: the draw colour as bytes (truncated), the atlas modulated by them.
     auto byte = [](float value) {
         return static_cast<float>(static_cast<uint8_t>(value * 255.0f)) / 255.0f;
     };
     Colour modulation{byte(colour.r), byte(colour.g), byte(colour.b), byte(colour.a)};
+    if (const LoadedFont *loaded = FindLoadedFont(font)) {
+        // Each glyph where FreeType placed it from the pen on the baseline, at the size it was drawn (one texel a pixel).
+        float pen = x;
+        float baseline = y + loaded->ascent;
+        for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text)) {
+            const LoadedGlyph &glyph = LoadedGlyphOf(*loaded, character);
+            float unit = loaded->pixelsPerUnit;
+            if (glyph.width > 0 && glyph.height > 0) {
+                DrawTextureRegion(loaded->atlas, Rect{glyph.x, glyph.y, glyph.width, glyph.height},
+                                  Rect{pen + glyph.left / unit, baseline - glyph.top / unit, glyph.width / unit, glyph.height / unit}, modulation,
+                                  Blend::BLEND);
+            }
+            pen += glyph.advance / unit;
+        }
+        return;
+    }
+    const Texture *atlas = state.fontAtlases[static_cast<int>(font) < FONT_COUNT ? static_cast<int>(font) : 0];
+    if (atlas == nullptr)
+        return;
+    const int glyphs = font == Font::MODERN_DOS_8X16 ? MODERN_DOS_8X16_GLYPHS : MODERN_DOS_8X8_GLYPHS;
+    const float height = GetFontHeight(font);
     float cursor = x;
     for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text)) {
         uint32_t glyph = character;
         bool blank = glyph <= 32 || (glyph >= 127 && glyph <= 160);
         if (!blank) {
-            if (glyph >= DEBUG_FONT_GLYPHS)
-                glyph = DEBUG_FONT_GLYPHS - 1;
+            // The tables hold 33 to 126, then 161 to 255, then the glyph for any other character.
+            if (glyph > 255)
+                glyph = static_cast<uint32_t>(glyphs - 1);
             else if (glyph < 127)
                 glyph -= 33;
             else
                 glyph -= 67;
-            float sourceX = static_cast<float>((glyph % GLYPHS_PER_ROW) * (GLYPH_SIZE + 2) + 1);
-            float sourceY = static_cast<float>((glyph / GLYPHS_PER_ROW) * (GLYPH_SIZE + 2) + 1);
-            DrawTextureRegion(state.fontAtlas, Rect{sourceX, sourceY, GLYPH_SIZE, GLYPH_SIZE}, Rect{cursor, y, GLYPH_SIZE, GLYPH_SIZE}, modulation,
-                              Blend::BLEND);
+            float sourceX = static_cast<float>((glyph % GLYPHS_PER_ROW) * (GLYPH_WIDTH + 2) + 1);
+            float sourceY = static_cast<float>(glyph / GLYPHS_PER_ROW) * (height + 2) + 1;
+            DrawTextureRegion(atlas, Rect{sourceX, sourceY, GLYPH_WIDTH, height}, Rect{cursor, y, GLYPH_WIDTH, height}, modulation, Blend::BLEND);
         }
-        cursor += GLYPH_SIZE;
+        cursor += GLYPH_WIDTH;
     }
 }
 
@@ -1143,4 +1247,4 @@ void Present()
     PushCurrentScissor();
 }
 
-}  // namespace dash::canvas
+}  // namespace xodk::graphics::canvas

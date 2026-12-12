@@ -97,6 +97,26 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 </tr>
 </table>
 
+## User interface
+
+<table>
+<tr>
+<td align="left" valign="top" width="33%"><a href="ui/ui_gallery/"><img src="ui/ui_gallery/screenshot.png" alt="ui_gallery" width="300" height="225"></a><br><b><a href="ui/ui_gallery/">ui_gallery</a></b><br><sub>XODK's widgets: tabs, panels, buttons, tree, dialogs</sub></td>
+<td align="left" valign="top" width="33%"><a href="ui/ui_menu/"><img src="ui/ui_menu/screenshot.png" alt="ui_menu" width="300" height="225"></a><br><b><a href="ui/ui_menu/">ui_menu</a></b><br><sub>a title's start screen with menu buttons</sub></td>
+<td align="left" valign="top" width="33%"><a href="ui/ui_settings/"><img src="ui/ui_settings/screenshot.png" alt="ui_settings" width="300" height="225"></a><br><b><a href="ui/ui_settings/">ui_settings</a></b><br><sub>an options screen: tabs, choices, volume bars</sub></td>
+</tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="ui/ui_saves/"><img src="ui/ui_saves/screenshot.png" alt="ui_saves" width="300" height="225"></a><br><b><a href="ui/ui_saves/">ui_saves</a></b><br><sub>a save manager: rename, copy, delete</sub></td>
+<td align="left" valign="top" width="33%"><a href="ui/ui_text_editor/"><img src="ui/ui_text_editor/screenshot.png" alt="ui_text_editor" width="300" height="225"></a><br><b><a href="ui/ui_text_editor/">ui_text_editor</a></b><br><sub>a text editor on example files</sub></td>
+<td align="left" valign="top" width="33%"><a href="ui/ui_file_browser/"><img src="ui/ui_file_browser/screenshot.png" alt="ui_file_browser" width="300" height="225"></a><br><b><a href="ui/ui_file_browser/">ui_file_browser</a></b><br><sub>the drives as a tree; launching a title</sub></td>
+</tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="ui/ui_network/"><img src="ui/ui_network/screenshot.png" alt="ui_network" width="300" height="225"></a><br><b><a href="ui/ui_network/">ui_network</a></b><br><sub>network settings typed on the on-screen keyboard</sub></td>
+<td align="left" valign="top" width="33%"><a href="ui/ui_fonts/"><img src="ui/ui_fonts/screenshot.png" alt="ui_fonts" width="300" height="225"></a><br><b><a href="ui/ui_fonts/">ui_fonts</a></b><br><sub>a TrueType font loaded into every widget</sub></td>
+<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+</tr>
+</table>
+
 ## Input
 
 <table>

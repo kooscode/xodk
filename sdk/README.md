@@ -101,11 +101,12 @@ Every area follows one pattern:
 
 | Area | Headers (all in `<xodk.hpp>`) | What it does |
 |---|---|---|
-| system | `xodk/console/`: `storage`, `saves`, `system`, `front_panel`, `settings`; `xodk/title/title.hpp`; `xodk/runtime/`: `memory`, `threads`; `xodk/debug/`: `screen`, `output` | drives and free space, dashboard saves, kernel version, CPU and board temperatures, CPU use, the running title and launching others, rebooting and switching off, contiguous memory, thread priorities, LED, language, region, TV standard, locale, time zone, text on screen, debug output |
-| graphics | `xodk/graphics/`: `video`, `gpu`, `gpu/push_buffer`, `image`, `swizzle` | video modes, the NV2A (push buffer, framebuffers, vertical blank, GPU memory, its timer and report time stamps), PNG/JPEG/BMP/TGA into textures, DXT compression and DDS files ([OpenGL](docs/opengl.md#dds-files)) |
+| system | `xodk/console/`: `storage`, `saves`, `system`, `front_panel`, `settings`; `xodk/title/title.hpp`; `xodk/runtime/`: `memory`, `threads`; `xodk/debug/`: `screen`, `output` | drives and free space, dashboard saves, kernel version, CPU and board temperatures, CPU use, the running title and launching others (with a way back to the caller), the disc in the drive, rebooting and switching off, contiguous memory, thread priorities, LED, language, region, TV standard, locale, time zone, text on screen, debug output |
+| graphics | `xodk/graphics/`: `video`, `gpu`, `gpu/push_buffer`, `canvas`, `image`, `swizzle` | video modes, the NV2A (push buffer, framebuffers, vertical blank, GPU memory, its timer and report time stamps), 2D drawing on the GPU with the Modern DOS fonts (the canvas, [ui](docs/ui.md)), PNG/JPEG/BMP/TGA into textures, DXT compression and DDS files ([OpenGL](docs/opengl.md#dds-files)) |
 | math | `xodk/math/math.hpp` | vectors, matrices, quaternions in the GPU's layout; perspective, look-at, viewport |
 | audio | `xodk/audio/`: `apu`, `effects`, `voice_pool` | hardware voices (static, streamed, envelopes, 3D HRTF); sound effects on a pool of voices; DSP effects ([audio](docs/audio.md)) |
-| input | `xodk/input/`: `usb`, `xid` | the USB host, controllers and other Xbox input devices |
+| input | `xodk/input/`: `usb`, `xid`, `gamepad` | the USB host, controllers and other Xbox input devices, button presses and releases as events |
+| ui | `xodk/ui/ui.hpp` | widgets for menus, tools and dashboards on the canvas: panels, tabs, buttons and hints, lists, trees, lamps, radio buttons, choices, progress bars, dialogs, text boxes with an on-screen keyboard, toasts, in a theme ([ui](docs/ui.md)) |
 | crypto | `xodk/crypto/hash.hpp` | SHA-256 of bytes, files and streams, digests as hex |
 | files | `xodk/runtime/files/`: `safe_save`, `ini`, `json`, `zip` | files saved so a power cut never leaves half of one; INI settings files edited without disturbing hand edits; JSON documents; zip archives ([files](docs/files.md)) |
 | network | `xodk/network/`: `network`, `sockets`, `tls`, `settings`, `nic`; `<sys/socket.h>`, `<netdb.h>`, `<winsock2.h>`, ... | DHCP or the console's settings, TCP/UDP, DNS, POSIX and Winsock sockets, TLS 1.2/1.3, HTTPS, downloads ([networking](docs/networking.md)) |
@@ -131,6 +132,7 @@ and exceptions when the Makefile sets `XODK_EXCEPTIONS := yes` ([porting](docs/p
 
 | Page | Covers |
 |---|---|
+| [`docs/ui.md`](docs/ui.md) | XODK's widgets for menus, tools and dashboards: the canvas, gamepad events, the theme, every widget with its code, text boxes and the on-screen keyboard |
 | [`docs/sdl3.md`](docs/sdl3.md) | SDL3 on the console: modes, hints, message boxes, the on-screen keyboard, toasts, the renderer's GPU properties, SDL_image, SDL_mixer, SDL_net |
 | [`docs/opengl.md`](docs/opengl.md) | OpenGL 1.5 and ES 1.1: what is there, context attributes, memory per mode, 16-bit colour, draw costs, measuring GPU time, frame statistics, text on screen, S3TC |
 | [`docs/effects.md`](docs/effects.md) | the effects cookbook: each look, the NV2A feature that makes it, the sample to copy, its cost; quality tiers at 720p |

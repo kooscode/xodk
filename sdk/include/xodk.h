@@ -9,6 +9,7 @@
 #include <xodk/audio/effects.h>
 #include <xodk/audio/voice_pool.h>
 #include <xodk/crypto/hash.h>
+#include <xodk/graphics/canvas.h>
 #include <xodk/graphics/gl.h>
 #include <xodk/graphics/gl/frame_statistics.h>
 #include <xodk/graphics/gl/text.h>
@@ -19,6 +20,7 @@
 #include <xodk/graphics/shader.h>
 #include <xodk/graphics/swizzle.h>
 #include <xodk/graphics/video.h>
+#include <xodk/input/gamepad.h>
 #include <xodk/input/usb.h>
 #include <xodk/input/xid.h>
 #include <xodk/math/math.h>
@@ -42,3 +44,4 @@
 #include <xodk/console/storage.h>
 #include <xodk/console/system.h>
 #include <xodk/title/title.h>
+#include <xodk/ui/ui.h>

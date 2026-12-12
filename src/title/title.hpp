@@ -66,8 +66,21 @@ struct Section {
 [[nodiscard]] LaunchKind GetLaunchData(const uint8_t **data);
 
 // Starts the title at path (a drive path, "E:\Apps\Player\default.xbe", or a kernel path), passing it data
-// (LAUNCH_DATA_BYTES, or null). Returns only when the title cannot be started.
+// (LAUNCH_DATA_BYTES, or null). Returns false, with the title still running, when the path's drive is not mapped or
+// no file is there.
 [[nodiscard]] bool LaunchTitle(const char *path, const void *data);
+
+// The same, with a way back: the running title's own path goes with the launch (in the launch data page's spare
+// room, not in data), so the title started can come back to it with ReturnToCaller. For a menu that starts tools.
+[[nodiscard]] bool LaunchTitleAndReturn(const char *path, const void *data);
+
+// The kernel path of the title that started this one with LaunchTitleAndReturn; empty when it was started any other
+// way (by the kernel at power-on, by a dashboard, by LaunchTitle).
+[[nodiscard]] std::string GetCallerPath();
+
+// Starts the title that started this one with LaunchTitleAndReturn, after the exit steps; when there is none, or its
+// file is gone, opens the dashboard instead. Does not return.
+[[noreturn]] void ReturnToCaller();
 
 // --- Disc images
 
@@ -116,6 +129,33 @@ enum class DiscState : uint32_t {
 // as long as the drive needs to start the disc.
 [[nodiscard]] DiscState CheckDisc();
 
+// How many times the drive's tray changed (opened, closed, a disc found or taken out) since the console started, from
+// the system controller: no disc is read. A new count means CheckDisc's answer may have changed, so a screen that
+// shows what is in the drive checks the disc again only then.
+[[nodiscard]] uint32_t GetTrayChangeCount();
+
+// --- XBE files
+
+// The title name in the XBE at xbePath (its certificate's), as UTF-8; empty when the file is not an XBE or names no
+// title.
+[[nodiscard]] std::string ReadTitleName(const char *xbePath);
+
+// UTF-16 text (at most characters units, or up to a 0) as UTF-8: the form XBE names and save names take.
+[[nodiscard]] std::string ConvertUtf16ToUtf8(const uint16_t *text, size_t characters);
+
+// --- Leaving the title
+
+// A step run just before the title ends: before LaunchTitle, LaunchDisc and LaunchDashboard start the next title, and
+// before Reboot and PowerOff. The SDK's parts that hold hardware register theirs (the gamepad events stop the USB host),
+// so the next title finds it stopped; a title registers its own the same way. Steps run once, the last added first.
+using ExitStep = void (*)();
+
+// Adds step (at most 16 steps; a step added twice runs once).
+void AddExitStep(ExitStep step);
+
+// Runs the exit steps now and forgets them. The launch and power calls do this themselves.
+void RunExitSteps();
+
 // --- The dashboard and the power
 
 // Ends the running title and opens the dashboard at page. Does not return.
@@ -123,6 +163,16 @@ enum class DiscState : uint32_t {
 
 // Restarts the console from its boot animation. Does not return.
 [[noreturn]] void Reboot();
+
+// A quick reboot: the kernel starts again without the boot animation and runs what the launch data page names (the
+// dashboard when it names nothing). Does not return.
+[[noreturn]] void QuickReboot();
+
+// Resets the console through its system management controller at once, as a reset button would: everything starts
+// again from the BIOS. Abrupt: the kernel's own shutdown does not run, so files are not flushed and a disk the kernel
+// marks while it is in use (OXOS's exFAT) is left marked and checked at the next power-on. Prefer Reboot, which goes
+// through the kernel. Does not return.
+[[noreturn]] void ResetConsole();
 
 // Switches the console off, as its power button does. Does not return.
 [[noreturn]] void PowerOff();

@@ -31,6 +31,7 @@
 
 #include "video/sdl_video.h"
 #include "joystick/sdl_joystick.h"
+#include "input/screen_keyboard/screen_keyboard.h"
 
 extern "C" {
 #include <../src/events/SDL_keyboard_c.h>
@@ -55,133 +56,13 @@ namespace {
 constexpr const char *XODK_URL_PROPERTY = "XODK.textinput.url";
 constexpr const char *XODK_IPV4_PROPERTY = "XODK.textinput.ipv4";
 
-// --- The keys
+// --- The keys (the layouts are shared with XODK's widgets: src/input/screen_keyboard)
 
-enum class KeyAction : uint8_t { TYPE, SHIFT, BACKSPACE, ENTER };
-
-// A key: what it types without and with shift, how many columns it spans, and its label when that is not what it
-// types.
-struct Key {
-    KeyAction action = KeyAction::TYPE;
-    std::string_view text;
-    std::string_view shiftedText;
-    int columns = 1;
-    std::string_view label;
-};
-
-// A row of one-column keys, one per character, typing the character of shifted at the same place with shift.
-template <size_t LENGTH>
-consteval std::array<Key, LENGTH - 1> CharacterKeys(const char (&characters)[LENGTH], const char (&shifted)[LENGTH])
-{
-    std::array<Key, LENGTH - 1> keys{};
-    for (size_t index = 0; index + 1 < LENGTH; index++) {
-        keys[index] = Key{KeyAction::TYPE, std::string_view(&characters[index], 1), std::string_view(&shifted[index], 1), 1, ""};
-    }
-    return keys;
-}
-
-// The same, for keys shift does not change.
-template <size_t LENGTH>
-consteval std::array<Key, LENGTH - 1> CharacterKeys(const char (&characters)[LENGTH])
-{
-    return CharacterKeys(characters, characters);
-}
-
-constexpr Key ShiftKey(int columns)
-{
-    return Key{KeyAction::SHIFT, "", "", columns, "SHIFT"};
-}
-
-constexpr Key BackspaceKey(int columns)
-{
-    return Key{KeyAction::BACKSPACE, "", "", columns, "DEL"};
-}
-
-constexpr Key EnterKey(int columns)
-{
-    return Key{KeyAction::ENTER, "", "", columns, "ENTER"};
-}
-
-constexpr Key SpaceKey(int columns)
-{
-    return Key{KeyAction::TYPE, " ", " ", columns, "SPACE"};
-}
-
-constexpr Key TextKey(std::string_view text, int columns)
-{
-    return Key{KeyAction::TYPE, text, text, columns, ""};
-}
-
-// A layout: its rows (each spanning every column), its width, the row the selection starts on, what X types, whether
-// Y and the shift key change the keys, and the lines that name the pad's buttons.
-struct Layout {
-    std::span<const std::span<const Key>> rows;
-    int columns;
-    int maximumWidth;
-    int startRow;
-    std::string_view spaceText;
-    bool shifts;
-    std::span<const std::string_view> controls;
-};
-
-// Whether every row of a layout spans exactly its columns.
-consteval bool RowsFill(std::span<const std::span<const Key>> rows, int columns)
-{
-    for (std::span<const Key> row : rows) {
-        int spanned = 0;
-        for (const Key &key : row)
-            spanned += key.columns;
-        if (spanned != columns)
-            return false;
-    }
-    return true;
-}
-
-// Text: digits and letters, punctuation with shift.
-constexpr auto TEXT_DIGITS = CharacterKeys("1234567890", "!@#$%&*()'");
-constexpr auto TEXT_LETTERS_1 = CharacterKeys("abcdefghij", "ABCDEFGHIJ");
-constexpr auto TEXT_LETTERS_2 = CharacterKeys("klmnopqrst", "KLMNOPQRST");
-constexpr auto TEXT_LETTERS_3 = CharacterKeys("uvwxyz.,-/", "UVWXYZ:;_?");
-constexpr std::array<Key, 4> TEXT_BOTTOM = {ShiftKey(2), SpaceKey(4), BackspaceKey(2), EnterKey(2)};
-constexpr std::array<std::span<const Key>, 5> TEXT_ROWS = {TEXT_DIGITS, TEXT_LETTERS_1, TEXT_LETTERS_2, TEXT_LETTERS_3, TEXT_BOTTOM};
-constexpr std::array<std::string_view, 1> TEXT_CONTROLS = {"A type  B delete  X space  Y shift  START enter  BACK close"};
-static_assert(RowsFill(TEXT_ROWS, 10));
-
-// E-mail addresses and user names: @ . _ - beside the letters, the other characters an address may hold with shift.
-constexpr auto EMAIL_DIGITS = CharacterKeys("1234567890", "!#$%&'*+=?");
-constexpr auto EMAIL_LETTERS_3 = CharacterKeys("uvwxyz@._-", "UVWXYZ@._-");
-constexpr std::array<Key, 4> EMAIL_BOTTOM = {ShiftKey(2), TextKey(".com", 3), BackspaceKey(2), EnterKey(3)};
-constexpr std::array<std::span<const Key>, 5> EMAIL_ROWS = {EMAIL_DIGITS, TEXT_LETTERS_1, TEXT_LETTERS_2, EMAIL_LETTERS_3, EMAIL_BOTTOM};
-
-// Web addresses: : / . - beside the letters, the characters of queries with shift.
-constexpr auto URL_DIGITS = CharacterKeys("1234567890", "?&=#%~+!*,");
-constexpr auto URL_LETTERS_3 = CharacterKeys("uvwxyz:/.-", "UVWXYZ:/._");
-constexpr std::array<Key, 5> URL_BOTTOM = {ShiftKey(2), TextKey("https://", 3), TextKey(".com", 2), BackspaceKey(1), EnterKey(2)};
-constexpr std::array<std::span<const Key>, 5> URL_ROWS = {URL_DIGITS, TEXT_LETTERS_1, TEXT_LETTERS_2, URL_LETTERS_3, URL_BOTTOM};
-constexpr std::array<std::string_view, 1> ADDRESS_CONTROLS = {"A type  B delete  X dot  Y shift  START enter  BACK close"};
-static_assert(RowsFill(EMAIL_ROWS, 10) && RowsFill(URL_ROWS, 10));
-
-// Numbers and PINs: a keypad of digits.
-constexpr auto KEYPAD_1 = CharacterKeys("123");
-constexpr auto KEYPAD_2 = CharacterKeys("456");
-constexpr auto KEYPAD_3 = CharacterKeys("789");
-constexpr std::array<Key, 3> NUMBER_BOTTOM = {BackspaceKey(1), TextKey("0", 1), EnterKey(1)};
-constexpr std::array<std::span<const Key>, 4> NUMBER_ROWS = {KEYPAD_1, KEYPAD_2, KEYPAD_3, NUMBER_BOTTOM};
-constexpr std::array<std::string_view, 2> NUMBER_CONTROLS = {"A type  B delete", "START enter  BACK close"};
-static_assert(RowsFill(NUMBER_ROWS, 3));
-
-// IPv4 addresses: the keypad with a dot beside the 0, and a wide enter key below.
-constexpr std::array<Key, 3> IPV4_ZERO_ROW = {TextKey(".", 1), TextKey("0", 1), BackspaceKey(1)};
-constexpr std::array<Key, 1> IPV4_BOTTOM = {EnterKey(3)};
-constexpr std::array<std::span<const Key>, 5> IPV4_ROWS = {KEYPAD_1, KEYPAD_2, KEYPAD_3, IPV4_ZERO_ROW, IPV4_BOTTOM};
-constexpr std::array<std::string_view, 2> IPV4_CONTROLS = {"A type  B delete  X dot", "START enter  BACK close"};
-static_assert(RowsFill(IPV4_ROWS, 3));
-
-constexpr Layout TEXT_LAYOUT{TEXT_ROWS, 10, 620, 1, " ", true, TEXT_CONTROLS};
-constexpr Layout EMAIL_LAYOUT{EMAIL_ROWS, 10, 620, 1, ".", true, ADDRESS_CONTROLS};
-constexpr Layout URL_LAYOUT{URL_ROWS, 10, 620, 1, ".", true, ADDRESS_CONTROLS};
-constexpr Layout NUMBER_LAYOUT{NUMBER_ROWS, 3, 280, 0, "", false, NUMBER_CONTROLS};
-constexpr Layout IPV4_LAYOUT{IPV4_ROWS, 3, 280, 0, ".", false, IPV4_CONTROLS};
+using input::screen_keyboard::Key;
+using input::screen_keyboard::KeyAction;
+using input::screen_keyboard::Layout;
+using input::screen_keyboard::LayoutKind;
+using input::screen_keyboard::PlacedKey;
 
 // The layout for a text input's properties.
 const Layout &LayoutFor(SDL_PropertiesID properties)
@@ -189,13 +70,13 @@ const Layout &LayoutFor(SDL_PropertiesID properties)
     switch (SDL_GetTextInputType(properties)) {
     case SDL_TEXTINPUT_TYPE_TEXT_EMAIL:
     case SDL_TEXTINPUT_TYPE_TEXT_USERNAME:
-        return EMAIL_LAYOUT;
+        return input::screen_keyboard::GetLayout(LayoutKind::EMAIL);
     case SDL_TEXTINPUT_TYPE_NUMBER:
     case SDL_TEXTINPUT_TYPE_NUMBER_PASSWORD_HIDDEN:
     case SDL_TEXTINPUT_TYPE_NUMBER_PASSWORD_VISIBLE:
-        return SDL_GetBooleanProperty(properties, XODK_IPV4_PROPERTY, false) ? IPV4_LAYOUT : NUMBER_LAYOUT;
+        return input::screen_keyboard::GetLayout(SDL_GetBooleanProperty(properties, XODK_IPV4_PROPERTY, false) ? LayoutKind::IPV4 : LayoutKind::NUMBER);
     default:
-        return SDL_GetBooleanProperty(properties, XODK_URL_PROPERTY, false) ? URL_LAYOUT : TEXT_LAYOUT;
+        return input::screen_keyboard::GetLayout(SDL_GetBooleanProperty(properties, XODK_URL_PROPERTY, false) ? LayoutKind::URL : LayoutKind::TEXT);
     }
 }
 
@@ -269,7 +150,7 @@ constexpr int CONTROLS_LINE_GAP = 4;
 
 struct Keyboard {
     bool shown = false;
-    const Layout *layout = &TEXT_LAYOUT;
+    const Layout *layout = &input::screen_keyboard::GetLayout(LayoutKind::TEXT);
     // The selected key: its row, and a column it spans.
     int row = 1;
     int column = 0;
@@ -295,23 +176,10 @@ struct Keyboard {
 
 Keyboard keyboard;
 
-// A key of the layout and the first column it spans.
-struct PlacedKey {
-    const Key *key;
-    int firstColumn;
-};
-
 // The key of row that spans column (the row's last key past its end).
 PlacedKey KeyAt(int row, int column)
 {
-    std::span<const Key> keys = keyboard.layout->rows[static_cast<size_t>(row)];
-    int firstColumn = 0;
-    for (const Key &key : keys) {
-        if (column < firstColumn + key.columns)
-            return PlacedKey{&key, firstColumn};
-        firstColumn += key.columns;
-    }
-    return PlacedKey{&keys.back(), firstColumn - keys.back().columns};
+    return input::screen_keyboard::KeyAt(*keyboard.layout, row, column);
 }
 
 int RowCount()
@@ -554,22 +422,15 @@ void PressSelectedKey()
 // Moves over the keys, wrapping at the edges: up and down keep the column, left and right step to the next key.
 void Move(uint32_t pressed)
 {
-    int rows = RowCount();
-    int columns = keyboard.layout->columns;
-    int row = keyboard.row;
-    int column = keyboard.column;
-    if ((pressed & PAD_UP) != 0)
-        row = (row + rows - 1) % rows;
-    if ((pressed & PAD_DOWN) != 0)
-        row = (row + 1) % rows;
-    PlacedKey placed = KeyAt(row, column);
-    if ((pressed & PAD_LEFT) != 0)
-        column = placed.firstColumn == 0 ? KeyAt(row, columns - 1).firstColumn : KeyAt(row, placed.firstColumn - 1).firstColumn;
-    if ((pressed & PAD_RIGHT) != 0)
-        column = (placed.firstColumn + placed.key->columns) % columns;
-    if (row != keyboard.row || column != keyboard.column) {
-        keyboard.row = row;
-        keyboard.column = column;
+    using input::screen_keyboard::Move;
+    input::screen_keyboard::Selection selection{keyboard.row, keyboard.column};
+    for (auto [bit, move] : {std::pair{PAD_UP, Move::UP}, std::pair{PAD_DOWN, Move::DOWN}, std::pair{PAD_LEFT, Move::LEFT}, std::pair{PAD_RIGHT, Move::RIGHT}}) {
+        if ((pressed & bit) != 0)
+            selection = input::screen_keyboard::MoveSelection(*keyboard.layout, selection, move);
+    }
+    if (selection.row != keyboard.row || selection.column != keyboard.column) {
+        keyboard.row = selection.row;
+        keyboard.column = selection.column;
         keyboard.imageCurrent = false;
     }
 }
