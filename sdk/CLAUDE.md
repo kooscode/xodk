@@ -9,6 +9,11 @@ it: it is short, and every rule in it was measured on a console), then the topic
 ([`docs/`](docs/)), the sample closest to it ([`samples/README.md`](samples/README.md)), and the code style the SDK and the
 samples are written in ([`docs/cpp_style.md`](docs/cpp_style.md), section 11 here).
 
+**Never start writing code before reading these guides.** Code that was written without following them is hard to change
+later. Follow them every time, unless the person explicitly says otherwise. When the person
+asks for something that breaks them, warn them first: say that it goes against XODK's best practices and why doing it
+their way would be worse. If they still want it their way, that is fine: do it their way.
+
 ## 1. The machine
 
 - **CPU:** Pentium III at 733 MHz: MMX and SSE, **no SSE2**. Use `float` and the `f` functions (`sinf`, `sqrtf`), not `double`.
@@ -86,13 +91,18 @@ A title that respects this runs at 60 fps with rich effects. One that treats the
 ## 3. A title's project
 
 ```make
-XODK_TITLE := My Title                   # the name the dashboard shows
-XODK_TITLE_ID := AB-001                  # two letters and a number, or eight hex digits: names the saves folder
-XODK_SOURCES := main.cpp game/world.cpp  # every source, relative to the Makefile
-XODK_DISC_FILES := assets music          # files and folders copied into build/xbox/ (the title's D:)
-XODK_TEXTURES := art/wall.png art/sky.jpg  # pictures compressed into DDS files at build time (section 5)
+XODK_TITLE := My Title                         # the name the dashboard shows
+XODK_TITLE_ID := AB-001                        # two letters and a number, or eight hex digits: names the saves folder
+XODK_SOURCES := src/main.cpp src/world/world.cpp  # every source, relative to the Makefile
+XODK_DISC_FILES := assets/sounds assets/music  # files and folders copied into build/xbox/ (the title's D:)
+XODK_TEXTURES := assets/textures/wall.png      # pictures compressed into DDS files at build time (section 5)
 include /path/to/xodk/xodk.mk
 ```
+
+Lay the title's folder out as [`docs/cpp_style.md`](docs/cpp_style.md) section 3.1 shows: `src/` by functional area with
+each header beside its code, `assets/` for everything the title loads, `third_party/` for other people's code (a pinned
+release the Makefile fetches, else a submodule pinned to a commit; never a copy), and `build/` for all output, ignored by
+git. Check the pins for newer versions when working on what uses them, and tell the person; a pin moves only on their word.
 
 Every setting is listed at the top of [`xodk.mk`](xodk.mk). The ones an agent reaches for:
 
@@ -505,8 +515,8 @@ Each sample in [`samples/`](samples/README.md) is a complete title with a README
 
 XODK's own code and every sample follow [`docs/cpp_style.md`](docs/cpp_style.md). A title may have its own style. When the
 person has none, write the title in this one, so it reads like the SDK and the samples it is built from. The parts of that
-guide about XODK's own source tree (`src/`, the C API forwarders, public headers, nxdk names) do not apply to a title. The
-rest does:
+guide about XODK's own source tree (section 3 before 3.1, the C API forwarders, public headers, nxdk names) do not apply
+to a title. The rest does:
 
 - **Language:** C++23 (C17 for C files). `constexpr`, not `#define`, for constants; `nullptr`; `static_cast`, not C casts;
   `enum class` with a fixed underlying type (`enum class Weapon : uint8_t`); `auto` only where the type is spelled on the
@@ -518,6 +528,8 @@ rest does:
   - Constants and enumerators are UPPER_SNAKE_CASE.
   - Files and folders are lower_snake_case with underscores: `enemy_waves.cpp`, `levels/`.
   - Format names are capitalised inside identifiers: `LoadDDS`, `ParseJSON`.
+  - A name is a label, never a sentence: no articles, no `Is` after the first word, no `When` or `Unless` clauses. A test
+    function is one to four words after `Test` (`TestSaveSlots`), and what it shows is the comment above it.
 - **Errors as values:** a function that can fail returns a `[[nodiscard]]` `bool`, `std::optional` or result enum with a
   `Describe...` function beside it, as the SDK's do. Check every result the SDK returns and log the description on failure.
 - **Each file in the same order:**

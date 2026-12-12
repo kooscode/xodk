@@ -105,6 +105,36 @@ The layout is in `README.md` ("The source tree"). The style behind it:
   at a glance which is which, and keep private headers out of public ones. Each folder has one header with its name for what other folders use; what only some files
   share has a header named for it. There is no `common/` or `misc/` folder.
 - Test and debug code is kept out of a title by the build, not by comments: debug-only code under `#if XODK_DEBUG`, tests in `tests/`.
+- **Build output only under `build/`** at the root, never beside the sources or in a source folder. `build/` is ignored as a
+  whole, nothing in it is committed, and deleting it is always safe.
+- **Third-party code and data are not copied into the repository.** They come in one of two ways, the first wherever it fits:
+  1. a released version the build fetches, pinned by version and SHA-256, into an ignored folder (the LLVM runtimes,
+     `make/llvm_runtimes.mk`);
+  2. where the project publishes no releases, a git submodule under `third_party/`, pinned to a commit.
+
+  `THIRD_PARTY.md` lists each with its version, licence and source. XODK's changes to upstream code are a fork the
+  submodule points at (lwIP) or a patch the build applies (`make/libcxx/`), never edits in a copy.
+- **Pins are checked:** before each release, and whenever a pinned dependency is worked on, compare each pin with its
+  upstream's newest release (or newest commit) and tell the maintainer what is newer, what changed and whether moving is
+  advised. A pin moves only on the maintainer's word, with the tests of what uses it.
+
+### 3.1 A title's project
+A title written with the SDK is laid out the same way:
+
+```
+my_title/
+  Makefile
+  src/           the code, one folder per functional area (src/world/, src/audio/), each .cpp beside its header
+  assets/        pictures, sounds, fonts, videos and data files the title loads or builds in
+  third_party/   other people's code: pinned submodules, or pinned releases the Makefile fetches
+  build/         everything the build makes; in .gitignore, never committed
+```
+
+- The source folders hold only source; an asset in `src/` moves to `assets/`.
+- No `include/` folder for the title's own headers: each sits beside its code.
+- Third-party code follows the rules above: a pinned release the Makefile fetches where there is one, else a submodule
+  pinned to a commit, never a copy; and the pins are checked for newer versions, which move only on the owner's word.
+- Test functions are named as in §2.3: one to four words naming what is tested, the sentence as the comment above.
 
 ## 4. File layout
 

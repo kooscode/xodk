@@ -17,6 +17,12 @@ and ES 1.1, one `libxodk.a`, the standard libraries in `include/stdlib/` and `li
 4. [`THIRD_PARTY.md`](THIRD_PARTY.md): every third-party component, its version and licence.
 5. `CLAUDE.local.md`, if there is one: the maintainer's local setup (Claude Code loads it too; it is never committed).
 
+**Never start writing code before reading these guides**, and for SDK code also [`sdk/PERFORMANCE.md`](sdk/PERFORMANCE.md)
+and [`sdk/CLAUDE.md`](sdk/CLAUDE.md). Code that was written without following them is hard to change later. Follow them every
+time, unless the user explicitly says otherwise. When the user asks for something that breaks them,
+warn them first: say that it goes against XODK's best practices and why doing it their way would be worse. If they still
+want it their way, that is fine: do it their way.
+
 ## Project rules
 - **Clean room.** XODK's code is original: written from open-source code, public documentation, observation of the hardware, and
   behavioural specifications of the original software. The analysis of proprietary binaries and the writing of XODK's code are separated
