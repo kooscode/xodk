@@ -15,8 +15,9 @@ All three are in `<xodk.hpp>`; the C API is `<xodk/graphics/canvas.h>`, `<xodk/i
 `tools/xodk_dash/screen.cpp` is a whole dashboard built with them.
 
 **Which to use:** the canvas owns the GPU while it is open, so a title draws with the canvas, SDL's renderer or OpenGL,
-not two at once. A 3D title draws its menus with OpenGL; a tool, a dashboard or a 2D title made of menus uses the
-widgets.
+not two at once. A 3D title draws its menus with OpenGL; a tool, a dashboard, a launcher or a 2D title made of menus
+uses the widgets rather than drawing its own: they are made a title's own by the theme ("The theme" below), and the
+samples give a start screen, an options screen, a save manager, a file browser and more to start from.
 
 ## A tool in ten lines
 
@@ -98,7 +99,7 @@ logical units (854 or 640 wide, 480 tall): lay out from it, never from the outpu
 ## How the widgets work
 
 - **Immediate:** each frame the title draws what it shows from its own state (which tab, which row, what is on). The
-  widgets keep no list of what is on screen. What they animate (a sliding tab light, a scrolling list) they keep in small
+  widgets keep no list of what is on screen. What they animate (a scrolling row of tabs, a scrolling list) they keep in small
   state structures the title owns and passes in: `ui::TabsState`, `ui::ListState`. Keep one per widget, alive between
   frames (a member, not a local of the frame's function).
 - **Input is the title's:** the widgets draw; the title reads `gamepad::NextButtonEvent` and changes its state. Draw the

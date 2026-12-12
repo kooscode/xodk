@@ -40,7 +40,8 @@ A title that respects this runs at 60 fps with rich effects. One that treats the
    CPU-bound frame and the other way round.
 4. **Use what the SDK provides, never your own copy:** `xodk.hpp` APIs, SDL3, OpenGL, cglm-shaped maths in `xodk::math`, the
    bundled zlib, libpng, libjpeg and FreeType, the image and DDS loaders, the video decoder, the safe-save, INI, JSON and zip
-   modules. A second zlib or FreeType is a link error.
+   modules. A second zlib or FreeType is a link error. Menus, options, dialogs, lists and on-screen keyboards come from XODK
+   UI (`xodk::ui`, "Menus and tool screens" in section 5), skinned with its theme, never drawn by hand.
 5. **Compress textures, mipmap them, use power-of-two sides** (section 5 here).
 6. **16-bit colour first** (R5G6B5 with dithering) unless the picture truly needs 32: it halves bandwidth and framebuffer memory.
 7. **Draw opaque things front to back**, sky last, so Z-cull rejects hidden pixels before they are textured.
@@ -345,6 +346,38 @@ and the root commands `doctor` prints (`/dev/uinput` for xemu's pad). Ask for th
   SDL or OpenGL ([`docs/ui.md`](docs/ui.md), `samples/ui/ui_gallery`). The canvas owns the GPU while it is open: a 3D
   title draws its menus with OpenGL instead.
 - Ports of OpenGL ES 1.1 code: `GLES/gl.h`. Expert work straight on the push buffer: `xodk::graphics::gpu`.
+
+**Menus and tool screens: XODK UI first.** Any screen that is not drawn with OpenGL or SDL's renderer (a title's start
+menu, options, save slots, a tool, a launcher, a 2D title made of menus) is built from XODK UI's widgets
+([`docs/ui.md`](docs/ui.md)), not drawn by hand: tabs, panels, box and round buttons, button hints, lists, trees, menus,
+radio buttons and choices, progress bars, lamps, dialogs, text boxes with the on-screen keyboard, and toasts already work
+with every controller, at 480p and 720p, for a few dozen triangles each. Writing a menu, a scrolling list or a keyboard
+again costs time and comes out worse.
+- **Start from the closest sample** and change it: `ui_menu` (a start screen), `ui_settings` (options in tabs), `ui_saves`
+  (a save manager), `ui_file_browser` (a tree and launching), `ui_text_editor` (editing lines on the keyboard),
+  `ui_network` (addresses, URLs and logins), `ui_fonts` (a TrueType font), `ui_gallery` (every widget).
+- **Make it the title's own with the theme, never by redrawing widgets.** Start from `ui::PlainTheme()`, change its
+  fields and pass it to `ui::Open(theme)` (or `ui::SetTheme`): the accent's five shades, the text colours, panel glass
+  and button plates, corner radii, glow strength, `capitals`, the tabs' label colours, the background (`NONE`,
+  `GRADIENT`, `GRID` or `PICTURE` with the title's own art), `scanlines` and `darkSides`, and the font: the built-in
+  Modern DOS 8x8 and 8x16, or the title's TrueType font (`canvas::LoadFontFile`). `ui_menu` (an orange accent),
+  `ui_fonts` (Orbitron in every widget) and XODK Dash (`DashTheme` in `tools/xodk_dash/screen.cpp`: green glass, a grid,
+  scanlines) are three looks from one set of widgets. Work the look out with the person, like a 3D title's.
+- **The frame:** take the gamepad events (`gamepad::NextButtonEvent`), `ui::BeginFrame()`, draw back to front,
+  `ui::EndFrame()` (it waits for the vertical blank). The widgets are immediate: the title keeps its state (which tab,
+  which row) and the small state structures (`ui::TabsState`, `ui::ListState`, `ui::MenuState`, `ui::TextBoxState`,
+  `ui::KeyboardState`) alive between frames, never as locals of the frame.
+- **Lay out in logical units** from `ui::GetScreenArea()` (854 x 480, squeezed into 640 x 480 at 480p), never in pixels,
+  and screenshot every screen at 480p and 720p. Content that slides or scrolls stays inside its panel with
+  `ui::ClipScope`.
+- **Short tools need no loop:** `ui::Ask`, `ui::Notify` and `ui::Wait` run their dialog's frames; `ui::Screen` adds a
+  heading and printed lines (`Print`, `Choose`, `WaitForButton`).
+- **Text entry:** a `ui::TextBoxState` typed with `ui::OpenKeyboard` (layouts `TEXT`, `EMAIL`, `URL`, `NUMBER`, `IPV4`)
+  and `ui::PressKeyboard`.
+- **Leaving:** `ui::PlayLaunch("STARTING " + name)`, then `title::LaunchTitle`; the controllers are stopped for the
+  next title by themselves. A menu that starts tools and wants them back uses `title::LaunchTitleAndReturn`.
+- **The one limit:** the canvas owns the GPU while it is open, so a title whose play is drawn with OpenGL or SDL's
+  renderer draws its in-game menus and HUD with those (`gl::PrintString` for text).
 
 **Set up the context for speed** (SDL GL attributes before the window; [`docs/opengl.md`](docs/opengl.md), "Context attributes"):
 - `SDL_GL_RED_SIZE`/`GREEN`/`BLUE` 5/6/5 for 16-bit colour; depth 16 with no stencil for Z16, or 24 with 8 of stencil for Z24S8
