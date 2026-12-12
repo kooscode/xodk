@@ -352,7 +352,7 @@ void UseObjectLinear()
 }
 
 // The eye plane is taken through the inverse of the model-view matrix of its time: x shifted by 64.
-void UseEyeLinearAtShiftedModelView()
+void UseShiftedEyeLinear()
 {
     glTranslatef(64.0f, 0.0f, 0.0f);
     glTexGenfv(GL_S, GL_EYE_PLANE, S_PLANE);
@@ -381,7 +381,8 @@ void UseReflectionMap()
     UseGeneration(GL_R, GL_REFLECTION_MAP);
 }
 
-void UseObjectLinearUnderHalfTextureMatrix()
+// UseObjectLinear under a texture matrix that halves s and t.
+void UseHalvedObjectLinear()
 {
     UseObjectLinear();
     glMatrixMode(GL_TEXTURE);
@@ -545,13 +546,13 @@ const Variant VARIANTS[] = {
     // Each generation mode on the enabled stage.
     {"object linear s = x / 640, t = y / 480, stage 0 enabled", UseObjectLinear, ShowStage0Enabled, DrawFullScreen,
      {{320, 120, 128, 64, -1}, {160, 360, 64, 192, -1}}, 2},
-    {"eye linear s, plane taken at a model-view shifted by 64, stage 0 enabled", UseEyeLinearAtShiftedModelView, ShowStage0Enabled, DrawFullScreen,
+    {"eye linear s, plane taken at a model-view shifted by 64, stage 0 enabled", UseShiftedEyeLinear, ShowStage0Enabled, DrawFullScreen,
      {{320, 240, 102, -1, -1}}, 1},
     {"normal map, normal (0.6, 0.8, 0), stage 0 enabled", UseNormalMap, ShowStage0Enabled, DrawFullScreen, {{320, 240, 153, 204, 0}}, 1},
     {"sphere map at eye depth -0.5, stage 0 enabled", UseSphereMap, ShowStage0Enabled, DrawPatchesAtHalfDepth, {SphereMapAt(320, 240), SphereMapAt(100, 400)},
      2},
     {"reflection map at eye depth -0.5, stage 0 enabled", UseReflectionMap, ShowStage0Enabled, DrawPatchesAtHalfDepth, {ReflectionMapAt(320, 240)}, 1},
-    {"object linear under a texture matrix scaling s and t by 0.5, stage 0 enabled", UseObjectLinearUnderHalfTextureMatrix, ShowStage0Enabled,
+    {"object linear under a texture matrix scaling s and t by 0.5, stage 0 enabled", UseHalvedObjectLinear, ShowStage0Enabled,
      DrawFullScreen, {{320, 120, 64, 32, -1}}, 1},
     {"object linear on s, t, r (0.25) and q (1), stage 0 enabled", UseObjectLinearOnAllFour, ShowStage0Enabled, DrawFullScreen, {{320, 120, 128, 64, 64}},
      1},

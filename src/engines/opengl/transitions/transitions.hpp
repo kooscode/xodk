@@ -20,11 +20,11 @@
 //     }
 //
 // From the title that started this one: video::TakePreviousTitleFrame before the window (docs/system.md), then
-// SetOldScreenFromPreviousTitle once the transition is made, and video::ReleasePreviousTitleFrame.
+// SetPreviousTitleScreen once the transition is made, and video::ReleasePreviousTitleFrame.
 //
 // The progress is the title's to step, so the length (and pausing, or running backwards) is its choice. Effects with
 // random parts (melt, dust, shatter, explode) take a new pattern each time BeginOldScreen or
-// SetOldScreenFromPreviousTitle starts a transition, and keep it until the next one. A transition
+// SetPreviousTitleScreen starts a transition, and keep it until the next one. A transition
 // costs a full-screen layer or two of fill for most effects, a few thousand point sprites for the specks of
 // DUST_TO_DUST and EXPLODE_TO_PIXELS_AND_REASSEMBLE, and the two targets' memory: 7.2 MB at 720p, 2.4 MB at 640 x
 // 480, with one depth buffer for both.
@@ -83,7 +83,7 @@ void EndScreen(Transition *transition);
 
 // Takes frame (the previous title's last frame, video::TakePreviousTitleFrame, of any size and depth) as the old
 // screen, stretched over it. The pixels are copied: release the frame afterwards. False when there is no GPU memory.
-[[nodiscard]] bool SetOldScreenFromPreviousTitle(Transition *transition, const video::PreviousTitleFrame &frame);
+[[nodiscard]] bool SetPreviousTitleScreen(Transition *transition, const video::PreviousTitleFrame &frame);
 
 // Draws the effect's frame at progress into the window, from 0 (the old screen) to 1 (the new one), over the whole of
 // it. Call it after EndScreen and before the swap; every GL state the title set is as it was afterwards. Does nothing

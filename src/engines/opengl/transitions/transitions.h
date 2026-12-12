@@ -45,7 +45,7 @@ void xodk_gl_destroy_transition(xodk_gl_transition *transition);
 void xodk_gl_begin_old_screen(xodk_gl_transition *transition);
 void xodk_gl_begin_new_screen(xodk_gl_transition *transition);
 void xodk_gl_end_screen(xodk_gl_transition *transition);
-bool xodk_gl_set_old_screen_from_previous_title(xodk_gl_transition *transition, const xodk_video_previous_title_frame *frame);
+bool xodk_gl_set_previous_title_screen(xodk_gl_transition *transition, const xodk_video_previous_title_frame *frame);
 void xodk_gl_draw_transition(xodk_gl_transition *transition, xodk_gl_transition_effect effect, float progress);
 
 #ifdef __cplusplus

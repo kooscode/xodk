@@ -105,7 +105,7 @@ void CopyShownCurrentDirectory(char *directory)
 // --- Resolving
 
 // Whether path is a kernel path or a "\\" path, which are kept as they are.
-bool IsKeptAsGiven(const char *path)
+bool IsRawPath(const char *path)
 {
     return strncmp(path, "\\??\\", 4) == 0 || strncmp(path, "\\Device", 7) == 0 || (IsSeparator(path[0]) && IsSeparator(path[1]));
 }
@@ -171,7 +171,7 @@ bool ResolvePath(const char *path, char *result)
         SetLastError(ERROR_PATH_NOT_FOUND);
         return false;
     }
-    if (IsKeptAsGiven(path))
+    if (IsRawPath(path))
         return CopyWithBackslashes(path, result);
 
     // The path joined to what it is relative to, before "." and ".." are taken out.

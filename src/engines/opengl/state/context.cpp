@@ -224,7 +224,7 @@ void FreeObjects(Context &context)
         if (entry.second)
             FreeBuffer(context, *entry.second);
     }
-    FreeWhenUnused(context, objects.sharedPaletteUse, objects.sharedPalette.memory);
+    FreeAfterUse(context, objects.sharedPaletteUse, objects.sharedPalette.memory);
     objects.sharedPalette = Palette{};
     FreeFramebuffers(context);
 }

@@ -230,7 +230,7 @@ int main()
     // Started by this title's relaunch: its effect, length and next scene. Started by anything else that left its last
     // frame (XODK Dash): dust to dust.
     if (havePrevious) {
-        transitioning = gl::SetOldScreenFromPreviousTitle(transition, previous);
+        transitioning = gl::SetPreviousTitleScreen(transition, previous);
         video::ReleasePreviousTitleFrame();
         playing = relaunched ? static_cast<gl::TransitionEffect>(relaunch.effect) : gl::TransitionEffect::DUST_TO_DUST;
         progress = 0.0f;

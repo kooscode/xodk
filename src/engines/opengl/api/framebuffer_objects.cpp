@@ -330,7 +330,7 @@ extern "C" void APIENTRY glDeleteRenderbuffersEXT(GLsizei count, const GLuint *n
             continue;
         if (RenderbufferObject *renderbuffer = found->second.get()) {
             DetachRenderbuffer(*context, *renderbuffer);
-            FreeWhenUnused(*context, renderbuffer->use, renderbuffer->memory);
+            FreeAfterUse(*context, renderbuffer->use, renderbuffer->memory);
         }
         framebuffers.renderbuffers.erase(found);
     }

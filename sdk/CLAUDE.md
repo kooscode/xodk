@@ -464,7 +464,7 @@ indices stay below 65 536 per draw.
 | video | `xodk::media::video`: full screen with sound, or frame by frame into a texture | [`docs/media.md`](docs/media.md) |
 | saves | `xodk::console::saves` (dashboard-listed saves) with `xodk::runtime::files::safe_save` (power-cut safe) | [`docs/system.md`](docs/system.md), [`docs/files.md`](docs/files.md) |
 | settings files | `xodk::runtime::files::ini` and `json` | [`docs/files.md`](docs/files.md) |
-| a transition from one screen to the next, or from the title that started this one | `<xodk/graphics/gl/transitions.hpp>`: `gl::CreateTransition` once, the scenes drawn between `gl::BeginOldScreen`/`BeginNewScreen` and `EndScreen` (or `SetOldScreenFromPreviousTitle` after `video::TakePreviousTitleFrame` before the mode is set), `gl::DrawTransition` | [`docs/opengl.md`](docs/opengl.md), [`docs/system.md`](docs/system.md) |
+| a transition from one screen to the next, or from the title that started this one | `<xodk/graphics/gl/transitions.hpp>`: `gl::CreateTransition` once, the scenes drawn between `gl::BeginOldScreen`/`BeginNewScreen` and `EndScreen` (or `SetPreviousTitleScreen` after `video::TakePreviousTitleFrame` before the mode is set), `gl::DrawTransition` | [`docs/opengl.md`](docs/opengl.md), [`docs/system.md`](docs/system.md) |
 | network | POSIX or Winsock sockets, `xodk::network`, TLS and HTTPS | [`docs/networking.md`](docs/networking.md) |
 
 ## 9. Porting existing code

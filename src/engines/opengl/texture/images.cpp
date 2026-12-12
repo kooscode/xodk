@@ -106,7 +106,7 @@ bool IsStoredLinearly(GLenum target, uint32_t width, uint32_t height, Storage st
 // Replaces the texture's storage with replacement; the old memory is freed once the GPU is done with it.
 void ReplaceStorage(Context &context, TextureObject &texture, const TextureStorage &replacement)
 {
-    FreeWhenUnused(context, texture.use, texture.storage.memory);
+    FreeAfterUse(context, texture.use, texture.storage.memory);
     texture.use = GpuUse{};
     texture.storage = replacement;
     // A framebuffer object drawing into the texture draws into the new memory.
@@ -709,8 +709,8 @@ std::vector<uint8_t> ReadCompressedImage(Context &context, TextureObject &textur
 
 void FreeTexture(Context &context, TextureObject &texture)
 {
-    FreeWhenUnused(context, texture.use, texture.storage.memory);
-    FreeWhenUnused(context, texture.paletteUse, texture.palette.memory);
+    FreeAfterUse(context, texture.use, texture.storage.memory);
+    FreeAfterUse(context, texture.paletteUse, texture.palette.memory);
     texture.storage = TextureStorage{};
     texture.palette = Palette{};
 }
@@ -731,7 +731,7 @@ bool WritePalette(Context &context, Palette &palette, GpuUse &use, GLsizei size,
             std::memcpy(memory, palette.memory, PALETTE_BYTES);
         else
             std::memset(memory, 0, PALETTE_BYTES);
-        FreeWhenUnused(context, use, palette.memory);
+        FreeAfterUse(context, use, palette.memory);
         use = GpuUse{};
         palette.memory = memory;
     }

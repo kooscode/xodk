@@ -300,7 +300,7 @@ void WriteTextureStages(Context &context, uint32_t stages, gpu::PushBuffer &push
         auto unit = static_cast<uint32_t>(stage);
         if (!sampled) {
             // A texture shader stage that samples nothing (emit/emit_combiners.h).
-            if (TextureShaderRunsStageWithoutTexture(context, stage))
+            if (IsTexturelessShaderStage(context, stage))
                 WriteStageWithoutTexture(context, unit, push);
             else
                 push.SetTextureControl0(unit, false, 0, 0);

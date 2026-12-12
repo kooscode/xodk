@@ -62,6 +62,12 @@ These are interfaces other code is written against; XODK implements them under t
   status the caller must look at (`[[nodiscard]]`): `bool`, an `enum class` result, or a `std::optional`/pointer that is empty on failure, never an
   exception across the public API (§1). A result enum has a `Describe...` function beside it that names each value for logs and screens
   (`DescribeMountResult`), as OXOS does (`shared/video_player/video_player.h`).
+- **A name is a label, never a sentence:** the verb and what it acts on, plus at most a qualifier (`MountDrive`, `CheckDisc`,
+  `DrawFrameOverlay`). No articles (`A`, `An`, `The`, `Its`), no `Is`/`Are`/`Does` after the first word (a check starts with
+  `Is` or `Has`: `IsOpen`), no clauses (`...When...`, `...Unless...`, `...AndThen...`). What the function or test shows goes
+  in the comment above it.
+- A test function: one to four words naming what is tested after `Test` (`TestVideoModeHint`, `TestGuardPage`,
+  `TestDirtyFlag`), never a sentence. The comment above it says what the test shows.
 - Types and classes: PascalCase (`Voice`, `PushBuffer`, `TextureFormat`).
 - Data members: camelCase, no prefix or suffix (`buffer`, `readPosition`), as in OXOS's helper classes.
 - Local variables and parameters: camelCase, short when the scope is short.

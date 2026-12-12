@@ -266,9 +266,9 @@ extern "C" void xodk_gl_end_screen(xodk_gl_transition *transition)
     gl::EndScreen(reinterpret_cast<gl::Transition *>(transition));
 }
 
-extern "C" bool xodk_gl_set_old_screen_from_previous_title(xodk_gl_transition *transition, const xodk_video_previous_title_frame *frame)
+extern "C" bool xodk_gl_set_previous_title_screen(xodk_gl_transition *transition, const xodk_video_previous_title_frame *frame)
 {
-    return gl::SetOldScreenFromPreviousTitle(reinterpret_cast<gl::Transition *>(transition), *reinterpret_cast<const video::PreviousTitleFrame *>(frame));
+    return gl::SetPreviousTitleScreen(reinterpret_cast<gl::Transition *>(transition), *reinterpret_cast<const video::PreviousTitleFrame *>(frame));
 }
 
 extern "C" void xodk_gl_destroy_transition(xodk_gl_transition *transition)

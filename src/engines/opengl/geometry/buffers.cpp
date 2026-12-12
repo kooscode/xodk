@@ -24,7 +24,7 @@ bool RenewMemory(Context &context, BufferObject &buffer)
         if (memory == nullptr)
             return false;
     }
-    FreeWhenUnused(context, buffer.use, buffer.memory);
+    FreeAfterUse(context, buffer.use, buffer.memory);
     buffer.use = GpuUse{};
     buffer.memory = memory;
     return true;
@@ -150,7 +150,7 @@ void UnmapBuffer(Context &context, BufferObject &buffer)
 
 void FreeBuffer(Context &context, BufferObject &buffer)
 {
-    FreeWhenUnused(context, buffer.use, buffer.memory);
+    FreeAfterUse(context, buffer.use, buffer.memory);
     buffer.memory = nullptr;
     buffer.copy.clear();
     buffer.size = 0;

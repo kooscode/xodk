@@ -519,7 +519,7 @@ bool DrawIntoTexture(GLuint name, const std::function<void(uint32_t width, uint3
     return true;
 }
 
-bool SurfaceIsComplete(Context &context)
+bool IsSurfaceComplete(Context &context)
 {
     const FramebufferObject *bound = context.framebuffers->bound;
     if (bound == nullptr || FramebufferStatus(*bound) == GL_FRAMEBUFFER_COMPLETE_EXT)
@@ -605,7 +605,7 @@ bool DefineRenderbuffer(Context &context, RenderbufferObject &renderbuffer, GLen
         RecordError(context, GL_INVALID_ENUM);
         return false;
     }
-    FreeWhenUnused(context, renderbuffer.use, renderbuffer.memory);
+    FreeAfterUse(context, renderbuffer.use, renderbuffer.memory);
     renderbuffer.use = GpuUse{};
     renderbuffer.memory = nullptr;
     renderbuffer.stencilContent = StencilContent{};
@@ -664,7 +664,7 @@ void FreeFramebuffers(Context &context)
     FramebufferState &framebuffers = *context.framebuffers;
     for (auto &entry : framebuffers.renderbuffers) {
         if (entry.second)
-            FreeWhenUnused(context, entry.second->use, entry.second->memory);
+            FreeAfterUse(context, entry.second->use, entry.second->memory);
     }
     framebuffers.renderbuffers.clear();
     framebuffers.framebuffers.clear();

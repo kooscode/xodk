@@ -361,7 +361,7 @@ constexpr uint32_t DEBUG_7_SURFACE_WRITE_CHECK = 0x00000800;
 uint32_t savedDebug7 = 0;
 
 // Every channel off sent directly (past the GL core), with DEBUG_7 bit 11 cleared: it must draw nothing without an error.
-void MaskEveryChannelWithoutWriteCheck()
+void MaskAllChannels()
 {
     WaitForGpu();
     savedDebug7 = GraphicsDebug7();
@@ -426,7 +426,7 @@ constexpr Variant VARIANTS[] = {
     {"minimal vertex program instead of fixed function", LoadScreenSpaceProgram, UseScreenSpaceProgram, DrawImmediate, nullptr},
     {"check, colour writes masked off but alpha (must be no)", nullptr, MaskColorWritesButAlpha, DrawImmediate, nullptr},
     {"every channel masked through GL, no depth writes: skipped (must be no)", MaskEveryChannelThroughGl, nullptr, DrawImmediate, UnmaskChannels, true},
-    {"every channel masked directly, DEBUG_7 bit 11 cleared (must be no)", nullptr, MaskEveryChannelWithoutWriteCheck, DrawImmediate, RestoreWriteCheck,
+    {"every channel masked directly, DEBUG_7 bit 11 cleared (must be no)", nullptr, MaskAllChannels, DrawImmediate, RestoreWriteCheck,
      true},
     {"depth-only pass, every channel masked, depth writes on (must be no)", UseDepthOnlyPass, nullptr, DrawImmediate, EndDepthOnlyPass, true},
 };

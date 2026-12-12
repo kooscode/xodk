@@ -71,7 +71,7 @@ void WaitUntilUnused(Context &context, GpuUse &use)
         debug::output::Print("OpenGL: the GPU did not finish with an object's memory within %u ms\n", USE_TIMEOUT_MILLISECONDS);
 }
 
-void FreeWhenUnused(Context &context, GpuUse &use, void *memory)
+void FreeAfterUse(Context &context, GpuUse &use, void *memory)
 {
     if (memory != nullptr) {
         uint32_t fence = FenceOf(context, use);

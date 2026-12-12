@@ -28,7 +28,7 @@ uint32_t FenceUses(Context &context);
 void WaitUntilUnused(Context &context, GpuUse &use);
 
 // Frees GPU memory of an object whose use is use once the GPU is done with it, and forgets the use; null does nothing.
-void FreeWhenUnused(Context &context, GpuUse &use, void *memory);
+void FreeAfterUse(Context &context, GpuUse &use, void *memory);
 
 // An object with use goes away: it is no longer waiting for a fence.
 void ForgetUse(Context &context, GpuUse &use);

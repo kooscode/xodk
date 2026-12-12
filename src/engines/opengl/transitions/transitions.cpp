@@ -95,7 +95,7 @@ struct Transition {
     Target blocks;
     // The depth buffer the old and new targets share.
     GLuint depth = 0;
-    // The previous title's frame, when it is the old screen (SetOldScreenFromPreviousTitle).
+    // The previous title's frame, when it is the old screen (SetPreviousTitleScreen).
     ScreenTexture previousTitle;
     bool oldIsPreviousTitle = false;
     // The soft round spot each point sprite is drawn with.
@@ -113,7 +113,7 @@ struct Transition {
     std::vector<PatchCorner> patches;
     std::vector<SolidCorner> solids;
     // Mixed into every random choice of the effects: new for each transition (BeginOldScreen,
-    // SetOldScreenFromPreviousTitle), so no two look the same, and fixed while it plays, so any frame can be drawn again.
+    // SetPreviousTitleScreen), so no two look the same, and fixed while it plays, so any frame can be drawn again.
     uint32_t seed = 0;
     // The title's state while the transition draws.
     std::unique_ptr<State> saved;
@@ -1324,7 +1324,7 @@ void EndScreen(Transition *transition)
     BindTarget(*transition, nullptr);
 }
 
-bool SetOldScreenFromPreviousTitle(Transition *transition, const video::PreviousTitleFrame &frame)
+bool SetPreviousTitleScreen(Transition *transition, const video::PreviousTitleFrame &frame)
 {
     Context *context = CurrentContext();
     if (transition == nullptr || context == nullptr || context->immediate.inside || frame.pixels == nullptr || frame.width <= 0 || frame.height <= 0)

@@ -25,7 +25,7 @@ DisplayListState &ListsOf(Context &context)
 void FreeList(Context &context, DisplayList &list)
 {
     for (std::unique_ptr<StoredGeometry> &geometry : list.geometry)
-        FreeWhenUnused(context, geometry->use, geometry->memory);
+        FreeAfterUse(context, geometry->use, geometry->memory);
     list.geometry.clear();
     list.commands.clear();
 }

@@ -44,7 +44,7 @@ void ApplyTextureShaders(const Context &context, shader::PixelSetup &setup)
     }
 }
 
-bool TextureShaderRunsStageWithoutTexture(const Context &context, int stage)
+bool IsTexturelessShaderStage(const Context &context, int stage)
 {
     if (!context.state.textureShaders.enabled)
         return false;

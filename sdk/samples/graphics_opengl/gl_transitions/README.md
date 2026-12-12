@@ -11,7 +11,7 @@ pixelate, smear, ripple, swirl, dust to dust, shatter and reassemble, and explod
   two.
 - **Across a relaunch:** the title starts itself again with the effect in its launch data. Its last frame stays on
   screen through the reboot; the new run takes it with `video::TakePreviousTitleFrame` before its window and plays the
-  effect from it (`gl::SetOldScreenFromPreviousTitle`).
+  effect from it (`gl::SetPreviousTitleScreen`).
 - **From XODK Dash:** the dash's last frame turns to dust that blows away as the sample's dust blows in.
 
 **Controls:** up and down choose an effect, left and right its length (0.3 to 5 s), X plays it here, A relaunches with it, Y held pauses a transition, BACK (or

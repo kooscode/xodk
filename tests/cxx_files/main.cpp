@@ -215,7 +215,7 @@ void CheckOpeningNames()
 }
 
 // The example in <xodk/console/saves.hpp>, as it is written there.
-void WriteProfileAsTheExampleDoes(const char *data, std::size_t size)
+void WriteProfileExample(const char *data, std::size_t size)
 {
     std::string folder;
     if (saves::OpenSave("Profile", &folder) == saves::SaveResult::SUCCESS)
@@ -225,7 +225,7 @@ void WriteProfileAsTheExampleDoes(const char *data, std::size_t size)
 void CheckSavesExample()
 {
     constexpr char PROFILE[] = "profile data";
-    WriteProfileAsTheExampleDoes(PROFILE, sizeof(PROFILE));
+    WriteProfileExample(PROFILE, sizeof(PROFILE));
     std::string folder;
     bool opened = saves::OpenSave("Profile", &folder) == saves::SaveResult::SUCCESS;
     std::error_code error;

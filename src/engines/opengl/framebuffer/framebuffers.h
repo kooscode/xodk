@@ -146,7 +146,7 @@ void TargetSurface(Context &context);
 
 // Whether draws and clears can go to the surface: false, with GL_INVALID_FRAMEBUFFER_OPERATION_EXT recorded, while the
 // bound framebuffer object is not complete.
-[[nodiscard]] bool SurfaceIsComplete(Context &context);
+[[nodiscard]] bool IsSurfaceComplete(Context &context);
 
 // Marks the bound framebuffer object's attachments as in use by the draw or clear about to be emitted.
 void MarkAttachmentsUsed(Context &context);

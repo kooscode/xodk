@@ -277,7 +277,7 @@ SDL_GL_SwapWindow(window);
   make the transition once and keep it.
 - The title steps the progress, so it picks the length: step it by the frame's time clamped to 0.1 s, so a pause does
   not skip the effect.
-- From the previous title: `video::TakePreviousTitleFrame` before the window, then `SetOldScreenFromPreviousTitle` and
+- From the previous title: `video::TakePreviousTitleFrame` before the window, then `SetPreviousTitleScreen` and
   `video::ReleasePreviousTitleFrame` ([system](system.md)).
 - Every GL state the title set is as it was after it. `samples/graphics_opengl/gl_transitions` plays each one.
 

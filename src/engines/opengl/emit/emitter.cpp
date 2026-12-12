@@ -452,7 +452,7 @@ bool CountsPixelsOnly(const Context &context)
 
 bool SurfaceAcceptsDraws(Context &context)
 {
-    if (!SurfaceIsComplete(context))
+    if (!IsSurfaceComplete(context))
         return false;
     SurfaceRectangle clip = DrawClipRectangle(context);
     return clip.width != 0 && clip.height != 0 && !DrawWritesNothing(context);
@@ -461,7 +461,7 @@ bool SurfaceAcceptsDraws(Context &context)
 // The clear values go in the block that clears: the driver's software methods overwrite them.
 void Clear(Context &context, GLbitfield mask)
 {
-    if (!SurfaceIsComplete(context))
+    if (!IsSurfaceComplete(context))
         return;
     if (context.surface.swizzled || context.surface.colorStandIn) {
         ClearByDrawing(context, mask);

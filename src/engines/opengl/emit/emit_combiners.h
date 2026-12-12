@@ -36,7 +36,7 @@ void WritePixelPipeline(const Context &context, gpu::PushBuffer &push);
 
 // Whether the texture shader runs stage without a texture (pass-through, cull, dot product, depth replace), so it must be
 // enabled with one it never samples (the NV2A runs a stage only while it is enabled).
-[[nodiscard]] bool TextureShaderRunsStageWithoutTexture(const Context &context, int stage);
+[[nodiscard]] bool IsTexturelessShaderStage(const Context &context, int stage);
 
 // Whether the texture shader has stage (not NONE), so the clip planes leave it alone.
 [[nodiscard]] bool TextureShaderUsesStage(const Context &context, int stage);

@@ -477,7 +477,7 @@ void CheckStencilBehindNearer(const Target &target)
 
 // Stencil written on the left by a draw stays through glClear(GL_DEPTH_BUFFER_BIT), which XODK clears with the stencil
 // only while no draw has written it.
-void CheckStencilKeptByDepthClear(const Target &target)
+void CheckStencilAfterDepthClear(const Target &target)
 {
     BeginScene(target);
     glEnable(GL_STENCIL_TEST);
@@ -617,7 +617,7 @@ void CheckScenes(const Target &target, const Target &other)
         return;
     CheckStencil(target);
     CheckStencilBehindNearer(target);
-    CheckStencilKeptByDepthClear(target);
+    CheckStencilAfterDepthClear(target);
 }
 
 // More depth renderbuffers than spare tiles, made, drawn, deleted and made again: each draws right, tiled or not.

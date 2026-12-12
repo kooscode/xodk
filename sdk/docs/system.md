@@ -31,7 +31,7 @@ the stock dashboard does, as long as the GPU still runs when it calls `title::La
 OpenGL context or `gpu::Initialize` up until then). Titles that set a video mode free it. SDL windows, OpenGL contexts and the GPU keep the
 picture on screen until their first frame, so a title starts without a black screen in between.
 
-To play a transition from it (`gl::SetOldScreenFromPreviousTitle`, [OpenGL](opengl.md)) or use it otherwise, take it
+To play a transition from it (`gl::SetPreviousTitleScreen`, [OpenGL](opengl.md)) or use it otherwise, take it
 before `video::SetMode` or SDL's window:
 
 ```cpp

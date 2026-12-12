@@ -1549,7 +1549,7 @@ void TestPlaying(const char *path, uint32_t expectedFrames)
 }
 
 // shouldStop for the stop test: true once a second has gone by.
-bool StopAfterASecond(void *context)
+bool StopAfterOneSecond(void *context)
 {
     return MillisecondsSince(*static_cast<Clock::time_point *>(context)) >= 1000.0;
 }
@@ -1563,7 +1563,7 @@ void TestStopping()
     }
     Clock::time_point started = Clock::now();
     video::PlayOptions options;
-    options.shouldStop = StopAfterASecond;
+    options.shouldStop = StopAfterOneSecond;
     options.context = &started;
     options.logStatistics = false;
     video::PlayResult result = video::Play(*clip, options);

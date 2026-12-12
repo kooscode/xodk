@@ -83,7 +83,7 @@ void DrawPixelsNow(Context &context, GLsizei width, GLsizei height, GLenum forma
 {
     const State &state = context.state;
     const RasterState &raster = state.raster;
-    if (!raster.valid || width == 0 || height == 0 || pixels == nullptr || !SurfaceIsComplete(context))
+    if (!raster.valid || width == 0 || height == 0 || pixels == nullptr || !IsSurfaceComplete(context))
         return;
     std::optional<InternalFormat> internal = FindInternalFormat(GL_RGBA8, format, type, false);
     if (!internal)
