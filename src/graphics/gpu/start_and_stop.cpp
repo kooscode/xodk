@@ -434,6 +434,8 @@ InitializeResult CreateFramebuffers(const video::VideoMode &mode)
     driver.surfaceFormat = 0x100 | (driver.depthFormat << 4) | driver.colorFormat;
     driver.width = mode.width;
     driver.height = mode.height;
+    driver.targetWidth = mode.width;
+    driver.targetHeight = mode.height;
 
     SurfaceLayout color = LayoutFor((colorBits * driver.width) >> 3);
     driver.pitch = color.pitch;

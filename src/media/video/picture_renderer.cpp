@@ -318,7 +318,12 @@ void PictureRenderer::Draw(const PictureArea &source, const Rectangle &target, u
         .SetCullFaceEnabled(false)
         .SetFogEnabled(false)
         .SetColorMask(gpu::COLOR_MASK_RED | gpu::COLOR_MASK_GREEN | gpu::COLOR_MASK_BLUE | gpu::COLOR_MASK_ALPHA)
-        .SetControl0(true, false, true, true, false);
+        .SetControl0(true, false, true, true, false)
+        // The window clip covers the whole target (its maximum is inclusive): another client leaves its own, the
+        // screen's for OpenGL and the canvas, which would cut a texture larger than the screen (DrawFrameToTexture).
+        .Method(NV097_SET_WINDOW_CLIP_TYPE, 0)
+        .Method(NV097_SET_WINDOW_CLIP_HORIZONTAL, (targetWidth - 1) << 16)
+        .Method(NV097_SET_WINDOW_CLIP_VERTICAL, (targetHeight - 1) << 16);
     // The vertices come inline: no vertex arrays.
     for (uint32_t attribute = 0; attribute < VERTEX_ATTRIBUTES; attribute++)
         push.SetVertexArrayFormat(static_cast<gpu::VertexAttribute>(attribute), gpu::VertexFormat::FLOAT, 0, 0);

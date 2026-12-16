@@ -236,7 +236,8 @@ struct RenderTarget {
 // The back buffer as a RenderTarget (with the GPU's depth-stencil buffer, or none when it has none).
 [[nodiscard]] RenderTarget GetBackBufferTarget();
 
-// The viewport: pixels x to x + width, y to y + height, depth zNear to zFar (0 to 1).
+// The viewport: pixels x to x + width, y to y + height of the current render target (cut to its size), depth zNear to
+// zFar (0 to 1).
 void SetViewport(int x, int y, int width, int height, float zNear, float zFar);
 
 // Fills a rectangle of the target with color (A8R8G8B8; converted to the framebuffer's format).

@@ -176,6 +176,9 @@ struct DriverState {
     // Whether the render target set last has a depth-stencil buffer (ClearDepthStencil and FillDepthStencil skip it
     // otherwise, since the colour buffer stands in for it).
     bool targetHasDepthStencil = true;
+    // The size of the render target set last (the screen's until one is set): SetViewport keeps the viewport inside it.
+    uint32_t targetWidth = 0;
+    uint32_t targetHeight = 0;
     float depthScale = 0;
     float globalScale = 1;
     int frontIndex = 0;

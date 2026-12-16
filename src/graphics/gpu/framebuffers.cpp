@@ -236,6 +236,8 @@ bool SetRenderTarget(const RenderTarget &target)
         .Method(NV097_SET_SURFACE_FORMAT, format);
     EndPush(push);
     driver.targetHasDepthStencil = hasDepthStencil;
+    driver.targetWidth = target.width;
+    driver.targetHeight = target.height;
     return true;
 }
 
@@ -312,17 +314,18 @@ void TargetExtraBuffer(int index)
         debug::screen::Print("GPU: extra buffer %d is not a valid render target\n", index);
 }
 
-// The viewport transform maps clip space to pixel centres (the 0.53125 offset) and depth to the depth buffer's range.
+// The viewport transform maps clip space to pixel centres (the 0.53125 offset) and depth to the depth buffer's range,
+// within the render target set last: a texture target larger than the screen takes a viewport larger than the screen.
 void SetViewport(int x, int y, int width, int height, float zNear, float zFar)
 {
     if (x < 0)
         x = 0;
     if (y < 0)
         y = 0;
-    if (x + width > static_cast<int>(driver.width))
-        width = static_cast<int>(driver.width) - x;
-    if (y + height > static_cast<int>(driver.height))
-        height = static_cast<int>(driver.height) - y;
+    if (x + width > static_cast<int>(driver.targetWidth))
+        width = static_cast<int>(driver.targetWidth) - x;
+    if (y + height > static_cast<int>(driver.targetHeight))
+        height = static_cast<int>(driver.targetHeight) - y;
     float left = 0.53125f + static_cast<float>(x);
     float top = 0.53125f + static_cast<float>(y);
     float halfWidth = 0.5f * static_cast<float>(width);
