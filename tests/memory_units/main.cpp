@@ -5,7 +5,7 @@
 // unit is found and its size read, its FATX volume's folders list and a 1 MB file in scattered clusters reads back
 // byte for byte, sectors written at the end of the unit read back and are put back as they were, and reads past the
 // end, of missing files and above a size limit are refused. On a console, a unit that is not the test image skips the
-// checks of its files. Prints "memory_units: PASS/FAIL/SKIP ..." per check and "memory_units: done, N passed, M failed,
+// checks of its files and is never written. Prints "memory_units: PASS/FAIL/SKIP ..." per check and "memory_units: done, N passed, M failed,
 // K skipped".
 
 #include "test_status.hpp"
@@ -153,7 +153,8 @@ void CheckUnit(memory_units::MemoryUnit unit)
     read = memory_units::ReadFile(unit.id, "\\OMOS\\missing.bin", BIOS_BYTES, &contents);
     Check(read == memory_units::ReadFileResult::NOT_FOUND, "a missing file", memory_units::DescribeReadFileResult(read));
 
-    // The last 40 sectors (more than one command's 32): written, read back, then put back.
+    // The last 40 sectors (more than one command's 32): written, read back, then put back. Only on the test image: on
+    // any other unit (a player's, on a console) they may hold part of a save, so nothing is written there.
     constexpr uint32_t COUNT = 40;
     uint32_t first = unit.sectorCount - COUNT;
     std::vector<uint8_t> original(COUNT * memory_units::SECTOR_BYTES);
@@ -164,33 +165,41 @@ void CheckUnit(memory_units::MemoryUnit unit)
     memory_units::AccessResult result = memory_units::ReadSectors(unit.id, first, COUNT, original.data());
     Check(result == memory_units::AccessResult::SUCCESS, "reading the last sectors", memory_units::DescribeAccessResult(result));
     Check(!memory_units::IsLayoutFoundBySearch(unit.id), "a unit in the console's layout is not found by search");
-    result = memory_units::WriteSectors(unit.id, first, COUNT, written.data());
-    Check(result == memory_units::AccessResult::SUCCESS, "writing them", memory_units::DescribeAccessResult(result));
-    result = memory_units::ReadSectors(unit.id, first, COUNT, back.data());
-    Check(result == memory_units::AccessResult::SUCCESS && back == written, "they read back as written",
-          std::string(memory_units::DescribeAccessResult(result)) + ", " + DescribeSectors(back, written, original));
-    if (back != written) {
-        // A unit that stores its writes late reads them back after a pause.
-        std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (!holdsImage) {
+        skipped++;
+        status::Report(status::Verdict::SKIP, "memory_units: SKIP the writes (not the test image: nothing is written to it)\n");
+    } else if (result != memory_units::AccessResult::SUCCESS) {
+        // Without the sectors as they were, they could not be put back: nothing is written.
+        std::printf("memory_units: nothing written, as the last sectors could not be read first\n");
+    } else {
+        result = memory_units::WriteSectors(unit.id, first, COUNT, written.data());
+        Check(result == memory_units::AccessResult::SUCCESS, "writing them", memory_units::DescribeAccessResult(result));
         result = memory_units::ReadSectors(unit.id, first, COUNT, back.data());
-        std::printf("memory_units: read again after 1 s: %s, %s\n", memory_units::DescribeAccessResult(result),
-                    DescribeSectors(back, written, original).c_str());
+        Check(result == memory_units::AccessResult::SUCCESS && back == written, "they read back as written",
+              std::string(memory_units::DescribeAccessResult(result)) + ", " + DescribeSectors(back, written, original));
+        if (back != written) {
+            // A unit that stores its writes late reads them back after a pause.
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            result = memory_units::ReadSectors(unit.id, first, COUNT, back.data());
+            std::printf("memory_units: read again after 1 s: %s, %s\n", memory_units::DescribeAccessResult(result),
+                        DescribeSectors(back, written, original).c_str());
+        }
+        // One sector inside them: memory units erase whole blocks, so the sectors around it must survive the write.
+        constexpr uint32_t ONE = 30;
+        std::vector<uint8_t> expected = written;
+        for (size_t index = 0; index < memory_units::SECTOR_BYTES; index++)
+            expected[ONE * memory_units::SECTOR_BYTES + index] = static_cast<uint8_t>(index ^ 0xC3);
+        result = memory_units::WriteSectors(unit.id, first + ONE, 1, expected.data() + ONE * memory_units::SECTOR_BYTES);
+        if (result == memory_units::AccessResult::SUCCESS)
+            result = memory_units::ReadSectors(unit.id, first, COUNT, back.data());
+        Check(result == memory_units::AccessResult::SUCCESS && back == expected, "one sector written among them leaves the others",
+              std::string(memory_units::DescribeAccessResult(result)) + ", " + DescribeSectors(back, expected, written));
+        result = memory_units::WriteSectors(unit.id, first, COUNT, original.data());
+        Check(result == memory_units::AccessResult::SUCCESS, "putting them back", memory_units::DescribeAccessResult(result));
+        result = memory_units::ReadSectors(unit.id, first, COUNT, back.data());
+        Check(result == memory_units::AccessResult::SUCCESS && back == original, "they are as they were",
+              std::string(memory_units::DescribeAccessResult(result)) + ", " + DescribeSectors(back, original, original));
     }
-    // One sector inside them: memory units erase whole blocks, so the sectors around it must survive the write.
-    constexpr uint32_t ONE = 30;
-    std::vector<uint8_t> expected = written;
-    for (size_t index = 0; index < memory_units::SECTOR_BYTES; index++)
-        expected[ONE * memory_units::SECTOR_BYTES + index] = static_cast<uint8_t>(index ^ 0xC3);
-    result = memory_units::WriteSectors(unit.id, first + ONE, 1, expected.data() + ONE * memory_units::SECTOR_BYTES);
-    if (result == memory_units::AccessResult::SUCCESS)
-        result = memory_units::ReadSectors(unit.id, first, COUNT, back.data());
-    Check(result == memory_units::AccessResult::SUCCESS && back == expected, "one sector written among them leaves the others",
-          std::string(memory_units::DescribeAccessResult(result)) + ", " + DescribeSectors(back, expected, written));
-    result = memory_units::WriteSectors(unit.id, first, COUNT, original.data());
-    Check(result == memory_units::AccessResult::SUCCESS, "putting them back", memory_units::DescribeAccessResult(result));
-    result = memory_units::ReadSectors(unit.id, first, COUNT, back.data());
-    Check(result == memory_units::AccessResult::SUCCESS && back == original, "they are as they were",
-          std::string(memory_units::DescribeAccessResult(result)) + ", " + DescribeSectors(back, original, original));
     result = memory_units::ReadSectors(unit.id, unit.sectorCount - 1, 2, back.data());
     Check(result == memory_units::AccessResult::OUT_OF_RANGE, "a read past the end", memory_units::DescribeAccessResult(result));
 }

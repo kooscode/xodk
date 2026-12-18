@@ -115,7 +115,7 @@ xodk::console::memory_units::ReadFile(units[0].id, "\\Profile\\save.bin", 64 * 1
 | Call | Does | Waits |
 |---|---|---|
 | `ListMemoryUnits` | the units plugged in, with their port, controller slot (A or B) and USB IDs; `sectorCount` is 0 until the size is read | never |
-| `ReadCapacity` | the unit's size in 512-byte sectors (READ CAPACITY, five tries) | yes |
+| `ReadCapacity` | the unit's size in 512-byte sectors (READ CAPACITY, five tries: about 25 seconds for a unit that does not answer, and asked again on every call until it does) | yes |
 | `ListDirectory`, `ReadFile` | a folder's entries, a whole file; `ReadFile` gives TOO_LARGE above its limit, with the file's size in `fileSize` | yes |
 | `ReadSectors`, `WriteSectors` | raw sectors, in commands of 32 | yes |
 | `LastFailure`, `LastNote` | the unit's answer to the command that failed; anything unusual found on the volume | never |
