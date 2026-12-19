@@ -8,6 +8,7 @@
 // the report new) starts the next. Output reports are interrupt-out transfers, a few queued per device.
 
 #include "input/event_queue.h"
+#include "input/usb/front_port.h"
 #include "input/xid/device.h"
 
 #include <algorithm>
@@ -328,35 +329,11 @@ uint32_t GetUniqueId(const Device *device)
     return device->uniqueId;
 }
 
-// The root hub port the device's chain starts at (on consoles with an internal hub, that hub's port), mapped to the
-// controller port numbers on the front.
 int GetPort(const Device *device)
 {
     if (device == nullptr || device->interface == nullptr)
         return 0;
-    bool internalHub = (XboxHardwareInfo.Flags & XBOX_HW_FLAG_INTERNAL_USB_HUB) != 0;
-    for (UDEV_T *usbDevice = device->interface->udev; usbDevice != nullptr;) {
-        UDEV_T *parent = nullptr;
-        if (usbDevice->parent != nullptr && usbDevice->parent->iface != nullptr)
-            parent = usbDevice->parent->iface->udev;
-        bool onFrontPort = internalHub ? (parent != nullptr && parent->parent == nullptr) : usbDevice->parent == nullptr;
-        if (onFrontPort) {
-            switch (usbDevice->port_num) {
-            case 3:
-                return 1;
-            case 4:
-                return 2;
-            case 1:
-                return 3;
-            case 2:
-                return 4;
-            default:
-                return 0;
-            }
-        }
-        usbDevice = parent;
-    }
-    return 0;
+    return usb::GetFrontPort(device->interface->udev);
 }
 
 size_t TakeReport(Device *device, void *buffer, size_t size)

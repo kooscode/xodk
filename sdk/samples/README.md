@@ -173,8 +173,8 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 <td align="left" valign="top" width="33%"><a href="system/usb/"><img src="system/usb/screenshot.png" alt="usb" width="300" height="225"></a><br><b><a href="system/usb/">usb</a></b><br><sub>USB devices coming and going</sub></td>
 </tr>
 <tr>
+<td align="left" valign="top" width="33%"><a href="system/memory_units/"><img src="system/memory_units/screenshot.png" alt="memory_units" width="300" height="225"></a><br><b><a href="system/memory_units/">memory_units</a></b><br><sub>memory units and their files</sub></td>
 <td align="left" valign="top" width="33%"><b><a href="system/led/">led</a></b><br><sub>the front panel LED</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
 <td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>

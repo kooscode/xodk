@@ -44,6 +44,7 @@
 #include <xodk/runtime/files/zip.hpp>
 #include <xodk/console/saves.hpp>
 #include <xodk/console/storage.hpp>
+#include <xodk/console/memory_units.hpp>
 #include <xodk/console/system.hpp>
 #include <xodk/title/title.hpp>
 #include <xodk/ui/ui.hpp>

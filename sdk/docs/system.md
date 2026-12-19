@@ -1,4 +1,4 @@
-# Drives and saves
+# Drives, saves and memory units
 
 ## D: is the title's own folder
 
@@ -92,3 +92,45 @@ SDL does the same:
 | `SDL_GetBasePath`, `SDL_OpenTitleStorage` | the title's own folder, `D:\` |
 
 Sample: `samples/system/saves`.
+
+## Memory units
+
+Memory units have no drive letter: `<xodk/console/memory_units.hpp>` (C: `<xodk/console/memory_units.h>`) finds them on
+the USB host, lists and reads their FATX volumes, and reads and writes their raw sectors. It does not write files.
+
+```cpp
+xodk::input::usb::Start();
+xodk::console::memory_units::Start();   // before the first hub walk, or units already plugged in are missed
+xodk::input::gamepad::Start();          // walks the hubs
+// each frame: safe, it sends the units nothing
+std::vector<xodk::console::memory_units::MemoryUnit> units = xodk::console::memory_units::ListMemoryUnits();
+// when the player picks a unit: these wait for its answers
+std::vector<xodk::console::storage::DirectoryEntry> entries;
+xodk::console::memory_units::ListDirectory(units[0].id, "\\", &entries);
+std::vector<uint8_t> contents;
+size_t fileSize = 0;
+xodk::console::memory_units::ReadFile(units[0].id, "\\Profile\\save.bin", 64 * 1024, &contents, &fileSize);
+```
+
+| Call | Does | Waits |
+|---|---|---|
+| `ListMemoryUnits` | the units plugged in, with their port, controller slot (A or B) and USB IDs; `sectorCount` is 0 until the size is read | never |
+| `ReadCapacity` | the unit's size in 512-byte sectors (READ CAPACITY, five tries: about 25 seconds for a unit that does not answer, and asked again on every call until it does) | yes |
+| `ListDirectory`, `ReadFile` | a folder's entries, a whole file; `ReadFile` gives TOO_LARGE above its limit, with the file's size in `fileSize` | yes |
+| `ReadSectors`, `WriteSectors` | raw sectors, in commands of 32 | yes |
+| `LastFailure`, `LastNote` | the unit's answer to the command that failed; anything unusual found on the volume | never |
+| `IsLayoutFoundBySearch` | whether the volume's layout was found by looking for its top folder (another formatter's) | never |
+
+- Every call but `ListMemoryUnits`, `LastFailure`, `LastNote` and `IsLayoutFoundBySearch` sends commands and waits for
+  the answers; a transfer that gets none is given up after 5 seconds. Call them when the title can wait (a menu, a
+  loading screen), from the title's thread, never from a callback of the USB host.
+- Memory units are flash and erase whole blocks (8 KiB on Microsoft's unit): `WriteSectors` writes whole 16 KiB groups (32
+  sectors aligned to 32), reading the sectors of a group the caller does not write first, so align large writes to 32.
+- Writes are raw: nothing checks them against the FATX volume, so keeping it whole is the caller's job. A volume another
+  formatter laid out (`IsLayoutFoundBySearch`) has an inferred cluster table and cluster size: do not write to it by them.
+- A unit pulled out and plugged in again gets a new `id`; a call with the old one gives NOT_CONNECTED (NOT_FOUND for
+  folders and files).
+- Folders are read whole and checked: a damaged one (a cluster chain that loops, a cluster table that cannot be read)
+  fails with FAILED and `LastFailure` says why, instead of a wrong listing.
+
+Sample: `samples/system/memory_units`.

@@ -217,6 +217,7 @@ indices stay below 65 536 per draw.
 | video | `xodk::media::video`: full screen with sound, or frame by frame into a texture | [`docs/media.md`](../docs/media.md) |
 | a menu that starts tools and gets them back | `title::LaunchTitleAndReturn` in the menu, `title::ReturnToCaller` at the tool's end (the dashboard when nothing called it) | [`docs/system.md`](../docs/system.md) |
 | saves | `xodk::console::saves` (dashboard-listed saves) with `xodk::runtime::files::safe_save` (power-cut safe) | [`docs/system.md`](../docs/system.md), [`docs/files.md`](../docs/files.md) |
+| memory units | `xodk::console::memory_units`: `ListMemoryUnits` every frame (it never waits), then `ListDirectory` and `ReadFile` on the unit the player picks (they wait for it); files are read, only raw sectors are written | [`docs/system.md`](../docs/system.md), `samples/system/memory_units` |
 | settings files | `xodk::runtime::files::ini` and `json` | [`docs/files.md`](../docs/files.md) |
 | a transition from one screen to the next, or from the title that started this one | `<xodk/graphics/gl/transitions.hpp>`: `gl::CreateTransition` once, the scenes drawn between `gl::BeginOldScreen`/`BeginNewScreen` and `EndScreen` (or `SetPreviousTitleScreen` after `video::TakePreviousTitleFrame` before the mode is set), `gl::DrawTransition` | [`docs/opengl.md`](../docs/opengl.md), [`docs/system.md`](../docs/system.md) |
 | network | POSIX or Winsock sockets, `xodk::network`, TLS and HTTPS | [`docs/networking.md`](../docs/networking.md) |
@@ -259,7 +260,7 @@ Each sample in [`samples/`](../samples/README.md) is a complete title with a REA
 | profiler walk-throughs: CPU hot spots, draw call overhead, overdraw, NV2A pipeline cost, worker threads, file I/O hitches, leaks, cache misses with hardware counters | `perf_profiler/cpu_hot_function`, `draw_calls`, `gpu_overdraw`, `nv2a_pipeline`, `audio_thread`, `file_stalls`, `memory`, `cache_misses` |
 | video on a mesh | `media/video_on_mesh` |
 | 3D sound, effects, music | `audio/audio_spatial`, `audio_effects`, `audio_midi` |
-| loading on a thread, saves, files | `system/threads`, `system/saves`, `system/files` |
+| loading on a thread, saves, files, memory units | `system/threads`, `system/saves`, `system/files`, `system/memory_units` |
 | controllers, text input | `input/gamepad`, `input/text_input` |
 | every widget on one screen (no SDL or OpenGL) | `ui/ui_gallery` |
 | widgets under long labels, extreme values and narrow panels, with the debug overlay | `ui/ui_stress` |
