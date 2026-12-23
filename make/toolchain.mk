@@ -107,6 +107,12 @@ XODK_ASFLAGS = $(XODK_TARGET_FLAGS) $(XODK_SYSTEM_INCLUDES) $(XODK_DEFINES) $(XO
 # section that is not a COMDAT one, and only -ffunction-sections and -fdata-sections make COMDAT ones.
 XODK_LINKFLAGS := -lldmingw -machine:x86 -subsystem:windows -fixed -base:0x00010000 -entry:xodk_entry \
     -nodefaultlib -debug:dwarf -opt:ref -opt:safeicf -merge:.CRT=.rdata
+# A build with SOURCE_DATE_EPOCH set (https://reproducible-builds.org/specs/source-date-epoch/) stamps that time instead of the
+# clock: lld-link puts it in the PE header and the debug directory, cxbe in the XBE header and certificate, isonator in the
+# disc image's volume descriptor, so two builds of the same sources are byte-identical.
+ifneq ($(SOURCE_DATE_EPOCH),)
+XODK_LINKFLAGS += -timestamp:$(SOURCE_DATE_EPOCH)
+endif
 
 # --- Output
 

@@ -423,7 +423,12 @@ def write_xiso(root, out_base, split):
 
     vd = bytearray(SECTOR)
     vd[0:20] = MAGIC
-    seconds = int(time.time()) + 11644473600  # FILETIME: 100 ns since 1601
+    # FILETIME: 100 ns since 1601. SOURCE_DATE_EPOCH, when set (https://reproducible-builds.org/specs/source-date-epoch/), replaces
+    # the clock, so two builds of the same files make the same image.
+    epoch = os.environ.get("SOURCE_DATE_EPOCH", "")
+    if epoch and not epoch.isdigit():
+        fail(f"SOURCE_DATE_EPOCH={epoch} is not a time in seconds since 1970")
+    seconds = (int(epoch) if epoch else int(time.time())) + 11644473600
     vd[20:36] = struct.pack("<IIQ", *place[id(root)], seconds * 10_000_000)
     vd[SECTOR - 20:] = MAGIC
     w = PartWriter([p + ".part" for p in paths], split)

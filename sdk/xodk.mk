@@ -249,6 +249,12 @@ $(XBOX_DIR)/%.dds: $(CURDIR)/%.$(1) $(TEXTURE_COMPRESSOR)
 endef
 $(foreach extension,png PNG jpg JPG jpeg JPEG bmp BMP tga TGA,$(eval $(call XODK_TEXTURE_RULE,$(extension))))
 
+# extract-xiso stamps the volume descriptor (sector 32) with the clock; with SOURCE_DATE_EPOCH set, its FILETIME (offset 28: 100 ns since
+# 1601) is written from that instead, so two builds of the same sources give the same image.
+XODK_XISO_STAMP := import struct, sys; f = open(sys.argv[1], "r+b"); f.seek(32 * 2048); \
+    sys.exit(sys.argv[1] + ": no XDVDFS volume descriptor") if f.read(20) != b"MICROSOFT*XBOX*MEDIA" else None; \
+    f.seek(32 * 2048 + 28); f.write(struct.pack("<Q", (int(sys.argv[2]) + 11644473600) * 10000000))
+
 # extract-xiso loses its way in symlinked folders, so the image is made from a copy of build/xbox/ with the links
 # followed (hard links where the files allow it). It is made again at every `make iso`: files put into build/xbox/ by
 # hand are not known to make. extract-xiso runs in the image's folder and takes its bare name: on Windows it does not
@@ -259,6 +265,7 @@ $(ISO): $(XBOX_DIR)/default.xbe $(DISC_FILES) $(TEXTURES) $(EXTRACT_XISO)
 	$(QUIET)rm -rf '$(BUILD)/iso' && { cp -RlL '$(XBOX_DIR)' '$(BUILD)/iso' 2>/dev/null || { rm -rf '$(BUILD)/iso' && cp -RL '$(XBOX_DIR)' '$(BUILD)/iso'; }; }
 	$(QUIET)rm -rf '$(@D)' && mkdir -p '$(@D)'
 	$(QUIET)cd '$(@D)' && '$(EXTRACT_XISO)' -c '$(BUILD)/iso' '$(@F)' >/dev/null && rm -rf '$(BUILD)/iso'
+	$(if $(SOURCE_DATE_EPOCH),$(QUIET)$(XODK_PYTHON) -I -c '$(XODK_XISO_STAMP)' '$@' '$(SOURCE_DATE_EPOCH)')
 	$(QUIET)$(XODK_PYTHON) -I '$(XODK_HOST_TOOLS)/xodk' isonator '$@' >/dev/null
 
 clean:
