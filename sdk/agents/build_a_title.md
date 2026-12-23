@@ -277,6 +277,7 @@ Each sample in [`samples/`](../samples/README.md) is a complete title with a REA
 | a start menu, an options screen, a save manager | `ui/ui_menu`, `ui/ui_settings`, `ui/ui_saves` |
 | a file browser that launches titles, a text editor | `ui/ui_file_browser`, `ui/ui_text_editor` |
 | typing addresses, URLs, numbers and logins; a TrueType font in every widget | `ui/ui_network`, `ui/ui_fonts` |
+| menus in the title's own look: its own surfaces, a bitmap font, animated fills | `ui/ui_skin` |
 | networking | `network/https_client`, `http_server`, `lan` |
 
 ## Licences

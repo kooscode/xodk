@@ -187,6 +187,35 @@ The theme also holds the screen around the widgets:
 
 XODK Dash's green theme, with the grid, the scanlines and dark sides, is `DashTheme()` in `tools/xodk_dash/screen.cpp`.
 
+## A title's own look
+
+The theme's colours go a long way; past them, a title draws the widgets' surfaces itself. `Theme::drawSurface` names a
+function that gets each panel, dialog, box button, tab, selection bar and key before the widget draws it:
+
+```cpp
+bool DrawSurface(const ui::Rect *rect, float radius, ui::Surface surface, ui::SurfaceState state, void *context)
+{
+    if (surface != ui::Surface::BUTTON)
+        return false;  // the theme's own
+    bool lit = state == ui::SurfaceState::LIT;
+    ui::FillRounded(*rect, radius, ui::MakeColour(lit ? 0x7A2A08 : 0x3A3632), ui::MakeColour(0x1D1A18));
+    return true;       // the widget draws its label over it
+}
+
+ui::Theme theme = ui::PlainTheme();
+theme.drawSurface = DrawSurface;
+ui::SetTheme(theme);
+```
+
+- Draw with the canvas and the drawing functions, animate from `ui::GetTime`, and leave the clip, the scale and the
+  offset as they were. It runs once for each surface in each frame: keep it to a few draws.
+- `ownButtonFont` with `buttonFont` and `ownHeadingFont` with `headingFont` give box buttons and headings another font
+  than the rest; `buttonText` and `litButtonText` colour the buttons' labels; `hideMenuChevron` leaves the chevron out
+  of a menu whose surface marks the lit item.
+- Pictures for the surfaces stay compressed (`canvas::CreateCompressedTexture`); a compressed texture set to repeat
+  (`canvas::SetTextureWrap`) scrolls as smoke or fire.
+- `samples/ui/ui_skin` does all of it: steel plates, embers in the lit button, a bitmap font.
+
 ## Fonts
 
 The canvas has two fonts built in, Modern DOS 8x8 and 8x16 (`ui::Font::MODERN_DOS_8X8`, `MODERN_DOS_8X16`). Any
@@ -646,6 +675,7 @@ narrow panels, 30 tabs) at both screen widths, so a fitting bug shows in a scree
 | `samples/ui/ui_file_browser` | the drives as a tree, title names from XBEs, launching a title |
 | `samples/ui/ui_network` | network and server settings typed on the IPv4, URL, number and e-mail keyboards, a simulated connect |
 | `samples/ui/ui_fonts` | a TrueType font loaded and used by every widget |
+| `samples/ui/ui_skin` | the widgets in a title's own look: its own surfaces, a bitmap font, repeating compressed textures |
 | `samples/ui/ui_stress` | long labels, 0 and 999, narrow panels, 30 tabs and 200 rows, with the debug overlay and outlines, at 854 and 640 units |
 
 ## Costs

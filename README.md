@@ -309,6 +309,11 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 <td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_fonts/"><img src="sdk/samples/ui/ui_fonts/screenshot.png" alt="ui_fonts" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_fonts/">ui_fonts</a></b><br><sub>a TrueType font loaded into every widget</sub></td>
 <td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_stress/"><img src="sdk/samples/ui/ui_stress/screenshot.png" alt="ui_stress" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_stress/">ui_stress</a></b><br><sub>long labels, extreme values, narrow panels, many tabs</sub></td>
 </tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_skin/"><img src="sdk/samples/ui/ui_skin/screenshot.png" alt="ui_skin" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_skin/">ui_skin</a></b><br><sub>the widgets in a title's own look: steel plates, embers, its own lettering</sub></td>
+<td width="33%"></td>
+<td width="33%"></td>
+</tr>
 </table>
 
 ### Input

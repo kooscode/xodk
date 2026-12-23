@@ -39,7 +39,7 @@ Each was learned on a console or in a screenshot.
    (a 256 x 256 DXT1 picture: 32 KB against 256 KB as pixels). A title with a look of its own (metal
    frames, flames in the selected button) names a `drawSurface` function in the theme, which draws panels, dialogs,
    buttons, tabs, selection bars and keys while the widgets keep their layout, labels and input; `buttonFont`,
-   `headingFont`, `buttonText` and `litButtonText` set the lettering. `ui_menu` (an orange accent), `ui_fonts`
+   `headingFont`, `buttonText` and `litButtonText` set the lettering (`ui_skin` shows all of it). `ui_menu` (an orange accent), `ui_fonts`
    (Orbitron in every widget), XODK Dash (`DashTheme` in `tools/xodk_dash/screen.cpp`) and `neon_alley`'s options
    (`MakeNeonTheme`) are four looks from one set of widgets. Work the look out with the person, like a 3D title's. When
    a widget cannot do what the screen needs, say so and ask for it in XODK; a hand-drawn copy drifts from the theme.
