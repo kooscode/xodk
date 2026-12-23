@@ -303,8 +303,11 @@ title at 720p and 60 fps has about 16 ms of CPU a frame for everything, so 100 d
   viewport, lighting switches): the fixed function's matrices and lights stay on the GPU while a program runs, since
   program constants load from c0 on, above them (`tests/gl_vertex_program`, "mode switches", on a 1.4). Draw a model's
   program-lit stage and its fixed-function stages with the same matrix, and the matrices go once.
-- **Register combiner wirings** are kept the same way: up to 8 distinct wirings (inputs, outputs, final combiner, stage
-  count), each with its set-ups, so switching between them and fixed-function draws costs a lookup. Sending a whole
+- **Register combiner wirings** are kept the same way: up to 32 distinct wirings (inputs, outputs, final combiner, stage
+  count), each with its set-ups, so switching between them and fixed-function draws costs a lookup. A title that takes
+  more than 32 in turn has the set-up of each one that lost its slot built again (the profiler's `combiner set-ups built
+  a frame` counter shows it): keep the wirings a frame uses under that. With 8 kept, the Quake3 port built up to 15
+  set-ups a frame on a 1.6; with 32, none, and its combiner CPU went from 6.6 to 4.6-5.7 microseconds a draw. Sending a whole
   wiring again before each pass is cheap: a call that sets the value already there does nothing. Three wirings and a
   fixed-function draw in turn went from 29.4 to 19.0 microseconds a draw on a 1.4 (`combiner_wirings`); a set-up the GPU
   already holds is not sent again, and one kept earlier is sent as the words it was encoded to then. Change only the

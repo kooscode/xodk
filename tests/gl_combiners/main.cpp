@@ -557,6 +557,46 @@ void TestKeptWirings()
     CheckError("no error after the wirings in turn", GL_NO_ERROR);
 }
 
+// More wirings in turn than the GL keeps (CombinerWirings): each still draws its own result at every turn, the ones
+// that lost their slot included.
+void TestManyWiringsInTurn()
+{
+    BeginGroup("more register combiner wirings in turn than are kept");
+    ResetState();
+    glEnable(GL_REGISTER_COMBINERS_NV);
+    constexpr int WIRINGS = 40;
+    SetConstant(GL_CONSTANT_COLOR0_NV, 0.8f, 0.4f, 0.2f);
+    glColor3f(0.2f, 0.4f, 0.8f);
+    int failures = 0;
+    for (int turn = 0; turn < 3; turn++) {
+        for (int wiring = 0; wiring < WIRINGS; wiring++) {
+            // The wirings differ in their stage count and in what the last stage puts in spare 0: the constant or the
+            // primary colour.
+            int stages = 1 + wiring / 2 % 8;
+            bool constant = wiring % 2 == 0;
+            // 40 wirings from 16 shapes would repeat: the mapping of an unused input of stage 0's alpha tells them apart.
+            GLenum spareMapping = wiring < 16 ? GL_UNSIGNED_IDENTITY_NV : wiring < 32 ? GL_UNSIGNED_INVERT_NV : GL_EXPAND_NORMAL_NV;
+            glCombinerParameteriNV(GL_NUM_GENERAL_COMBINERS_NV, stages);
+            GLenum last = static_cast<GLenum>(GL_COMBINER0_NV + stages - 1);
+            SumInto(last, GL_RGB, constant ? GL_CONSTANT_COLOR0_NV : GL_PRIMARY_COLOR_NV, GL_UNSIGNED_IDENTITY_NV, GL_ZERO,
+                    GL_UNSIGNED_IDENTITY_NV);
+            glCombinerInputNV(GL_COMBINER0_NV, GL_ALPHA, GL_VARIABLE_D_NV, GL_ZERO, spareMapping, GL_ALPHA);
+            OutputSpareZero(GL_RGB);
+            float x = 20.0f + 14.0f * static_cast<float>(wiring);
+            float y = 340.0f + 14.0f * static_cast<float>(turn);
+            Quad(x, y, 12.0f);
+            char pixel[128];
+            if (!PixelMatches(static_cast<int>(x) + 6, static_cast<int>(y) + 6, constant ? 204 : 51, 102, constant ? 51 : 204, 2, pixel))
+                failures++;
+        }
+    }
+    char detail[48];
+    std::snprintf(detail, sizeof(detail), "%d of 120 quads wrong", failures);
+    Report(failures == 0, "40 wirings in turn, three turns: each draws its own colour", detail);
+    glCombinerParameteriNV(GL_NUM_GENERAL_COMBINERS_NV, 1);
+    CheckError("no error after the many wirings", GL_NO_ERROR);
+}
+
 void TestCombinerBasics()
 {
     BeginGroup("register combiner arithmetic");
@@ -1407,6 +1447,7 @@ int main()
     TestCombinerBasics();
     TestFullChain();
     TestKeptWirings();
+    TestManyWiringsInTurn();
     TestSwitchingCombiners();
     TestDot3BumpMapping();
     TestPerPixelSpecular();

@@ -354,7 +354,7 @@ uint32_t CurrentCombinerWiring(Context &context)
     const RegisterCombinerState &state = context.state.registerCombiners;
     uint32_t hash = CombinerWiringHash(state);
     for (const CombinerWirings::Entry &entry : wirings.entries) {
-        if (entry.serial != 0 && entry.hash == hash && SameCombinerWiring(entry.state, state)) {
+        if (entry.serial != 0 && entry.hash == hash && SameCombinerWiring(*entry.state, state)) {
             cache.currentWiring = entry.serial;
             return entry.serial;
         }
@@ -365,7 +365,10 @@ uint32_t CurrentCombinerWiring(Context &context)
     entry.serial = wirings.nextSerial;
     wirings.nextSerial = wirings.nextSerial == UINT32_MAX ? 1 : wirings.nextSerial + 1;
     entry.hash = hash;
-    entry.state = state;
+    if (entry.state == nullptr)
+        entry.state = std::make_unique<RegisterCombinerState>(state);
+    else
+        *entry.state = state;
     cache.currentWiring = entry.serial;
     return entry.serial;
 }

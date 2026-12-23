@@ -640,13 +640,17 @@ struct ProfileFrameMarks {
 
 // The register combiner wirings a title takes turns between, each with a serial number a combiner set-up's key holds
 // (CombinerSetupCache::Key::wiring): glCombinerInputNV and the other wiring calls then change the set-up to build
-// without making the kept ones stale. Allocated when a title first draws with the register combiners.
+// without making the kept ones stale. Allocated when a title first draws with the register combiners. A wiring that
+// lost its slot comes back under a new serial, which no kept set-up holds, so its set-up is built again: the table
+// holds every wiring a frame takes in turn (the Quake3 port's layer merges make more than eight; with eight slots it
+// built up to 15 set-ups a frame for 12 shapes).
 struct CombinerWirings {
-    static constexpr int ENTRIES = 8;
+    static constexpr int ENTRIES = 32;
     struct Entry {
         uint32_t serial = 0;
         uint32_t hash = 0;  // CombinerWiringHash of state
-        RegisterCombinerState state;
+        // Allocated when the slot is first taken, so a title pays for the wirings it uses and not for the table.
+        std::unique_ptr<RegisterCombinerState> state;
     };
     Entry entries[ENTRIES];
     int next = 0;
