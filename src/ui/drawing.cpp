@@ -5,6 +5,7 @@
 // effects come from XODK Dash, which took its look from OXOS's trainers menu (kernel/extensions/oxos_trainers/app in
 // github.com/kooscode/oxos), relicensed under MIT by its author for XODK.
 
+#include "ui/theme_private.h"
 #include <xodk/ui/ui.hpp>
 #include "ui/scratch_text.h"
 #include "ui/utf8.h"
@@ -269,6 +270,22 @@ void SetTheme(const Theme &newTheme)
 const Theme &GetTheme()
 {
     return theme;
+}
+
+bool DrawThemeSurface(const Rect &rect, float radius, Surface surface, SurfaceState state)
+{
+    return theme.drawSurface != nullptr && theme.drawSurface(&rect, radius, surface, state, theme.drawSurfaceContext);
+}
+
+RoleFontScope::RoleFontScope(bool own, Font font) : saved(theme.font)
+{
+    if (own)
+        theme.font = font;
+}
+
+RoleFontScope::~RoleFontScope()
+{
+    theme.font = saved;
 }
 
 // --- Animation

@@ -7,6 +7,7 @@
 #include <xodk/ui/ui.hpp>
 
 #include "ui/scratch_text.h"
+#include "ui/theme_private.h"
 
 #include <algorithm>
 #include <array>
@@ -261,10 +262,12 @@ void DrawDialog(const Rect &area, const Dialog &dialog)
     bool asks = dialog.kind == DialogKind::QUESTION;
     Colour edge = destructive ? theme.error : asks ? theme.warning : theme.accent;
     float pulse = 0.7f + 0.3f * std::sin(GetTime() * 3.2f);
-    DrawGlow(box, theme.panelRadius, FadeColour(edge, 0.22f * pulse), 14);
-    FillRounded(box, theme.panelRadius, MixColours(MakeColour(0x000000, 0.97f), FadeColour(edge, 0.97f), 0.10f),
-                MixColours(MakeColour(0x000000, 0.97f), FadeColour(edge, 0.97f), 0.04f));
-    StrokeRounded(box, theme.panelRadius, 2, FadeColour(edge, 0.85f));
+    if (!DrawThemeSurface(box, theme.panelRadius, Surface::DIALOG, SurfaceState::NORMAL)) {
+        DrawGlow(box, theme.panelRadius, FadeColour(edge, 0.22f * pulse), 14);
+        FillRounded(box, theme.panelRadius, MixColours(MakeColour(0x000000, 0.97f), FadeColour(edge, 0.97f), 0.10f),
+                    MixColours(MakeColour(0x000000, 0.97f), FadeColour(edge, 0.97f), 0.04f));
+        StrokeRounded(box, theme.panelRadius, 2, FadeColour(edge, 0.85f));
+    }
 
     // The title, centred, after a warning sign when destructive.
     float signRoom = destructive ? SIGN_WIDTH + 10 : 0;

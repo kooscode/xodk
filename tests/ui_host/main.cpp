@@ -326,6 +326,62 @@ void TestWords()
     Check("dialog hints shrink with the dialog", kept.size() == 1 && kept[0].label == "OK" && ui::GetDialogHints(dialog).size() == 1);
 }
 
+// --- The title's own surfaces
+
+struct SurfaceCalls {
+    int counts[6][2] = {};
+    ui::Rect last{};
+    bool draws = true;
+};
+
+bool CountSurface(const ui::Rect *rect, float, ui::Surface surface, ui::SurfaceState state, void *context)
+{
+    auto *calls = static_cast<SurfaceCalls *>(context);
+    calls->counts[static_cast<int>(surface)][static_cast<int>(state)]++;
+    calls->last = *rect;
+    return calls->draws;
+}
+
+void TestSurfaces()
+{
+    ui::Theme saved = ui::GetTheme();
+    ui::Theme theme = saved;
+    SurfaceCalls calls;
+    theme.drawSurface = CountSurface;
+    theme.drawSurfaceContext = &calls;
+    ui::SetTheme(theme);
+    auto count = [&](ui::Surface surface, ui::SurfaceState state) {
+        return calls.counts[static_cast<int>(surface)][static_cast<int>(state)];
+    };
+    ui::BeginFrame();
+    ui::DrawBoxButton(ui::Rect{10, 20, 200, 40}, "START", false);
+    Check("an unlit button asks for a normal button surface", count(ui::Surface::BUTTON, ui::SurfaceState::NORMAL) == 1);
+    ui::DrawBoxButton(ui::Rect{10, 20, 200, 40}, "START", true);
+    Check("a lit button asks for a lit one with its rectangle",
+          count(ui::Surface::BUTTON, ui::SurfaceState::LIT) == 1 && SameRect(calls.last, ui::Rect{10, 20, 200, 40}));
+    ui::DrawSelectionBar(ui::Rect{0, 100, 300, 18});
+    Check("a selection bar asks with its row",
+          count(ui::Surface::SELECTION_BAR, ui::SurfaceState::LIT) == 1 && SameRect(calls.last, ui::Rect{0, 100, 300, 18}));
+    static_cast<void>(ui::DrawPanel(ui::Rect{5, 5, 100, 80}));
+    Check("a panel asks with its rectangle", count(ui::Surface::PANEL, ui::SurfaceState::NORMAL) == 1 && SameRect(calls.last, ui::Rect{5, 5, 100, 80}));
+    calls.draws = false;
+    ui::DrawBoxButton(ui::Rect{10, 20, 200, 40}, "START", true);
+    Check("a drawer that leaves a surface to the widget is still asked", count(ui::Surface::BUTTON, ui::SurfaceState::LIT) == 2);
+    ui::EndFrame();
+
+    // A font and colours for buttons: the label is measured in the button's font, and the theme's font is back after.
+    theme.drawSurface = nullptr;
+    theme.ownButtonFont = true;
+    theme.buttonFont = ui::Font::MODERN_DOS_8X16;
+    theme.font = ui::Font::MODERN_DOS_8X8;
+    ui::SetTheme(theme);
+    ui::BeginFrame();
+    ui::DrawBoxButton(ui::Rect{10, 20, 200, 40}, "START", true);
+    ui::EndFrame();
+    Check("the theme's font is back after a button in its own font", ui::GetTheme().font == ui::Font::MODERN_DOS_8X8);
+    ui::SetTheme(saved);
+}
+
 }  // namespace
 
 int main()
@@ -338,6 +394,7 @@ int main()
     TestMotion();
     TestAccents();
     TestWords();
+    TestSurfaces();
     std::printf("ui_host: done, %d failed\n", failures);
     return failures;
 }

@@ -6,6 +6,7 @@
 #include <xodk/ui/ui.hpp>
 
 #include "ui/scratch_text.h"
+#include "ui/theme_private.h"
 
 #include <algorithm>
 #include <cmath>
@@ -41,14 +42,17 @@ void DrawClipped(const Rect &rect, Draw draw)
 Panel DrawPanel(const Rect &rect, float padding)
 {
     const Theme &theme = GetTheme();
-    FillRounded(rect, theme.panelRadius, theme.panelTop, theme.panelBottom);
-    StrokeRounded(rect, theme.panelRadius, 1, FadeColour(theme.accent, 0.45f));
+    if (!DrawThemeSurface(rect, theme.panelRadius, Surface::PANEL, SurfaceState::NORMAL)) {
+        FillRounded(rect, theme.panelRadius, theme.panelTop, theme.panelBottom);
+        StrokeRounded(rect, theme.panelRadius, 1, FadeColour(theme.accent, 0.45f));
+    }
     return Panel{rect, rect.x + padding, rect.y + padding / 3, rect.w - 2 * padding, rect.y + rect.h - padding / 2};
 }
 
 void DrawHeading(float x, float y, float width, std::string_view heading)
 {
     const Theme &theme = GetTheme();
+    RoleFontScope font(theme.ownHeadingFont, theme.headingFont);
     float ruleY = y + HEADING_HEIGHT / 2;
     FillAcross(Rect{x, ruleY, width / 2, 1}, FadeColour(theme.accent, 0), FadeColour(theme.accent, 0.6f));
     FillAcross(Rect{x + width / 2, ruleY, width / 2, 1}, FadeColour(theme.accent, 0.6f), FadeColour(theme.accent, 0));
@@ -68,6 +72,7 @@ void DrawHeading(float x, float y, float width, std::string_view heading)
 void DrawSectionHeading(float x, float y, float width, std::string_view heading, std::string_view note, std::string_view right)
 {
     const Theme &theme = GetTheme();
+    RoleFontScope font(theme.ownHeadingFont, theme.headingFont);
     y += SECTION_TEXT_OFFSET;
     // The right-hand text keeps its room; the heading, then the note, are shortened into what is left.
     float rightWidth = right.empty() ? 0 : MeasureText(right) + 8;
@@ -222,10 +227,12 @@ Panel DrawTabsOf(const Rect &area, const Words &labels, int selected, TabsState 
             if (index == selected || index < first || index > last)
                 continue;
             Rect plate{tab.x, tab.y + UNSELECTED_DROP, tab.w, TAB_HEIGHT - UNSELECTED_DROP};
-            FillRoundedTop(plate, radius, theme.plateTop, theme.plateBottom);
-            DrawClipped(Rect{plate.x - 1, plate.y - 1, plate.w + 2, plate.h + 1}, [&] {
-                StrokeRounded(Rect{plate.x, plate.y, plate.w, plate.h + radius}, radius, 1, FadeColour(theme.accent, 0.35f));
-            });
+            if (!DrawThemeSurface(plate, radius, Surface::TAB, SurfaceState::NORMAL)) {
+                FillRoundedTop(plate, radius, theme.plateTop, theme.plateBottom);
+                DrawClipped(Rect{plate.x - 1, plate.y - 1, plate.w + 2, plate.h + 1}, [&] {
+                    StrokeRounded(Rect{plate.x, plate.y, plate.w, plate.h + radius}, radius, 1, FadeColour(theme.accent, 0.35f));
+                });
+            }
             std::string_view label = labels[static_cast<size_t>(index)];
             DrawText(tab.x + (tab.w - MeasureText(label)) / 2, tab.y + UNSELECTED_DROP / 2 + textY + 1, label, theme.tabText);
         }
@@ -233,28 +240,35 @@ Panel DrawTabsOf(const Rect &area, const Words &labels, int selected, TabsState 
 
     // The panel and the selected tab in the same glass, as one shape: the panel's top edge is left out under the tab (as
     // far as it is in view), and the tab has no edge at its foot.
-    FillRounded(body, theme.panelRadius, theme.panelTop, theme.panelBottom);
+    bool ownBody = DrawThemeSurface(body, theme.panelRadius, Surface::PANEL, SurfaceState::NORMAL);
+    if (!ownBody)
+        FillRounded(body, theme.panelRadius, theme.panelTop, theme.panelBottom);
     Colour edge = FadeColour(theme.accent, 0.55f);
     if (selected < 0) {
-        StrokeRounded(body, theme.panelRadius, 1, edge);
+        if (!ownBody)
+            StrokeRounded(body, theme.panelRadius, 1, edge);
     } else {
         const Rect &tab = tabs[static_cast<size_t>(selected)];
         float openLeft = std::max(tab.x, viewLeft);
         float openRight = std::min(tab.x + tab.w, viewRight);
-        DrawClipped(Rect{area.x - 1, bodyTop - 1, openLeft + 1 - area.x + 1, 2}, [&] {
-            StrokeRounded(body, theme.panelRadius, 1, edge);
-        });
-        DrawClipped(Rect{openRight - 1, bodyTop - 1, area.x + area.w - openRight + 2, 2}, [&] {
-            StrokeRounded(body, theme.panelRadius, 1, edge);
-        });
-        DrawClipped(Rect{area.x - 1, bodyTop + 1, area.w + 2, body.h + 1}, [&] {
-            StrokeRounded(body, theme.panelRadius, 1, edge);
-        });
-        DrawClipped(view, [&] {
-            FillRoundedTop(tab, radius, MixColours(theme.panelTop, theme.accent, 0.12f), theme.panelTop);
-            DrawClipped(Rect{tab.x - 1, tab.y - 1, tab.w + 2, TAB_HEIGHT + 1}, [&] {
-                StrokeRounded(Rect{tab.x, tab.y, tab.w, TAB_HEIGHT + radius}, radius, 1, edge);
+        if (!ownBody) {
+            DrawClipped(Rect{area.x - 1, bodyTop - 1, openLeft + 1 - area.x + 1, 2}, [&] {
+                StrokeRounded(body, theme.panelRadius, 1, edge);
             });
+            DrawClipped(Rect{openRight - 1, bodyTop - 1, area.x + area.w - openRight + 2, 2}, [&] {
+                StrokeRounded(body, theme.panelRadius, 1, edge);
+            });
+            DrawClipped(Rect{area.x - 1, bodyTop + 1, area.w + 2, body.h + 1}, [&] {
+                StrokeRounded(body, theme.panelRadius, 1, edge);
+            });
+        }
+        DrawClipped(view, [&] {
+            if (!DrawThemeSurface(tab, radius, Surface::TAB, SurfaceState::LIT)) {
+                FillRoundedTop(tab, radius, MixColours(theme.panelTop, theme.accent, 0.12f), theme.panelTop);
+                DrawClipped(Rect{tab.x - 1, tab.y - 1, tab.w + 2, TAB_HEIGHT + 1}, [&] {
+                    StrokeRounded(Rect{tab.x, tab.y, tab.w, TAB_HEIGHT + radius}, radius, 1, edge);
+                });
+            }
             // The selected tab's label in the theme's selectedTabText, brighter than the others.
             std::string_view label = labels[static_cast<size_t>(selected)];
             DrawShadowedText(tab.x + (tab.w - MeasureText(label)) / 2, tab.y + textY + 1, label, theme.selectedTabText);

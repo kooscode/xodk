@@ -6,6 +6,7 @@
 
 #include <xodk/ui/ui.hpp>
 #include "ui/scratch_text.h"
+#include "ui/theme_private.h"
 #include "ui/utf8.h"
 
 #include <algorithm>
@@ -312,12 +313,16 @@ void DrawKeyboard(const Rect &area, const KeyboardState &keyboard, bool hints)
             float labelX = rect.x + (rect.w - labelWidth * scale) / 2;
             float labelY = rect.y + (rect.h - GetTextHeight(scale)) / 2;
             if (isSelected) {
-                DrawGlow(rect, 4, FadeColour(theme.accent, 0.3f), 6);
-                FillRounded(rect, 4, theme.accentLight, theme.accentDark);
+                if (!DrawThemeSurface(rect, 4, Surface::KEY, SurfaceState::LIT)) {
+                    DrawGlow(rect, 4, FadeColour(theme.accent, 0.3f), 6);
+                    FillRounded(rect, 4, theme.accentLight, theme.accentDark);
+                }
                 DrawTextInFont(labelX, labelY, label, theme.textOnAccent, scale, theme.font);
             } else {
-                FillRounded(rect, 4, theme.plateTop, theme.plateBottom);
-                StrokeRounded(rect, 4, lit ? 2.0f : 1.0f, FadeColour(lit ? theme.accentLight : theme.accent, lit ? 1.0f : 0.4f));
+                if (!DrawThemeSurface(rect, 4, Surface::KEY, SurfaceState::NORMAL)) {
+                    FillRounded(rect, 4, theme.plateTop, theme.plateBottom);
+                    StrokeRounded(rect, 4, lit ? 2.0f : 1.0f, FadeColour(lit ? theme.accentLight : theme.accent, lit ? 1.0f : 0.4f));
+                }
                 DrawTextInFont(labelX, labelY, label, lit ? theme.accentPale : theme.text, scale, theme.font);
             }
             firstColumn += key.columns;

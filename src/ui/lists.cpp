@@ -6,6 +6,7 @@
 #include <xodk/ui/ui.hpp>
 
 #include "ui/scratch_text.h"
+#include "ui/theme_private.h"
 
 #include <algorithm>
 #include <cmath>
@@ -86,6 +87,8 @@ void DrawTreeNode(const TreeNode &node, const Rect &row, bool selected, float se
 void DrawSelectionBar(const Rect &row)
 {
     const Theme &theme = GetTheme();
+    if (DrawThemeSurface(row, 0, Surface::SELECTION_BAR, SurfaceState::LIT))
+        return;
     float t = GetTime();
     float pulse = 0.75f + 0.25f * std::sin(t * 4);
     FillAcross(row, FadeColour(theme.accent, 0.38f * pulse), FadeColour(theme.accent, 0.04f), Blend::ADD);

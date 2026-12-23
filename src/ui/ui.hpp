@@ -79,6 +79,27 @@ enum class Background : uint8_t {
 
 // Every colour the widgets draw with. One accent in five shades does most of the look; a title changes the look by
 // changing the theme (SetTheme), never the widgets.
+// The surfaces a title may draw itself (Theme::drawSurface).
+enum class Surface : uint32_t {
+    PANEL,          // DrawPanel's glass and a tab view's body
+    DIALOG,         // a dialog's box
+    BUTTON,         // a box button; a menu's items are box buttons
+    TAB,            // a tab of a tab view; LIT for the selected one
+    SELECTION_BAR,  // a list's selection bar (always LIT)
+    KEY,            // a key of the on-screen keyboard
+};
+
+enum class SurfaceState : uint32_t {
+    NORMAL,
+    LIT,  // it has the focus or is the selected one
+};
+
+// Draws surface in rect, whose corners have radius, in place of the theme's own glass, plates, edges and glows: with the
+// canvas and the drawing functions below, animated from GetTime, leaving the clip, the scale and the offset as they
+// were. True when it drew the surface; false has the widget draw its own, so a title draws only the kinds it wants.
+// The widget draws its label and marks over it.
+using SurfaceDrawer = bool (*)(const Rect *rect, float radius, Surface surface, SurfaceState state, void *context);
+
 struct Theme {
     Colour accent;         // edges, rules, the selection, lit lamps
     Colour accentLight;    // headings, lit buttons' tops, labels in the accent
@@ -112,6 +133,15 @@ struct Theme {
     float menuTextScale;     // DrawMenu's labels at most this large; 0: 3 at 720p, 2 at 480p
     Colour tabText;          // the labels of the tabs not selected
     Colour selectedTabText;  // the selected tab's label
+    SurfaceDrawer drawSurface;  // the title's own panels, buttons, tabs, bars and keys; null: the theme's
+    void *drawSurfaceContext;   // passed to drawSurface
+    bool ownButtonFont;         // box buttons' labels (menus' items) in buttonFont in place of font
+    Font buttonFont;
+    bool ownHeadingFont;        // panels' and sections' headings in headingFont in place of font
+    Font headingFont;
+    Colour buttonText;          // a box button's label; alpha 0: accentLight
+    Colour litButtonText;       // a lit box button's label; alpha 0: textOnAccent
+    bool hideMenuChevron;       // DrawMenu's lit item without the chevron before its label (the surface marks it)
 };
 
 // A plain theme: grey-blue glass with a blue accent. The default until SetTheme is called.

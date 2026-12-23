@@ -6,6 +6,7 @@
 #include <xodk/ui/ui.hpp>
 
 #include "ui/scratch_text.h"
+#include "ui/theme_private.h"
 
 #include <algorithm>
 #include <cmath>
@@ -179,9 +180,10 @@ float DrawChoices(float x, float y, std::initializer_list<std::string_view> labe
 void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const BoxButtonOptions &options)
 {
     const Theme &theme = GetTheme();
+    RoleFontScope font(theme.ownButtonFont, theme.buttonFont);
     // The label as large as asked, smaller where the button is too narrow for it, shortened past scale 1 (FitText).
     // A menu button (shine) leaves room for its chevron on both sides, so a label is the same size lit or not.
-    bool chevron = options.shine || options.chevron;
+    bool chevron = (options.shine && !theme.hideMenuChevron) || options.chevron;
     float room = button.w - 16 - (chevron ? 36 : 0);
     float wanted = options.textScale > 0 ? options.textScale : 2.0f;
     float scale = FitScale(label, room, wanted, 1);
@@ -197,19 +199,24 @@ void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const B
         FillPolygon({{labelX - 30, labelY + 1}, {labelX - 12, labelY + size / 2}, {labelX - 30, labelY + size - 1}}, colour, colour);
     };
     if (!lit) {
-        FillRounded(button, radius, theme.plateTop, theme.plateBottom);
-        StrokeRounded(button, radius, 2, FadeColour(theme.accent, 0.7f));
+        if (!DrawThemeSurface(button, radius, Surface::BUTTON, SurfaceState::NORMAL)) {
+            FillRounded(button, radius, theme.plateTop, theme.plateBottom);
+            StrokeRounded(button, radius, 2, FadeColour(theme.accent, 0.7f));
+        }
         if (options.chevron) {
             labelX += 14;
             drawChevron(theme.accentLight);
         }
-        DrawGlowingText(labelX, labelY, shown, theme.accentLight, FadeColour(theme.accent, 0.15f), scale);
+        Colour text = theme.buttonText.a > 0 ? theme.buttonText : theme.accentLight;
+        DrawGlowingText(labelX, labelY, shown, text, FadeColour(theme.accent, 0.15f), scale);
         return;
     }
-    DrawLitPlate(button, radius, options.shine ? 16 : 12);
+    bool ownPlate = DrawThemeSurface(button, radius, Surface::BUTTON, SurfaceState::LIT);
+    if (!ownPlate)
+        DrawLitPlate(button, radius, options.shine ? 16 : 12);
     if (chevron)
         labelX += 14;
-    if (options.shine) {
+    if (options.shine && !ownPlate) {
         // A shine sweeping across.
         float sweep = std::fmod(GetTime() * 0.6f, 1.6f) * button.w;
         {
@@ -220,7 +227,7 @@ void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const B
     }
     if (chevron)
         drawChevron(theme.accentDeep);
-    DrawText(labelX, labelY, shown, theme.textOnAccent, scale);
+    DrawText(labelX, labelY, shown, theme.litButtonText.a > 0 ? theme.litButtonText : theme.textOnAccent, scale);
 }
 
 void DrawProgressBar(const Rect &bar, float fraction, bool warning)

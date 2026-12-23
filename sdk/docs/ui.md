@@ -179,6 +179,10 @@ The theme also holds the screen around the widgets:
 | `capitals` | every widget's text in capitals (labels, names, dialogs); typed text stays as typed |
 | `dialogTitleScale`, `menuTextScale` | the largest size of a dialog's title and wait body, and of a menu's labels; 0 (the default) picks 2 and 3 at 720p, 1.5 and 2 at 480p, so a screen needs no per-mode sizes |
 | `tabText`, `selectedTabText` | the tabs' labels: grey for the tabs not selected, white for the selected one, unless set |
+| `drawSurface`, `drawSurfaceContext` | a function of the title's that draws the widgets' surfaces in place of the theme's glass, plates, edges and glows: panels, dialogs, box buttons (a menu's items), tabs, lists' selection bars and the keyboard's keys, each `NORMAL` or `LIT`. It gets the rectangle, the corner radius, the kind and the state, draws with the canvas and `ui`'s drawing functions (animated from `ui::GetTime`), and returns true; false leaves that surface to the theme. The widget draws its label over it |
+| `ownButtonFont`, `buttonFont`, `ownHeadingFont`, `headingFont` | another font for box buttons' labels and for headings than `font`; a wider letter spacing is a bitmap font loaded with a larger gap |
+| `buttonText`, `litButtonText` | the labels of box buttons, unlit and lit, when their alpha is above 0 |
+| `hideMenuChevron` | `DrawMenu`'s lit item without the chevron before its label, for a theme whose surface marks it |
 | `font` | every widget's text: a built-in font or one loaded from a file ("Fonts" below) |
 
 XODK Dash's green theme, with the grid, the scanlines and dark sides, is `DashTheme()` in `tools/xodk_dash/screen.cpp`.
@@ -577,7 +581,9 @@ For a title's own pieces in the same style: `FillDown`, `FillAcross`, `FillCorne
 `ShortenText`, `WrapText`, `UpperCase`; `MakeColour`, `FadeColour`, `MixColours`, `SmoothStep`, `Approach`. Textures
 (a logo) are the canvas's: `canvas::CreateTexture` from 0xAARRGGBB pixels, `canvas::DrawTexture`. Pictures kept as DDS
 files stay compressed on the GPU with `canvas::CreateCompressedTexture` (from `image::LoadDDS`; sides that are powers of
-two): a 256 x 256 DXT1 picture takes 32 KB against 256 KB as pixels, and draws like any other canvas texture.
+two): a 256 x 256 DXT1 picture takes 32 KB against 256 KB as pixels, and draws like any other canvas texture. A compressed
+texture repeats past its edges after `canvas::SetTextureWrap(texture, canvas::Wrap::REPEAT)`, so a noise picture rolls
+by moving `DrawGeometry`'s texture coordinates.
 
 A line that mixes styles is a list of `ui::TextRun`s (text, colour, scale, font): `ui::DrawRuns(x, y, runs)` draws them
 one after another with their bottoms on one line, `ui::MeasureRuns` and `ui::MeasureRunsHeight` size them, and

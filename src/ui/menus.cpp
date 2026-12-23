@@ -4,6 +4,7 @@
 // Menus and navigation (ui.hpp): directions from the D-pad or the stick, the tabs' buttons, menus of large buttons, and
 // the launch animation (XODK Dash's: a flash, the line, a fade to black).
 
+#include "ui/theme_private.h"
 #include <xodk/ui/ui.hpp>
 
 #include <algorithm>
@@ -189,10 +190,11 @@ void DrawMenuOf(const Rect &area, const Words &items, const MenuState &menu, flo
     // The theme's menu size (3 at 720p, 2 at 480p unless the theme says), smaller where the button is not tall enough;
     // DrawBoxButton makes a label smaller still where the button is too narrow for it.
     const Theme &theme = GetTheme();
+    RoleFontScope font(theme.ownButtonFont, theme.buttonFont);
     float wanted = theme.menuTextScale > 0 ? theme.menuTextScale : graphics::canvas::GetOutputHeight() > 480 ? 3.0f : 2.0f;
     float scale = std::clamp((buttonHeight - 16) / GetTextHeight(), 1.0f, wanted);
     // One size for every label: the largest the widest label fits at (DrawBoxButton's room for a menu button).
-    float room = width - 16 - 36;
+    float room = width - 16 - (theme.hideMenuChevron ? 0 : 36);
     for (std::string_view item : items) {
         float itemWidth = MeasureText(item);
         if (itemWidth > 0)

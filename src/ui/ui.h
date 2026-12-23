@@ -23,6 +23,22 @@ typedef xodk_canvas_point xodk_ui_point;
 
 // --- Colours and the theme
 
+// The surfaces a title may draw itself, their states, and the function a theme names for them (ui.hpp's SurfaceDrawer):
+// true when it drew the surface, false to have the widget draw its own.
+typedef enum xodk_ui_surface {
+    XODK_UI_SURFACE_PANEL = 0,
+    XODK_UI_SURFACE_DIALOG = 1,
+    XODK_UI_SURFACE_BUTTON = 2,
+    XODK_UI_SURFACE_TAB = 3,
+    XODK_UI_SURFACE_SELECTION_BAR = 4,
+    XODK_UI_SURFACE_KEY = 5,
+} xodk_ui_surface;
+typedef enum xodk_ui_surface_state {
+    XODK_UI_SURFACE_STATE_NORMAL = 0,
+    XODK_UI_SURFACE_STATE_LIT = 1,
+} xodk_ui_surface_state;
+typedef bool (*xodk_ui_surface_drawer)(const xodk_ui_rect *rect, float radius, xodk_ui_surface surface, xodk_ui_surface_state state, void *context);
+
 typedef struct xodk_ui_theme {
     xodk_ui_colour accent;
     xodk_ui_colour accent_light;
@@ -56,6 +72,15 @@ typedef struct xodk_ui_theme {
     float menu_text_scale;     // 0: 3 at 720p, 2 at 480p
     xodk_ui_colour tab_text;
     xodk_ui_colour selected_tab_text;
+    xodk_ui_surface_drawer draw_surface;  // the title's own panels, buttons, tabs, bars and keys; NULL: the theme's
+    void *draw_surface_context;
+    bool own_button_font;  // box buttons' labels (menus' items) in button_font
+    uint8_t button_font;  // an xodk_canvas_font
+    bool own_heading_font;  // headings in heading_font
+    uint8_t heading_font;  // an xodk_canvas_font
+    xodk_ui_colour button_text;      // alpha 0: accent_light
+    xodk_ui_colour lit_button_text;  // alpha 0: text_on_accent
+    bool hide_menu_chevron;          // DrawMenu's lit item without its chevron
 } xodk_ui_theme;
 
 typedef enum xodk_ui_background {
