@@ -63,6 +63,8 @@ int main()
 - Textures: list pictures in `XODK_TEXTURES` and the build compresses them into DDS files ([OpenGL](docs/opengl.md#dds-files)).
 - `XODK_TITLE_ID` is the title's own ID, used for its saves ([system](docs/system.md)).
 - Every setting (data files, C++ exceptions, extra flags and libraries) is listed at the top of `xodk.mk`.
+- Reproducible builds: with [`SOURCE_DATE_EPOCH`](https://reproducible-builds.org/specs/source-date-epoch/) set, the XBE and the disc image
+  carry that time, not the build's, so two builds of the same sources are byte-identical.
 
 ## What is in it
 
