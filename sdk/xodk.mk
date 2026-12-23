@@ -141,6 +141,16 @@ TITLE_OBJECTS := $(call xodk_objects,$(XODK_SOURCES))
 # its object compiled against the old header (a class with a new virtual function then called the wrong one).
 -include $(filter-out $(XODK_DEPENDENCY_FILES),$(TITLE_OBJECTS:.o=.d))
 
+# Which SDK the title was last built with (its folder and version), kept in a file rewritten only when one of them
+# changes: the objects, the image and the XBE depend on it, so a title is built again whole after the SDK it names
+# changes. File times cannot say so: a release's files all carry one fixed date, older than any object built since.
+XODK_SDK_IDENTITY := $(BUILD)/sdk_identity
+$(shell mkdir -p '$(BUILD)' && { printf '%s\n' '$(XODK)'; grep -s 'define XODK_SDK_VERSION' '$(XODK)/include/xodk/version.h' || true; } \
+    > '$(XODK_SDK_IDENTITY).new' \
+    && { cmp -s '$(XODK_SDK_IDENTITY).new' '$(XODK_SDK_IDENTITY)' && rm -f '$(XODK_SDK_IDENTITY).new' \
+        || mv -f '$(XODK_SDK_IDENTITY).new' '$(XODK_SDK_IDENTITY)'; })
+$(TITLE_OBJECTS): $(XODK_SDK_IDENTITY)
+
 $(TITLE_OBJECTS): EXTRA_CFLAGS := $(XODK_CFLAGS_EXTRA)
 # Without exceptions the title's code still gets unwind tables: the linker keeps one copy of each inline template
 # function (std::vector's growth, say), maybe the title's, and the SDK's own exceptions (std::bad_alloc caught inside the
@@ -197,7 +207,8 @@ endif
 # After linking, the image must import only the stock retail kernel's exports, or it would not load on a
 # retail console; the link fails otherwise. Then the unwind tables of the code the linker left out go too (the linker
 # keeps every object's tables whole).
-$(BUILD)/main.exe: $(TITLE_OBJECTS) $(XODK_LINKED) $(XODK_LIBRARIES_EXTRA) $(XODK_HOST_TOOLS)/compact_unwind_tables.py
+$(BUILD)/main.exe: $(TITLE_OBJECTS) $(XODK_LINKED) $(XODK_LIBRARIES_EXTRA) $(XODK_HOST_TOOLS)/compact_unwind_tables.py \
+    $(XODK_SDK_IDENTITY)
 	@echo "[ LINK ] main.exe"
 	$(QUIET)$(LINKER) $(XODK_LINKFLAGS) -stack:$(XODK_THREAD_STACK_SIZE) $(XODK_SDL_OPENGL_FLAG) -out:$@ $(TITLE_OBJECTS) $(XODK_LIBRARIES_EXTRA) $(XODK_LINKED)
 	$(QUIET)$(XODK_PYTHON) -I $(XODK_HOST_TOOLS)/check_kernel_imports.py $(READOBJ) $@ $(if $(filter yes,$(XODK_DEBUG_KERNEL)),--debug-kernel) \
@@ -212,7 +223,7 @@ $(shell mkdir -p '$(BUILD)' && printf '%s\n' $(XODK_TITLE_WORD) '$(XODK_TITLE_ID
 
 # The XBE carries no debug information: it is built from a copy of the image without it. A title without its own ID
 # shares the saves folder of every other such title (E:\UDATA\FFFF0002), so the build warns.
-$(XBOX_DIR)/default.xbe: $(BUILD)/main.exe $(CXBE) $(XBE_SETTINGS)
+$(XBOX_DIR)/default.xbe: $(BUILD)/main.exe $(CXBE) $(XBE_SETTINGS) $(XODK_SDK_IDENTITY)
 	@mkdir -p $(@D)
 	@echo "[ XBE  ] default.xbe"
 	$(if $(XODK_TITLE_ID),,@echo "warning: XODK_TITLE_ID is not set, so" $(XODK_TITLE_WORD) "shares the saves folder FFFF0002 with every title without one;" \

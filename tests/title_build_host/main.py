@@ -7,7 +7,8 @@ The SDK's own xodk.mk and make/rules.mk build a title in a folder made here, wit
 (a stub make/toolchain.mk; nothing is linked). The title names a source beside its Makefile, one in the folder above
 (../common/near.cpp, whose object lands in build/bin/common/) and one two folders above (../../shared/far.cpp, whose
 object lands in build/shared/, outside build/bin/): a header change must rebuild the objects that include it, and only
-those, in all three places (github.com/kooscode/xodk/issues/10)."""
+those, in all three places (github.com/kooscode/xodk/issues/10). A title is also built again whole when the SDK it
+names changes its version or its folder, whatever the dates of the SDK's files."""
 import os
 import pathlib
 import shutil
@@ -100,6 +101,10 @@ check(built.returncode == 0 and all(path.exists() for path in objects.values()),
       f"the title's three objects are built where xodk_objects puts them ({built.stderr.strip()[-300:]})")
 check(all(path.with_suffix(".d").exists() for path in objects.values()), "each object has its dependency file beside it")
 check(make("-q", "objects").returncode == 0, "nothing is out of date right after the build")
+# The record of which SDK built the title dates from before the objects too, as in a title built a while ago.
+identity = title / "build" / "bin" / "sdk_identity"
+check(identity.exists(), "the build records which SDK it used")
+age(identity, 600)
 
 # Each header in turn, changed after every object was built: only the object of the source that includes it is compiled
 # again.
@@ -131,12 +136,51 @@ far_source.write_text('#include "far.hpp"\nint Far::Value() { return 3; }\n')
 age(headers["../../shared/far.cpp"], 1000)
 age(far_source, 1000)
 
+# A newer SDK release in the same folder: its files carry the release's fixed date, older than every object, so only
+# its version says that the title must be built again.
+version_header = sdk / "include" / "xodk" / "version.h"
+version_header.write_text('#define XODK_SDK_VERSION "1.0.0"\n')
+age(version_header, 1000)
+first_release = make("objects")
+check(first_release.returncode == 0 and make("-q", "objects").returncode == 0, "the title is built with the SDK's first release")
+for path in objects.values():
+    age(path, 500)
+    age(path.with_suffix(".d"), 500)
+age(identity, 600)
+before = times()
+check(make("-q", "objects").returncode == 0 and times() == before, "a make with the same SDK builds nothing")
+version_header.write_text('#define XODK_SDK_VERSION "1.0.1"\n')
+age(version_header, 1000)
+remade = make("objects")
+after = times()
+check(remade.returncode == 0 and all(after[name] != before[name] for name in objects),
+      "a new SDK version with old file times rebuilds every object")
+check(make("-q", "objects").returncode == 0, "after the new SDK version is built, nothing is out of date")
+
+# The same title pointed at an SDK in another folder is built again too.
+other_sdk = folder / "other_sdk"
+shutil.copytree(sdk, other_sdk)
+for path in [other_sdk, *other_sdk.rglob("*")]:
+    age(path, 1000)
+(title / "Makefile").write_text((title / "Makefile").read_text().replace(f"{sdk}/xodk.mk", f"{other_sdk}/xodk.mk"))
+age(title / "Makefile", 1000)
+for path in objects.values():
+    age(path, 500)
+    age(path.with_suffix(".d"), 500)
+before = times()
+moved = make("objects")
+after = times()
+check(moved.returncode == 0 and all(after[name] != before[name] for name in objects),
+      "an SDK in another folder rebuilds every object")
+
 # The debug build (build/debug/bin) follows the same rules.
 debug = make("XODK_DEBUG=yes", "objects")
 debug_far = title / "build" / "debug" / "shared" / "far.cpp.o"
 check(debug.returncode == 0 and debug_far.exists(), "a debug build puts the far source's object in build/debug/shared/")
 for path in debug_far.parent.parent.rglob("*.o"):
     age(path, 500)
+age(title / "build" / "debug" / "bin" / "sdk_identity", 600)
+check(make("XODK_DEBUG=yes", "-q", "objects").returncode == 0, "the debug build is up to date before the header changes")
 age(headers["../../shared/far.cpp"], 100)
 check(make("XODK_DEBUG=yes", "-q", "objects").returncode == 1, "the debug build sees far.hpp's change too")
 
