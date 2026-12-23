@@ -209,6 +209,10 @@ console, the pad or the screen. The order:
   `bin/xodk console dash`. About 100 s a run.
 - Each run's configuration sets every setting it depends on, and changes one thing: settings a title saves carry into
   the next run, and comparisons of several settings in one run, or timed by script waits, misled more than once.
+- A run's configuration must not change settings the title saves for its user: set them on the command line or in a
+  file the run removes, and check the saved settings afterwards.
+- Match the result line by text only it has: a word such as `seconds` or `frames` also matched a load-time line and
+  an audio line.
 - With AI players or physics no two runs repeat: compare at equal draws per frame, or freeze them for a controlled scene.
   A screenshot proves what was on screen; it pauses the title, so never take one during a timed stretch.
 - Stop processes by PID: `pkill -f` and `pgrep -f` match the agent's own command line, which contains the pattern.

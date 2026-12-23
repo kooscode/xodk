@@ -62,6 +62,10 @@ choice is made with numbers. It is not a default, and the choice is the person's
   fills a frame in its `layout` span (33 961 to 2 637 L2 line fills). On a kernel with the switch hook (`switch=1`, `oxos_gdb` 1.2.3 or later), a
   capture also records each thread switch (80 to 82 cycles a switch plain, 209 to 246 with counter snapshots, measured
   by OXOS on a console); the host subtracts other threads' counts from preempted counter scopes from those snapshots.
+- **Record a run and replay it** for A/B figures: the Quake3 port's recorded demo, replayed as fast as it renders,
+  repeats within 0.3 to 0.4 fps on a 1.6, where two matches against AI players never do. A frozen frame of the replay
+  gives steady GPU pass times; passes compared across live play were noise. Take a screenshot after a capture too: a
+  freeze that ended during it had the capture measure the menu.
 - **Measure a controlled scene, not a match.** Freeze what moves on its own (bots, physics), put the thing measured in
   view, change one thing at a time, and take a screenshot through the debugger (`bin/xodk screenshot`) to prove what was
   on screen: a measurement of a model that was not in view led to a wrong conclusion once.
@@ -183,6 +187,11 @@ one 3D title lit per pixel, shadowed, reflected, misted and bloomed at 720p in 1
   draws (155 to 67-93) and took its world pass from 14-20 to 10-14 ms of GPU at 720p. A blend of "twice the product"
   (`GL_DST_COLOR`, `GL_SRC_COLOR`) folds as a multiply with `GL_SCALE_BY_TWO_NV` on a free unit; a 4 x 4 mid-grey
   texture stands in on surfaces without that stage, so one setup serves them all.
+  More folds the same port uses: a stage blended by its texture's alpha; an alpha-tested first stage, with the pass's
+  alpha taken from that texture; stages that repeat a texture sharing its unit (five stages in one pass); a model's lit
+  stage with its detail, glow and highlight stages on units 1 to 3, their texture coordinates from the vertex program
+  (entity draws 56 to 47 and 9 060 to 6 380 vertices a frame with two stages merged). In a 16-bit window destination
+  alpha reads as 1, so a blend factor of `GL_ONE_MINUS_DST_ALPHA` is 0 and such a stage folds as a plain filter.
 - **Fewer combiner stages cost less fill:** the same port's world pass went from 7 to 5 general stages and its dynamic
   light pass from 8 to 5 (a specular power of 8 instead of 16; the gloss multiply and the highlight's add moved into the
   final combiner's E x F): about 10-14 to 9-10 ms.
@@ -245,6 +254,8 @@ one 3D title lit per pixel, shadowed, reflected, misted and bloomed at 720p in 1
   The Quake3 port, drawing its world into the window where it drew into a 16-bit scene target, went from 20.5 to 15.5 ms
   of GPU time on a frozen frame at 720p on a 1.6 (the world pass 14.9 to 9.3 ms, the pass onto the window 3.3 to 1.4
   ms), from 49 to 54 fps in its timedemo, and its GPU heap peak from 12.5 to 7.9 MB.
+  Its world pass gained more than the copy it lost: the window's colour buffer is tiled and a framebuffer object's
+  colour texture is not (section 2), so every draw into the texture pays for it.
 
 ## 5. Submitting draws: the CPU side of the GPU
 
@@ -395,6 +406,11 @@ title at 720p and 60 fps has about 16 ms of CPU a frame for everything, so 100 d
   to 112 ms) by batching effect surfaces of one shader from several entities, folding glows into the bump pass, merging
   4-stage shaders into one combiner pass and drawing per-batch world lights in the shared light pass; storing its
   archives' models, skins, shader scripts and maps uncompressed removed inflation during play.
+- **Check what splits a batch.** One light map per face group split every material's faces by light map: packing the
+  light maps onto one 2048 x 1024 DXT1 page about halved the Quake3 port's world draws in live views, in the memory the
+  separate pages took. Its head-up display drew each digit as a texture of its own; one 512 x 128 atlas made a number
+  one draw. A batch key that no longer changes the draw (a "lit by a dynamic light" flag once the lights are drawn in
+  their own pass) splits batches for nothing.
 - **State set again to the value it holds costs nothing:** a matrix call, `glPopMatrix`, `glViewport`, `glDepthRange`,
   an enable or a combiner input that leaves the state as it was marks nothing to send (the Quake3 port's draws that sent
   the transform went from 61% to 37% once such calls stopped counting).
@@ -460,6 +476,12 @@ title at 720p and 60 fps has about 16 ms of CPU a frame for everything, so 100 d
   28 ms) and 720p MPEG-2 in about 17 ms, so 720p video plays at 30 fps.
 - **GPU memory is write-combined:** write in order, never read back (uncached, very slow). Decode or build straight into
   GPU textures with non-temporal stores (`movntq`) rather than copying a buffer after.
+- **A large title's CPU time is memory latency, not arithmetic.** The Quake3 port ran at about 2.6 cycles an
+  instruction with about 117 000 L2 misses a frame (1.6, `--counters cache`). An SSE version of its model vertex
+  interpolation gained nothing, and culling small polygons against the frustum on the CPU was slower than sending them.
+  Touch less memory and make fewer calls instead. Float math is already SSE: `-mfpmath=sse` changes nothing.
+- **Strings rebuilt every frame** show in stack samples: the port's AI players rebuilt the server's settings string on
+  every think; keeping it until a setting changes took their time from 2.9 to 1.2 ms a frame.
 - **Clearing scratch memory in hot code adds up:** a 544-byte array cleared on each call of a clipping routine, thousands
   of calls a frame, was 4 of 30 stack samples in the Quake3 port; clear only what is used.
 - **Audio mixed on the CPU in bursts** (a port's own mixer) stalls the frames it lands in: mixing 5 ms every third frame
@@ -598,6 +620,8 @@ read. `xodk::runtime::memory::GetAvailableMemoryBytes()` gives what is left; `te
 A 128 MB console (a debug kit, an upgraded console) keeps a title to 64 MB unless it is built with
 `XODK_MEMORY_128MB := yes`; then its heap can use the rest (on a debug kit: 96 MB taken, against 61 MB with the limit),
 while GPU memory stays in the first 64 MB.
+Read a large file straight into the memory it stays in: with a temporary copy, the Quake3 port's 3.4 MB model needed 6.8 MB free to load.
+The profiler's CPU sampler needs 256 KB free for its ring; a title that leaves less gets a capture without CPU samples.
 Measured with XODK's own start-up on OXOS (xemu; the kernel and the image differ on other kernels and titles):
 
 | What | Costs |

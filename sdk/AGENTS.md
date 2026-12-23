@@ -256,7 +256,7 @@ shipped before and after captures and a README that walks the diagnosis. Read th
 | Bands in a 16-bit xemu screenshot | xemu does not dither; judge on a console | `PERFORMANCE.md` section 2 |
 | A load fails or memory runs out | the GPU heap's line on the debug output; `--for memory` | `PERFORMANCE.md` section 11 |
 | Stutter with a good average | `--for hitch`; the slow-frame lines of the frame statistics | `agents/optimize.md` |
-| Sound crackles or drops | the audio findings of a `quick` capture | `docs/audio.md` |
+| Sound crackles or drops | the audio findings of a `quick` capture; crackle on loud effects only is the mix's level | `docs/audio.md`, `PERFORMANCE.md` section 10 |
 | `profile` prints a warning or fails | the message's row | `docs/profiler/reference/messages.md` |
 | The link fails on a kernel import | the title uses an export the retail kernel lacks | `README.md`, "Rules a title is held to" |
 

@@ -63,7 +63,9 @@ and find structural problems, then verify on a console.
 3. **Baseline.** Take three captures with the same preset:
    `bin/xodk profile capture HOST --for quick --out build/profiles/base1.xprof` (and `base2`, `base3`). Run
    `profile report --json --summary` on each. If the frame averages differ by more than 5%, fix repeatability first:
-   frozen scene, no screenshots during the capture, no debugger stops. Keep a screenshot of the scene. A person who
+   frozen scene, no screenshots during the capture, no debugger stops. Keep a screenshot of the scene. A title with
+   AI players or physics needs a recorded run it can replay (0.3 to 0.4 fps apart between runs in the Quake3 port);
+   take a second screenshot after the capture, to prove the scene was still the one measured. A person who
    profiles from VS Code uses the **XODK: Profiler** form, which shows the `bin/xodk profile` command it runs: ask
    for that command to repeat their capture exactly.
 4. **Diagnose.** Take a preset capture, or let the tool pick its follow-up:
@@ -130,6 +132,8 @@ choices in `build/profiles/target.md`.
   recordings, so nothing lines up. Take the capture again; do not rank findings from it.
 - **Truncated stacks:** `stacks_truncated` undercounts inclusive time above the cut. Take the capture with the depth
   it asks for; rank by self time and draw records for draw costs.
+- **No CPU samples:** a capture with 0 samples and a warning that the console's sampler had no memory for its ring
+  means the title left under 256 KB free. Free memory or capture a lighter scene; do not rank CPU findings from it.
 - **The measured frame:** `--for gpu` (or `--frame`) measures one frame draw by draw and paces it, so that frame
   is long and some of its draws run slower than usual. The report names it in `frames.measured`, leaves it out of
   the average and the over-budget count, and gives a draw its `typicalGpuMilliseconds` where the two differ: quote

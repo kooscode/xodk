@@ -161,6 +161,14 @@ since the last, so the number of draws and state changes matters more than the n
   its archives' models, skins, shader scripts and maps uncompressed.
 - Merge passes into the combiners (a detail texture as a fourth unit, bloom added in the final copy) instead of
   blending more passes; fewer stages cost less fill.
+- Check what splits a batch: light maps packed onto one page (about half the Quake3 port's world draws), small 2D
+  pictures such as digits in one atlas, and no batch key that does not change the draw.
+- A window drawn into directly is faster than a framebuffer object's colour texture of the same size, which is not
+  tiled: draw the scene into the window and sample it with `gl::UseBackBufferAsTexture` (a rectangle texture: texel
+  coordinates, row 0 at the top, `GL_TEXTURE_RECTANGLE_ARB` enabled on each unit that samples it).
+- `glProgramEnvParameter4fARB` constants are shared by every program of a target: give each program its own range.
+- In a large title the CPU waits on memory: SSE rewrites of arithmetic and CPU culling of small polygons measured no
+  gain in the Quake3 port (PERFORMANCE.md section 8). Cut calls, copies and per-frame string building first.
 - Buffer objects or display lists for anything that does not change every frame; 16-bit indices with
   `glDrawRangeElements`; vertex attributes as floats or 4-byte groups (3-byte colours are converted on the CPU every
   draw).
@@ -211,7 +219,7 @@ indices stay below 65 536 per draw.
 
 | Need | Use | Read |
 |---|---|---|
-| sound effects, music | SDL_mixer on SDL audio, or APU voices directly (`xodk::audio::apu`: hardware mixing, pitch, envelopes, HRTF 3D); one-shot effects on a voice pool (`<xodk/audio/voice_pool.hpp>`: `CreateVoicePool`, `PlaySound`; voice stealing without a stall; per-voice gain and pan through `PoolSound` handles at 1.8 µs per call; playback rate limited to under 192 kHz, check `SetPitch`'s result and clamp Doppler; PERFORMANCE.md section 10), loops restarted with `RestartVoice`; a ported engine's software mixer is replaced by one pool voice per channel; balance them (gain staging in `docs/audio.md`) | [`docs/audio.md`](../docs/audio.md), `samples/audio/` |
+| sound effects, music | SDL_mixer on SDL audio, or APU voices directly (`xodk::audio::apu`: hardware mixing, pitch, envelopes, HRTF 3D); one-shot effects on a voice pool (`<xodk/audio/voice_pool.hpp>`: `CreateVoicePool`, `PlaySound`; voice stealing without a stall; per-voice gain and pan through `PoolSound` handles at 1.8 µs per call; playback rate limited to under 192 kHz, check `SetPitch`'s result and clamp Doppler; PERFORMANCE.md section 10), loops restarted with `RestartVoice`; a ported engine's software mixer is replaced by one pool voice per channel; balance them (gain staging in `docs/audio.md`) and keep the mix's peaks under about 60% of full scale: a console's analogue output distorts above it, heard as crackle on loud effects (leave `SetOutputGain` at 0 dB unless the mix is quiet) | [`docs/audio.md`](../docs/audio.md), `samples/audio/` |
 | reverb and effects | the DSP (`xodk::audio::apu`, `<xodk/audio/effects.hpp>`): I3DL2 reverb, chains; costs in PERFORMANCE.md section 10 | [`docs/audio.md`](../docs/audio.md) |
 | controllers | SDL3 gamepads (rumble, hot-plug), `xodk::input::gamepad` for button presses and releases without SDL (menus, tools), or `xodk::input::xid` for every Xbox input device | `samples/input/`, [`docs/ui.md`](../docs/ui.md) |
 | menus, options, dialogs, text entry, tool screens | `xodk::ui` on the canvas, in a theme the title sets (`ui::SetTheme`); text boxes typed on its on-screen keyboard (SDL's layouts) | [`docs/ui.md`](../docs/ui.md), `samples/ui/ui_gallery` |
