@@ -236,6 +236,15 @@ one 3D title lit per pixel, shadowed, reflected, misted and bloomed at 720p in 1
   four-tap combiner blurs at an eighth cost 1.5 ms at 720p; the scene, a wide and a tight bloom on three units and a
   vignette in the vertex colours of an 8 x 8 grid, all in the copy to the window, cost 4.8 ms against 6.0 ms for the
   copy and two more blended full-screen passes (the copy alone: 2.0 ms on one unit, 3.3 ms with the two bloom units).
+- **Or skip the scene target:** draw the scene into the window and sample the window's back buffer itself
+  (`gl::UseBackBufferAsTexture`, `docs/opengl.md`) in the bright pass, then blend the small target over the window. On a
+  1.6 at 1280 x 720, a 320 x 180 bright pass and the pass onto the window took 2.24 ms that way against 3.82 ms through a
+  scene target copied to the window (32-bit; 1.49 against 2.10 ms in 16-bit), and the scene target's memory (3.5 MB in
+  32-bit, 1.8 MB in 16-bit) is not allocated. The bright pass read the back buffer faster than the scene target: 0.44
+  against 1.04 ms in 32-bit, 0.26 against 0.40 ms in 16-bit.
+  The Quake3 port, drawing its world into the window where it drew into a 16-bit scene target, went from 20.5 to 15.5 ms
+  of GPU time on a frozen frame at 720p on a 1.6 (the world pass 14.9 to 9.3 ms, the pass onto the window 3.3 to 1.4
+  ms), from 49 to 54 fps in its timedemo, and its GPU heap peak from 12.5 to 7.9 MB.
 
 ## 5. Submitting draws: the CPU side of the GPU
 

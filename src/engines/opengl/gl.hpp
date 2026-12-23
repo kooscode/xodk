@@ -131,6 +131,28 @@ inline constexpr uint32_t WHAT_IF_BLEND_OFF = 1u << 7;           // send blendin
 //     }
 [[nodiscard]] bool UploadCompressedImage(const image::CompressedImage &image);
 
+// Makes the texture bound to the active unit's GL_TEXTURE_RECTANGLE_ARB the window's back buffer itself: sampling it reads
+// what the frame has drawn into the window so far, with no copy, and it stays the buffer being drawn from swap to swap.
+// For post-processing without a render target of the window's size: draw the scene into the window, sample it in a pass
+// into a smaller target (a bloom's bright pass), then blend that over the window. Rules:
+// - Its row 0 is the top line of the screen, the other way up from a texture a framebuffer object drew into.
+// - It is the window's size in the window's colour format, read as RGB; one level, no repeat (a rectangle texture).
+// - Draw into another target while a stage samples it: a draw into the window that samples the window reads pixels
+//   the GPU may not have written yet.
+// - The GPU reads the window's tiled memory more slowly than a texture's own: sample it once into a smaller target
+//   and measure (sdk/PERFORMANCE.md, section 4).
+// - glTexImage2D on the texture gives it storage of its own again; glTexSubImage2D and glCopyTexSubImage2D on it record
+//   GL_INVALID_OPERATION.
+// False without a context, with a multisampled window (its frame is in the sample buffers until the swap), or with
+// texture 0 bound.
+//
+//     glBindTexture(GL_TEXTURE_RECTANGLE_ARB, sceneTexture);
+//     glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+//     glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+//     if (!xodk::graphics::gl::UseBackBufferAsTexture())
+//         FallBackToASceneTarget();
+[[nodiscard]] bool UseBackBufferAsTexture();
+
 // The draws the current context has sent to the GPU since it was made (0 without a context): each glDrawArrays,
 // glDrawElements, display list draw and batch of immediate-mode vertices (glBegin to glEnd, up to 1024 vertices) counts
 // once, a large client-array draw split into parts once a part. For frame statistics: draws a frame is what costs the CPU.

@@ -98,7 +98,9 @@ picture for time, it is the person's choice: start from the better picture and m
   `ARB_position_invariant` ones are not clipped (the debug output says so): clip those by alpha test
   ([`docs/effects.md`](../docs/effects.md), "Planar floor reflection").
 - Shadow maps (`ARB_shadow`) with `glPolygonOffset`; occlusion queries for flares and culling (read last frame's answer);
-  framebuffer objects for post effects, **drawn into small targets** and added once.
+  framebuffer objects for post effects, **drawn into small targets** and added once. Without multisampling, draw the
+  scene into the window and sample it with `gl::UseBackBufferAsTexture` (`docs/opengl.md`): no scene target of the
+  window's size, and 2.24 against 3.82 ms for a bright pass and the pass onto the window at 720p on a 1.6.
 
 ## Keeping it fast while it looks great
 

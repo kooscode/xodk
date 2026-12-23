@@ -269,6 +269,9 @@ struct TextureLevel {
 // Where a texture's texels are in GPU memory.
 struct TextureStorage {
     uint8_t *memory = nullptr;
+    // The memory is the window's back buffer (texture/back_buffer_texture.cpp), not the texture's own: never freed with
+    // the texture and never written by an upload.
+    bool borrowed = false;
     size_t bytes = 0;
     Storage format = Storage::RGBA8;
     bool swizzled = true;
@@ -527,6 +530,15 @@ void MarkTexturesDirty(Context &context);
 // GL_TEXTURE_SHADER_NV on: the target of the unit's shader operation, when the stage is consistent).
 // A sampling parameter of texture changed (glTexParameter, or the GL's own textures set up): its kept stage settings are
 // worked out again at its next write (TextureObject::StageMemo).
+// --- The window's back buffer as a texture (texture/back_buffer_texture.cpp)
+
+// Each texture that is the window's back buffer (gl::UseBackBufferAsTexture) follows it to the next back buffer: called
+// by the swap once the next frame's buffer is the one drawn.
+void FollowBackBuffer(Context &context);
+
+// The texture is no longer the window's back buffer (it is deleted, or takes storage of its own).
+void ForgetBackBufferTexture(Context &context, const TextureObject &texture);
+
 inline void TextureParametersChanged(TextureObject &texture)
 {
     texture.parameterSerial++;

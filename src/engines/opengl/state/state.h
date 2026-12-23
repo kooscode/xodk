@@ -458,6 +458,8 @@ struct ObjectTables {
     // 64 entries the Quake3 port, binding 100 to 150 textures a frame, still spent 0.7% of its CPU samples in that lookup.
     static constexpr GLuint RECENT_TEXTURES = 1024;
     TextureObject *recentTextures[RECENT_TEXTURES] = {};
+    // The textures that are the window's back buffer (gl::UseBackBufferAsTexture): the swap moves them to the next one.
+    std::vector<TextureObject *> backBufferTextures;
     std::unique_ptr<TextureObject> defaultTextures[TEXTURE_TARGETS];
     // The proxy textures (GL_PROXY_TEXTURE_2D, ...): image sizes and formats only.
     std::unique_ptr<TextureObject> proxyTextures[TEXTURE_TARGETS];

@@ -65,6 +65,7 @@ bool xodk_gl_set_vertex_cache_size(uint32_t entries);
 uint32_t xodk_gl_get_vertex_cache_size(void);
 // The compressed image as the bound GL_TEXTURE_2D (GL_TEXTURE_CUBE_MAP for a cube map), every level as its blocks.
 bool xodk_gl_upload_compressed_image(const xodk_compressed_image *image);
+bool xodk_gl_use_back_buffer_as_texture(void);
 // The draws the current context has sent to the GPU since it was made (0 without a context).
 uint64_t xodk_gl_get_draw_count(void);
 // The current context's waits for room in its staging ring (gl::GetStagingStatistics).

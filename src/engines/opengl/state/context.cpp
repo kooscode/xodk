@@ -521,6 +521,7 @@ void SwapBuffers()
         gpu::WaitForVerticalBlank();
     }
     context->lastSwapVerticalBlank = gpu::GetVerticalBlankCount();
+    FollowBackBuffer(*context);
     profile::EndWait("swap");
     RecordFrameForProfile(*context);
     profile::EndFrame();

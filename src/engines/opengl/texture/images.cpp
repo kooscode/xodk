@@ -106,7 +106,10 @@ bool IsStoredLinearly(GLenum target, uint32_t width, uint32_t height, Storage st
 // Replaces the texture's storage with replacement; the old memory is freed once the GPU is done with it.
 void ReplaceStorage(Context &context, TextureObject &texture, const TextureStorage &replacement)
 {
-    FreeAfterUse(context, texture.use, texture.storage.memory);
+    if (texture.storage.borrowed)
+        ForgetBackBufferTexture(context, texture);
+    else
+        FreeAfterUse(context, texture.use, texture.storage.memory);
     texture.use = GpuUse{};
     texture.storage = replacement;
     TextureImagesChanged();
@@ -540,7 +543,8 @@ bool DefineImage(Context &context, TextureObject &texture, const ImageSpecificat
     // Linear textures keep level 0 only: their other levels are recorded and never sampled.
     if (linear && image.level != 0)
         return true;
-    bool sameLayout = current.memory != nullptr && current.format == storageFormat && current.width == width && current.height == height
+    // A texture that was the window's back buffer takes storage of its own.
+    bool sameLayout = current.memory != nullptr && !current.borrowed && current.format == storageFormat && current.width == width && current.height == height
                       && current.depth == depth && current.swizzled == !linear;
     if (sameLayout && shift < current.levelCount)
         return true;
@@ -592,6 +596,11 @@ void WriteImage(Context &context, TextureObject &texture, const ImageRegion &reg
     if (storage.memory == nullptr || static_cast<uint32_t>(region.level) >= storage.levelCount || region.width <= 0 || region.height <= 0
         || region.depth <= 0)
         return;
+    // The window's back buffer is the GPU's to write.
+    if (storage.borrowed) {
+        RecordError(context, GL_INVALID_OPERATION);
+        return;
+    }
     if (IsCompressed(storage.format)) {
         WriteCompressingImage(context, texture, region, layout, format, type);
         return;
@@ -662,6 +671,10 @@ void CopyFramebuffer(Context &context, TextureObject &texture, const ImageRegion
 {
     if (region.width <= 0 || region.height <= 0)
         return;
+    if (texture.storage.borrowed) {
+        RecordError(context, GL_INVALID_OPERATION);
+        return;
+    }
     std::vector<uint8_t> rgba;
     if (!ReadFramebuffer(context, x, y, region.width, region.height, rgba))
         return;
@@ -729,7 +742,10 @@ std::vector<uint8_t> ReadCompressedImage(Context &context, TextureObject &textur
 
 void FreeTexture(Context &context, TextureObject &texture)
 {
-    FreeAfterUse(context, texture.use, texture.storage.memory);
+    if (texture.storage.borrowed)
+        ForgetBackBufferTexture(context, texture);
+    else
+        FreeAfterUse(context, texture.use, texture.storage.memory);
     FreeAfterUse(context, texture.paletteUse, texture.palette.memory);
     texture.storage = TextureStorage{};
     texture.palette = Palette{};

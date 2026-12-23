@@ -20,8 +20,8 @@ on the same core. `src/engines/opengl/README.md` in XODK's source has the full l
   mipmaps and their generation, sub-images, copies from the colour buffer, four units with GL_COMBINE.
 - **The NV2A's pipeline:** ARB_vertex_program, NV_vertex_program, NV_register_combiners(2) (eight general combiners with
   per-stage constants, and the final combiner), NV_texture_shader(2).
-- **Render to texture and more:** framebuffer objects, depth textures and shadow maps (ARB_shadow), multisampling,
-  occlusion queries, timer queries (EXT_timer_query, ARB_timer_query), NV_fence, `GL_OUT_OF_MEMORY`.
+- **Render to texture and more:** framebuffer objects, the window's back buffer as a texture, depth textures and shadow
+  maps (ARB_shadow), multisampling, occlusion queries, timer queries (EXT_timer_query, ARB_timer_query), NV_fence, `GL_OUT_OF_MEMORY`.
 - A capability XODK does not apply is recorded by `glEnable` and named once on the debug output.
 - **Errors say where:** a command that fails does nothing and records its error for `glGetError`, and the first error
   from each place goes on the debug output: `OpenGL: GL_INVALID_VALUE in glSecondaryColorPointer (line 203); the
@@ -308,6 +308,31 @@ SDL_GL_SwapWindow(window);
 - From the previous title: `video::TakePreviousTitleFrame` before the window, then `SetPreviousTitleScreen` and
   `video::ReleasePreviousTitleFrame` ([system](system.md)).
 - Every GL state the title set is as it was after it. `samples/graphics_opengl/gl_transitions` plays each one.
+
+## The window's back buffer as a texture
+
+`gl::UseBackBufferAsTexture()` (C: `xodk_gl_use_back_buffer_as_texture`) makes the bound `GL_TEXTURE_RECTANGLE_ARB` texture
+the window's back buffer itself: sampling it reads what the frame has drawn so far, with no copy. A title with screen
+effects then needs no render target of the window's size: it draws the scene into the window, samples it in a pass into a
+small target (a bloom's bright pass), and blends the result over the window.
+
+```cpp
+glBindTexture(GL_TEXTURE_RECTANGLE_ARB, sceneTexture);
+glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+if (!xodk::graphics::gl::UseBackBufferAsTexture())
+    UseASceneTarget();  // a multisampled window: its frame is in the sample buffers until the swap
+```
+
+- Call it once: the texture stays the buffer being drawn from swap to swap.
+- Row 0 is the top line of the screen, the other way up from a texture a framebuffer object drew into.
+- It has the window's size and colour format and reads as RGB; texel coordinates, one level, no repeat.
+- Sample it only while drawing into another target. A draw into the window that samples the window reads pixels the GPU
+  may not have written yet.
+- `glTexImage2D` on the texture gives it storage of its own again; `glTexSubImage2D` and `glCopyTexSubImage2D` record
+  `GL_INVALID_OPERATION`.
+
+`PERFORMANCE.md` section 4 has what it saved on a console.
 
 ## Texture memory
 

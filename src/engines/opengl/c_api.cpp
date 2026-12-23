@@ -151,6 +151,11 @@ extern "C" bool xodk_gl_upload_compressed_image(const xodk_compressed_image *ima
                                                                 image->bytes});
 }
 
+extern "C" bool xodk_gl_use_back_buffer_as_texture(void)
+{
+    return gl::UseBackBufferAsTexture();
+}
+
 extern "C" uint64_t xodk_gl_get_draw_count(void)
 {
     return gl::GetDrawCount();
