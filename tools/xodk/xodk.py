@@ -3896,6 +3896,7 @@ class CpuSampler:
         self.socket = udp_socket()
         self.socket.settimeout(0.3)
         self.samples, self.dropped, self.position = [], 0, None
+        self.stop_line = None
         self.stopping = threading.Event()
         self.thread = None
 
@@ -4041,6 +4042,7 @@ class CpuSampler:
     def stop(self):
         """Stops sampling, then reads what is left (with a time limit)."""
         line = self.command("stop")
+        self.stop_line = line
         self.stopping.set()
         if self.thread:
             self.thread.join(timeout=5)
@@ -5365,6 +5367,12 @@ def profile_capture(arguments):
         if counter_names is not None:
             capture["cpuSamples"]["counters"] = {"events": list(counter_names), "deltas": deltas}
         say(f"{len(samples)} CPU samples, {len(stacks)} different stacks" + (f", {sampler.dropped} dropped" if sampler.dropped else ""))
+        # The sampler counts the ticks it had no ring for: OXOS allocates the ring (256 KB of system memory) when sampling
+        # starts and tries again every second.
+        missed = re.search(r"missed=(\d+)", sampler.stop_line or "")
+        if not samples and missed and int(missed.group(1)):
+            say(f"warning: the console's sampler had no memory for its ring (256 KB): {missed.group(1)} samples were due and none "
+                "was kept. Free memory in the title, or capture a scene that uses less, and capture again.")
     if frame_table.frames:
         capture["codeFrames"] = [[name_of(function), name_of(location), kind] for function, location, kind in frame_table.frames]
         capture["callStacks"] = call_stacks
