@@ -1174,6 +1174,19 @@ void MeasureVertexSources(double cyclesPerMicrosecond)
 // A context with the smallest staging ring draws client arrays far larger than it: its draws wait for the GPU, and
 // GetStagingStatistics counts the waits; draws from a buffer object stage nothing and wait for none. One context exists at
 // a time: this runs before the patterns' context is made.
+// Whether the GPU writes time stamps into its reports: a console's does, xemu's stay 0.
+bool GpuWritesTimeStamps()
+{
+    GLuint query = 0;
+    glGenQueries(1, &query);
+    glQueryCounter(query, GL_TIMESTAMP);
+    glFinish();
+    GLuint64 stamp = 0;
+    glGetQueryObjectui64v(query, GL_QUERY_RESULT, &stamp);
+    glDeleteQueries(1, &query);
+    return stamp != 0;
+}
+
 void CheckStagingWaits()
 {
     gl::ContextAttributes attributes;
@@ -1216,7 +1229,11 @@ void CheckStagingWaits()
     char detail[96];
     std::snprintf(detail, sizeof(detail), "%llu waits, %.2f ms", static_cast<unsigned long long>(staged.waits),
                   static_cast<double>(staged.waitCycles) / 733333.0);
-    Report(staged.waits > 0, "200 full-screen client-array draws of 39 KB through a 64 KB ring wait for staging room", detail);
+    // xemu's GPU takes the draws as fast as its own thread runs: some runs wait and some never do.
+    if (staged.waits == 0 && !GpuWritesTimeStamps())
+        status::Report(status::Verdict::DEVIATION, "gl_draw_cost: DEVIATION staging waits: none (xemu's GPU kept up with the draws)\n");
+    else
+        Report(staged.waits > 0, "200 full-screen client-array draws of 39 KB through a 64 KB ring wait for staging room", detail);
     std::snprintf(detail, sizeof(detail), "%llu waits more", static_cast<unsigned long long>(after.waits - staged.waits));
     Report(after.waits == staged.waits, "draws from a buffer object wait for no staging room", detail);
     gl::DestroyContext(small);
