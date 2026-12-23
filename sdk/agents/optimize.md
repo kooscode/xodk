@@ -132,6 +132,10 @@ choices in `build/profiles/target.md`.
   recordings, so nothing lines up. Take the capture again; do not rank findings from it.
 - **Truncated stacks:** `stacks_truncated` undercounts inclusive time above the cut. Take the capture with the depth
   it asks for; rank by self time and draw records for draw costs.
+- **No GPU times:** GPU frame and pass times exist only while the title runs the frame statistics
+  (`gl::CreateFrameStatistics`, `BeginFrame`/`EndFrame`, `gl::BeginPass`); a capture without them prints
+  `gpu: no frame or pass times`. The GPU's timer works on retail consoles and debug kits alike (checked on a 1.6 and
+  a debug kit); only xemu gives 0. When one console shows none, the title did not start them there: check its settings saved on that console before suspecting the console or the SDK.
 - **No CPU samples:** a capture with 0 samples and a warning that the console's sampler had no memory for its ring
   means the title left under 256 KB free. Free memory or capture a lighter scene; do not rank CPU findings from it.
 - **The measured frame:** `--for gpu` (or `--frame`) measures one frame draw by draw and paces it, so that frame

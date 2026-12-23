@@ -9609,6 +9609,9 @@ def profile_report(arguments):
         print(f"gpu: average {gpu['averageMilliseconds']:.2f} ms, longest {gpu['longestMilliseconds']:.2f} ms ({gpu['frames']} frames)")
         for name, entry in gpu["passes"].items():
             print(f"  {name}: {entry['averageMilliseconds']:.2f} ms (longest {entry['longestMilliseconds']:.2f})")
+    elif frames["count"] and "xemu" not in str(report.get("console") or "").lower():
+        print("gpu: no frame or pass times: an OpenGL title records them while its frame statistics run "
+              "(gl::CreateFrameStatistics)")
     count = max(frames["count"], 1)
     spans_sorted = sorted(report["spans"].items(), key=lambda item: -item[1].get("selfMsPerFrame", 0.0))
     if spans_sorted:

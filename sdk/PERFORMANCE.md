@@ -62,6 +62,10 @@ choice is made with numbers. It is not a default, and the choice is the person's
   fills a frame in its `layout` span (33 961 to 2 637 L2 line fills). On a kernel with the switch hook (`switch=1`, `oxos_gdb` 1.2.3 or later), a
   capture also records each thread switch (80 to 82 cycles a switch plain, 209 to 246 with counter snapshots, measured
   by OXOS on a console); the host subtracts other threads' counts from preempted counter scopes from those snapshots.
+- **GPU times need the frame statistics running.** The Quake3 port started them from a setting it saves on the
+  console: with it off in a debug kit's saved settings and on in a 1.6's, the kit's log and captures had no GPU frame or
+  pass times, which read as a console without GPU timing. Start them in every build that is measured, and have a run's
+  configuration set what it depends on.
 - **Record a run and replay it** for A/B figures: the Quake3 port's recorded demo, replayed as fast as it renders,
   repeats within 0.3 to 0.4 fps on a 1.6, where two matches against AI players never do. A frozen frame of the replay
   gives steady GPU pass times; passes compared across live play were noise. Take a screenshot after a capture too: a
