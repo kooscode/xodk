@@ -293,13 +293,16 @@ void TestFolds()
     static_cast<void>(apu::SetSpeakerMode(console));
 }
 
-// The output gain: +6 dB by default; at that gain the stereo fold comes out doubled (saturated). The checks after it
-// compare with the models at 0 dB.
+// The output gain: 0 dB by default; at +6 dB the stereo fold comes out doubled (saturated). The checks after it compare
+// with the models at 0 dB.
 void TestOutputGain()
 {
     status::Begin("output gain");
     float initial = apu::GetOutputGain();
-    Report(initial == apu::DEFAULT_OUTPUT_GAIN_DECIBELS, "default", "%.1f dB (%.1f)", initial, apu::DEFAULT_OUTPUT_GAIN_DECIBELS);
+    Report(initial == apu::DEFAULT_OUTPUT_GAIN_DECIBELS && initial == 0.0f, "default", "%.1f dB (%.1f)", initial, apu::DEFAULT_OUTPUT_GAIN_DECIBELS);
+    constexpr float RAISED_DECIBELS = 6.0f;
+    apu::Result raised = apu::SetOutputGain(RAISED_DECIBELS);
+    Report(raised == apu::Result::SUCCESS && apu::GetOutputGain() == RAISED_DECIBELS, "set +6 dB", "result %d", static_cast<int>(raised));
     static_cast<void>(apu::SetSpeakerMode(apu::SpeakerMode::STEREO));
     Input input = Noise(10, 60, 21, 0x100000, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
     apu::Result result;
@@ -308,7 +311,7 @@ void TestOutputGain()
     for (const models::Mixbuf &frame : input.frames) {
         models::StereoFrame main = models::FoldMainMix(frame, models::OutputMode::STEREO, gp::DEFAULT_CENTRE_GAIN, gp::DEFAULT_LOW_FREQUENCY_GAIN,
                                                        gp::DEFAULT_REAR_GAIN);
-        models::ApplyOutputGain(main, static_cast<int32_t>(design::OutputGainWord(initial)));
+        models::ApplyOutputGain(main, static_cast<int32_t>(design::OutputGainWord(RAISED_DECIBELS)));
         model.push_back(main);
     }
     Difference difference = Compare(program, model);

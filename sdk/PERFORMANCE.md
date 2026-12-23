@@ -571,6 +571,12 @@ must too. Each was found on a console; xemu checks none.
   below it with the lead, the same after 20 stops and starts; the analogue output was clean either way. By the
   read and write positions, a frame now reaches the PCM output 8 ms after the DSP writes it, where it took a whole
   buffer (43 ms).
+- **Keep peaks under about 60% of full scale: the analogue output distorts above it.** A 400 Hz tone on one voice,
+  recorded from a debug kit's HDMI adapter (which takes the analogue output), was clean up to an amplitude of 20 000 of
+  32 767 (distortion 56 dB below the tone) and clipped from 22 000 (30 dB below; 15 dB at 32 000), while the samples the
+  DSP wrote were exact and unclipped. The mix's output gain is 0 dB by default, so one full-scale voice plays at half
+  scale (16 384) and passes clean; at +6 dB (`audio::apu::SetOutputGain`) the same voice clipped, and the Quake3 port's
+  gunshots crackled on the kit; at 0 dB its loudest sample in a demo was 14 902. Raise the gain only for a quiet mix.
 - **Per-voice update cost** (1.4, `tests/apu_voice_updates`): `SetPoolSoundGainAndPan` 1.8 µs per call, 0.17 to 0.22
   ms/frame for 96 voices (separate `SetChannelGains` and `SetMasterGain` calls: 0.34 ms/frame); `SetPitch` 1.3 to 1.8
   µs; `PlaySound` on a free voice 22 µs.

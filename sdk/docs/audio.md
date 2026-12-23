@@ -80,9 +80,10 @@ most by default, else `TIMED_OUT`); `RestartVoice(voice)` plays a static voice a
 - **Speaker mode** from the console's audio setting: stereo, mono, or surround as a matrix for Pro Logic decoders.
   `SetSpeakerMode` overrides it. Centre, LFE and rears fold into the stereo output.
 - **Output level:** `SetOutputGain(decibels)` sets the whole mix's gain, the last step before the speakers. The voice
-  processor sums voices at half level (6 dB of headroom); the default +6 dB makes that up, so a full-scale voice at gain
-  1.0 plays at full scale and a louder mix clips. Lower it for many loud voices at once. xemu plays the mix without it
-  (6 dB lower) unless its "Use DSP" setting is on.
+  processor sums voices at half level (6 dB of headroom) and the default, 0 dB, keeps it: a full-scale voice at gain 1.0
+  plays at half scale, and loud voices add up without clipping. +6 dB makes the headroom up, for a quiet mix only: a
+  console's analogue output distorts above about 60% of full scale (`PERFORMANCE.md`, section 10). xemu plays the mix
+  without the gain unless its "Use DSP" setting is on.
 - **DSP load:** `GetEffectStatistics` gives frames processed and skipped, and the current chains' estimated cycles against
   the frame's budget of about 88 800.
 
