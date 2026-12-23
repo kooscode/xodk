@@ -199,6 +199,18 @@ if (font) {
 }
 ```
 
+A title's own lettering drawn as a picture loads with `canvas::LoadBitmapFont`: the picture (white glyphs, their shape
+in alpha), a table of each glyph's corner and width, the glyphs' height, the gap between glyphs and the width of a
+space. It links no FreeType, and is scaled with linear filtering to the height asked
+for, so it is sharpest loaded at the height its texels cover one pixel each. A picture kept as a DDS file goes in as
+`compressedPicture` (from `image::LoadDDS`) in place of the pixels and stays compressed on the GPU.
+
+```cpp
+canvas::BitmapFont lettering{.pixels = pixels, .width = 256, .height = 256, .glyphs = glyphs, .glyphCount = 96,
+                             .firstCharacter = 32, .glyphHeight = 27, .gap = 3, .spaceWidth = 8};
+std::optional<ui::Font> font = canvas::LoadBitmapFont(lettering, 18);
+```
+
 - Load each size you draw at (12 for text, 24 for headings, 40 for a title) and draw large text in its own size with
   `ui::DrawTextInFont`: a font drawn at render scale 2 is a scaled picture, softer than a font loaded at twice the size.
 - Text is UTF-8. A loaded font has glyphs for ASCII and Latin-1, Latin Extended-A (Polish, Czech, Hungarian and the
@@ -563,7 +575,9 @@ For a title's own pieces in the same style: `FillDown`, `FillAcross`, `FillCorne
 (an outline of any shape), `FillRounded`, `FillRoundedTop`, `StrokeRounded`, `FillCircle`, `StrokeCircle`, `DrawGlow`;
 `DrawText`, `DrawTextInFont`, `DrawShadowedText`, `DrawGlowingText`, `DrawSlantedText`, `MeasureText`, `GetTextHeight`,
 `ShortenText`, `WrapText`, `UpperCase`; `MakeColour`, `FadeColour`, `MixColours`, `SmoothStep`, `Approach`. Textures
-(a logo) are the canvas's: `canvas::CreateTexture` from 0xAARRGGBB pixels, `canvas::DrawTexture`.
+(a logo) are the canvas's: `canvas::CreateTexture` from 0xAARRGGBB pixels, `canvas::DrawTexture`. Pictures kept as DDS
+files stay compressed on the GPU with `canvas::CreateCompressedTexture` (from `image::LoadDDS`; sides that are powers of
+two): a 256 x 256 DXT1 picture takes 32 KB against 256 KB as pixels, and draws like any other canvas texture.
 
 A line that mixes styles is a list of `ui::TextRun`s (text, colour, scale, font): `ui::DrawRuns(x, y, runs)` draws them
 one after another with their bottoms on one line, `ui::MeasureRuns` and `ui::MeasureRunsHeight` size them, and

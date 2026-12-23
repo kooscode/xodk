@@ -34,7 +34,9 @@ Each was learned on a console or in a screenshot.
    and pass it to `ui::Open(theme)` (or `ui::SetTheme`): the accent's five shades, the text colours, panel glass and
    button plates, corner radii, glow strength, `capitals`, the tabs' label colours, the background (`NONE`, `GRADIENT`,
    `GRID` or `PICTURE` with the title's own art), `scanlines` and `darkSides`, and the font (the built-in Modern DOS
-   8x8 and 8x16, or the title's TrueType font with `canvas::LoadFontFile`). `ui_menu` (an orange accent), `ui_fonts`
+   8x8 and 8x16, the title's TrueType font with `canvas::LoadFontFile`, or its own picture of glyphs with
+   `canvas::LoadBitmapFont`). Menu pictures from DDS files stay compressed with `canvas::CreateCompressedTexture`
+   (a 256 x 256 DXT1 picture: 32 KB against 256 KB as pixels). `ui_menu` (an orange accent), `ui_fonts`
    (Orbitron in every widget), XODK Dash (`DashTheme` in `tools/xodk_dash/screen.cpp`) and `neon_alley`'s options
    (`MakeNeonTheme`) are four looks from one set of widgets. Work the look out with the person, like a 3D title's. When
    a widget cannot do what the screen needs, say so and ask for it in XODK; a hand-drawn copy drifts from the theme.

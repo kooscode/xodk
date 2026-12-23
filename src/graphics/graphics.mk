@@ -31,6 +31,7 @@ GRAPHICS_SOURCES := \
     src/graphics/image/compressed_images.cpp \
     src/graphics/image/dds_files.cpp \
     src/graphics/canvas/canvas.cpp \
+    src/graphics/canvas/bitmap_font.cpp \
     src/graphics/canvas/font_loading.cpp \
     src/graphics/c_api.cpp
 

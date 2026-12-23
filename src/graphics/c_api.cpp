@@ -4,6 +4,7 @@
 // The graphics area's C API (include/xodk/graphics/*.h): each function is one call into its C++ twin, which link-time
 // optimisation folds (docs/cpp_style.md §8). The C structures carry the C++ ones' layouts, checked here.
 
+#include "graphics/canvas/textures.h"
 #include "graphics/image/image_private.h"
 
 #include <array>
@@ -1099,6 +1100,18 @@ extern "C" xodk_canvas_texture *xodk_canvas_create_texture(int width, int height
     return reinterpret_cast<xodk_canvas_texture *>(canvas::CreateTexture(width, height, pixels, static_cast<canvas::Filter>(filter)));
 }
 
+extern "C" xodk_canvas_texture *xodk_canvas_create_compressed_texture(const xodk_compressed_image *image)
+{
+    image::CompressedImageView view{image->width,      image->height,      static_cast<image::CompressedFormat>(image->format), image->premultiplied_alpha,
+                                    image->face_count, image->level_count, image->blocks,                                       image->bytes};
+    return reinterpret_cast<xodk_canvas_texture *>(canvas::MakeCompressedTexture(view));
+}
+
+extern "C" bool xodk_canvas_set_texture_repeat(xodk_canvas_texture *texture, bool repeat)
+{
+    return canvas::SetTextureWrap(reinterpret_cast<canvas::Texture *>(texture), repeat ? canvas::Wrap::REPEAT : canvas::Wrap::CLAMP);
+}
+
 extern "C" void xodk_canvas_destroy_texture(xodk_canvas_texture *texture)
 {
     canvas::DestroyTexture(reinterpret_cast<canvas::Texture *>(texture));
@@ -1132,6 +1145,34 @@ extern "C" bool xodk_canvas_load_font(const void *data, size_t bytes, float heig
 extern "C" bool xodk_canvas_load_font_file(const char *path, float height, xodk_canvas_font *font)
 {
     std::optional<canvas::Font> loaded = canvas::LoadFontFile(path, height);
+    if (loaded)
+        *font = static_cast<xodk_canvas_font>(*loaded);
+    return loaded.has_value();
+}
+
+static_assert(sizeof(xodk_canvas_bitmap_glyph) == sizeof(canvas::BitmapGlyph));
+
+extern "C" bool xodk_canvas_load_bitmap_font(const xodk_canvas_bitmap_font *bitmap, float height, xodk_canvas_font *font)
+{
+    canvas::BitmapFont description{
+        .pixels = bitmap->pixels,
+        .width = bitmap->width,
+        .height = bitmap->height,
+        .glyphs = reinterpret_cast<const canvas::BitmapGlyph *>(bitmap->glyphs),
+        .glyphCount = bitmap->glyph_count,
+        .firstCharacter = bitmap->first_character,
+        .glyphHeight = bitmap->glyph_height,
+        .gap = bitmap->gap,
+        .spaceWidth = bitmap->space_width,
+    };
+    std::optional<canvas::Font> loaded;
+    if (const xodk_compressed_image *picture = bitmap->compressed_picture) {
+        image::CompressedImageView view{picture->width,      picture->height,      static_cast<image::CompressedFormat>(picture->format),
+                                        picture->premultiplied_alpha, picture->face_count, picture->level_count, picture->blocks, picture->bytes};
+        loaded = canvas::AddBitmapFont(canvas::MakeCompressedTexture(view), static_cast<int>(view.width), static_cast<int>(view.height), description, height);
+    } else {
+        loaded = canvas::LoadBitmapFont(description, height);
+    }
     if (loaded)
         *font = static_cast<xodk_canvas_font>(*loaded);
     return loaded.has_value();

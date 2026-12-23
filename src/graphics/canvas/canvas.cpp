@@ -12,8 +12,11 @@
 #include <xodk/graphics/canvas.hpp>
 
 #include "graphics/canvas/loaded_fonts.h"
+#include "graphics/canvas/textures.h"
+#include "graphics/image/image_private.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -107,13 +110,17 @@ struct PixelArtTable {
 
 }  // namespace
 
-// A linear A8R8G8B8 texture; texture coordinates are in texels.
+// A texture: linear A8R8G8B8 texels in pitched rows, or DXT blocks with their mipmap levels (levels above 0), whose
+// sides are powers of two. Texture coordinates are in texels for both.
 struct Texture {
     int width = 0;
     int height = 0;
     int pitch = 0;
     Filter filter = Filter::LINEAR;
     GpuBlock texels;
+    gpu::TextureFormat format = gpu::TextureFormat::A8R8G8B8;
+    uint32_t levels = 0;
+    bool repeats = false;
 };
 
 namespace {
@@ -164,6 +171,8 @@ struct State {
     const PixelArtTable *activePixelArtTable = nullptr;
     // The pixel sizes whose table and texture matrices stages 0 and 1 hold (BindPixelArt), or none.
     std::optional<std::pair<int, int>> pixelArtMatrices;
+    // The texture whose size stage 0's texture matrix divides texel coordinates by (a compressed one), or none.
+    const Texture *texelScaleOf = nullptr;
     std::array<PixelArtTable, PIXEL_ART_TABLES> pixelArtTables{};
     uint32_t pixelArtUses = 0;
     // The vertex arena: the block being filled, blocks filled this frame, and spare blocks for later frames.
@@ -460,9 +469,12 @@ void SetShading(Shading shading)
         state.activeTextures.fill(nullptr);
         state.activePixelArtTable = nullptr;
         state.pixelArtMatrices.reset();
+        state.texelScaleOf = nullptr;
     }
-    if (shading == Shading::PIXEL_ART)
+    if (shading == Shading::PIXEL_ART) {
         state.activeTextures[0] = nullptr;
+        state.texelScaleOf = nullptr;
+    }
     state.shading = shading;
     bool textured = shading != Shading::COLOR;
     uint32_t sourceA = shading == Shading::PIXEL_ART ? 0x9 : (textured ? 0x8 : 0x4);
@@ -685,14 +697,35 @@ void BindTexture(uint32_t stage, const Texture *texture, gpu::TextureFilter filt
     if (state.activeTextures[stage] == texture)
         return;
     FlushPendingDraw();
-    push.SetTextureOffset(stage, texture->texels.physicalAddress)
-        .SetTextureFormat(stage, 2, false, gpu::BorderSource::COLOR, 2, gpu::TextureFormat::A8R8G8B8, 1, 0, 0, 0)
-        .SetTextureControl0(stage, true, 0, 0)
-        .SetTexturePitch(stage, static_cast<uint32_t>(texture->pitch))
-        .SetTextureImageRectangle(stage, static_cast<uint32_t>(texture->width), static_cast<uint32_t>(texture->height))
-        .SetTextureFilter(stage, 0, gpu::ConvolutionKernel::GAUSSIAN_3, filter, filter, false, false, false, false)
-        .SetTextureAddress(stage, gpu::TextureAddress::CLAMP_TO_EDGE, false, gpu::TextureAddress::CLAMP_TO_EDGE, false,
-                           gpu::TextureAddress::CLAMP_TO_EDGE, false, false);
+    push.SetTextureOffset(stage, texture->texels.physicalAddress);
+    if (texture->levels > 0) {
+        // DXT blocks are addressed by normalized coordinates: the texture matrix divides the canvas's texel coordinates.
+        auto logWidth = static_cast<uint32_t>(std::countr_zero(static_cast<uint32_t>(texture->width)));
+        auto logHeight = static_cast<uint32_t>(std::countr_zero(static_cast<uint32_t>(texture->height)));
+        gpu::TextureFilter minify = texture->levels > 1 ? gpu::TextureFilter::LINEAR_MIPMAP_NEAREST : gpu::TextureFilter::LINEAR;
+        const float perTexel[16] = {1.0f / static_cast<float>(texture->width), 0.0f, 0.0f, 0.0f, 0.0f, 1.0f / static_cast<float>(texture->height),
+                                    0.0f,                                       0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+                                    0.0f,                                       0.0f, 0.0f, 1.0f};
+        push.SetTextureFormat(stage, 2, false, gpu::BorderSource::COLOR, 2, texture->format, texture->levels, logWidth, logHeight, 0)
+            .SetTextureControl0(stage, true, 0, (texture->levels - 1) << 8)
+            .SetTextureFilter(stage, 0, gpu::ConvolutionKernel::GAUSSIAN_3, minify, gpu::TextureFilter::LINEAR, false, false, false, false)
+            .SetTextureMatrixEnabled(stage, true)
+            .SetTextureMatrix(stage, perTexel);
+        state.texelScaleOf = texture;
+    } else {
+        push.SetTextureFormat(stage, 2, false, gpu::BorderSource::COLOR, 2, gpu::TextureFormat::A8R8G8B8, 1, 0, 0, 0)
+            .SetTextureControl0(stage, true, 0, 0)
+            .SetTexturePitch(stage, static_cast<uint32_t>(texture->pitch))
+            .SetTextureImageRectangle(stage, static_cast<uint32_t>(texture->width), static_cast<uint32_t>(texture->height))
+            .SetTextureFilter(stage, 0, gpu::ConvolutionKernel::GAUSSIAN_3, filter, filter, false, false, false, false);
+        if (stage == 0 && state.texelScaleOf != nullptr) {
+            push.SetTextureMatrixEnabled(0, false);
+            state.texelScaleOf = nullptr;
+        }
+    }
+    // Only a texture addressed by normalized coordinates can repeat: the GPU clamps linear ones.
+    gpu::TextureAddress address = texture->repeats ? gpu::TextureAddress::WRAP : gpu::TextureAddress::CLAMP_TO_EDGE;
+    push.SetTextureAddress(stage, address, false, address, false, gpu::TextureAddress::CLAMP_TO_EDGE, false, false);
     state.activeTextures[stage] = texture;
 }
 
@@ -1376,10 +1409,70 @@ Texture *CreateTexture(int width, int height, const uint32_t *pixels, Filter fil
     return MakeTexture(width, height, pixels, filter);
 }
 
+Texture *MakeCompressedTexture(const image::CompressedImageView &image)
+{
+    bool powersOfTwo = std::has_single_bit(image.width) && std::has_single_bit(image.height);
+    if (image.blocks == nullptr || image.faceCount != 1 || image.levelCount == 0 || !powersOfTwo) {
+        debug::output::Print("canvas: a compressed texture is one image with sides that are powers of two\n");
+        return nullptr;
+    }
+    // The levels follow each other in the image as the GPU reads them: largest first, each one's blocks row by row.
+    image::CompressedLevel first = image::FindLevel(image, 0, 0);
+    image::CompressedLevel last = image::FindLevel(image, 0, image.levelCount - 1);
+    if (first.blocks == nullptr || last.blocks == nullptr)
+        return nullptr;
+    auto bytes = static_cast<size_t>(last.blocks + last.bytes - first.blocks);
+    auto *texture = new Texture{};
+    texture->width = static_cast<int>(image.width);
+    texture->height = static_cast<int>(image.height);
+    texture->levels = image.levelCount;
+    switch (image.format) {
+    case image::CompressedFormat::DXT1:
+    case image::CompressedFormat::DXT1_WITH_ALPHA:
+        texture->format = gpu::TextureFormat::DXT1;
+        break;
+    case image::CompressedFormat::DXT3:
+        texture->format = gpu::TextureFormat::DXT3;
+        break;
+    case image::CompressedFormat::DXT5:
+        texture->format = gpu::TextureFormat::DXT5;
+        break;
+    }
+    texture->texels = AllocateBlock(bytes, TEXTURE_ALIGNMENT);
+    if (texture->texels.memory == nullptr) {
+        delete texture;
+        return nullptr;
+    }
+    std::memcpy(texture->texels.memory, first.blocks, bytes);
+    return texture;
+}
+
+Texture *CreateCompressedTexture(const image::CompressedImage &image)
+{
+    return MakeCompressedTexture(image::ViewOf(image));
+}
+
+bool SetTextureWrap(Texture *texture, Wrap wrap)
+{
+    if (texture == nullptr || (wrap == Wrap::REPEAT && texture->levels == 0))
+        return false;
+    texture->repeats = wrap == Wrap::REPEAT;
+    // Bound again with its new addressing at its next draw.
+    for (const Texture *&active : state.activeTextures) {
+        if (active == texture)
+            active = nullptr;
+    }
+    return true;
+}
+
 void DestroyTexture(Texture *texture)
 {
     if (texture == nullptr)
         return;
+    for (const Texture *&active : state.activeTextures) {
+        if (active == texture)
+            active = nullptr;
+    }
     FreeBlock(&texture->texels);
     delete texture;
 }

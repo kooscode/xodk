@@ -30,6 +30,12 @@
 #include <cstdint>
 #include <optional>
 
+namespace xodk::graphics::image {
+
+struct CompressedImage;  // <xodk/graphics/image.hpp>
+
+}  // namespace xodk::graphics::image
+
 namespace xodk::graphics::canvas {
 
 struct Point {
@@ -139,6 +145,23 @@ void DrawLine(float x1, float y1, float x2, float y2, Colour colour, Blend blend
 
 // A texture from width x height pixels of 0xAARRGGBB, or nullptr without memory for it.
 [[nodiscard]] Texture *CreateTexture(int width, int height, const uint32_t *pixels, Filter filter);
+
+// A texture from a compressed image (a DDS file read with image::LoadDDS, or image::Compress's result): its DXT blocks
+// are copied as they are, mipmap levels included, so a 256 x 256 DXT1 picture takes 32 KB of GPU memory against 256 KB
+// as pixels. One image (no cube map) whose sides are powers of two; filtered linearly, from the nearest mipmap level
+// where it is drawn smaller. It draws wherever a texture does. Nullptr for another image or without memory for it.
+[[nodiscard]] Texture *CreateCompressedTexture(const image::CompressedImage &image);
+
+// What a texture shows past its edges: its edge texels, or itself again.
+enum class Wrap : uint8_t {
+    CLAMP,
+    REPEAT,
+};
+
+// How texture is addressed from its next draw on (CLAMP at first). Only a compressed texture repeats, as the GPU repeats
+// textures with power-of-two sides only: false for REPEAT on a texture of pixels, which stays clamped. A repeating
+// texture scrolls by moving the texture coordinates DrawGeometry is given past 0 to 1 (a rolling noise for smoke).
+bool SetTextureWrap(Texture *texture, Wrap wrap);
 void DestroyTexture(Texture *texture);
 
 // Draws the whole texture into destination, its colour times colour.
@@ -161,6 +184,35 @@ void DrawTexture(const Texture *texture, const Rect &destination, Colour colour,
 
 // The same from a file ("D:\fonts\title.ttf").
 [[nodiscard]] std::optional<Font> LoadFontFile(const char *path, float height);
+
+// A glyph of a bitmap font: its top left corner in the picture and its width, in texels. Width 0: the font has none.
+struct BitmapGlyph {
+    uint16_t x;
+    uint16_t y;
+    uint16_t width;
+};
+
+// A font a title drew itself: a picture of its glyphs and a table of where each one is.
+struct BitmapFont {
+    const uint32_t *pixels;       // width x height of 0xAARRGGBB: white glyphs with their shape in alpha take the text's colour
+    int width;
+    int height;
+    const BitmapGlyph *glyphs;    // the glyphs of firstCharacter and the characters after it
+    int glyphCount;
+    uint32_t firstCharacter = 32; // between 32 and 255
+    int glyphHeight;              // texels every glyph is tall
+    int gap;                      // texels between one glyph and the next
+    int spaceWidth;               // texels a space is wide, and a character without a glyph
+    // In place of pixels, width and height: the picture as a compressed image (DXT blocks; sides powers of two), kept
+    // compressed on the GPU.
+    const image::CompressedImage *compressedPicture = nullptr;
+};
+
+// Loads a bitmap font with glyphs height canvas units tall: the picture is copied into a texture and its glyphs are
+// scaled to that height with linear filtering, so it is sharpest where a texel covers one pixel. A character the table
+// has no glyph for draws nothing and is as wide as a space (give a font of capitals the same glyphs for a to z).
+// Nothing without GPU memory for the picture.
+[[nodiscard]] std::optional<Font> LoadBitmapFont(const BitmapFont &font, float height);
 
 // Frees a loaded font's glyphs (Close frees them all). The built-in fonts stay.
 void UnloadFont(Font font);
