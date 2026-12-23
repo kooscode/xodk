@@ -432,6 +432,8 @@ inline constexpr size_t MAXIMUM_STAGING_BYTES = 16 * 1024 * 1024;
 
 struct Staging {
     uint8_t *memory = nullptr;
+    // The ring's physical address: one block of contiguous memory, so an address in it is this plus the offset.
+    uint32_t physicalAddress = 0;
     size_t bytes = 0;
     size_t head = 0;
     // The segment head is in, the segments left behind since the last allocation (a bit each), and each segment's
@@ -452,8 +454,9 @@ struct ObjectTables {
     // Names glGenTextures and glGenBuffers gave out map to null until the name is first bound.
     std::unordered_map<GLuint, std::unique_ptr<TextureObject>> textures;
     // The textures glBindTexture found, by name modulo RECENT_TEXTURES (an entry goes as its texture is deleted): binding
-    // one of them again skips the table's hash lookup, which a title binding several textures a draw pays each time.
-    static constexpr GLuint RECENT_TEXTURES = 64;
+    // one of them again skips the table's hash lookup, which a title binding several textures a draw pays each time. With
+    // 64 entries the Quake3 port, binding 100 to 150 textures a frame, still spent 0.7% of its CPU samples in that lookup.
+    static constexpr GLuint RECENT_TEXTURES = 1024;
     TextureObject *recentTextures[RECENT_TEXTURES] = {};
     std::unique_ptr<TextureObject> defaultTextures[TEXTURE_TARGETS];
     // The proxy textures (GL_PROXY_TEXTURE_2D, ...): image sizes and formats only.

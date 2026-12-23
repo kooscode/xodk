@@ -303,6 +303,10 @@ title at 720p and 60 fps has about 16 ms of CPU a frame for everything, so 100 d
   viewport, lighting switches): the fixed function's matrices and lights stay on the GPU while a program runs, since
   program constants load from c0 on, above them (`tests/gl_vertex_program`, "mode switches", on a 1.4). Draw a model's
   program-lit stage and its fixed-function stages with the same matrix, and the matrices go once.
+- **A draw's own set-up** (finding the enabled arrays, planning their copies, the scissor and viewport clip box) is paid
+  whatever changed. Walking only the enabled arrays and working the clip box out in 32-bit sums took 1.1 to 2.8
+  microseconds off each small draw on a 1.6 (`tests/gl_draw_cost`: a repeated buffer draw from 7.4 to 6.3, client arrays
+  from 13.6 to 10.9, a draw after blend and depth changes from 12.9 to 10.5); draws of a thousand vertices did not change.
 - **Register combiner wirings** are kept the same way: up to 32 distinct wirings (inputs, outputs, final combiner, stage
   count), each with its set-ups, so switching between them and fixed-function draws costs a lookup. A title that takes
   more than 32 in turn has the set-up of each one that lost its slot built again (the profiler's `combiner set-ups built

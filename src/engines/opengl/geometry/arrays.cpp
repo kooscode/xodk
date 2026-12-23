@@ -27,6 +27,7 @@
 #include "engines/opengl/texture/textures.h"
 #include "runtime/kernel/kernel.h"
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <xodk/debug/output.hpp>
 #include <utility>
@@ -268,8 +269,8 @@ void CopyElements(uint8_t *destination, uint32_t stride, const uint8_t *source, 
         std::memcpy(destination + size_t{element} * stride, source + size_t{element} * sourceStride, BYTES);
 }
 
-// Copies the elements of array to destination (staging memory).
-ArraySource StageArray(const ClientArray &array, const uint8_t *data, bool normalized, const Elements &elements, uint8_t *destination)
+// Copies the elements of array to destination (staging memory, at the physical address given).
+ArraySource StageArray(const ClientArray &array, const uint8_t *data, bool normalized, const Elements &elements, uint8_t *destination, uint32_t address)
 {
     auto size = static_cast<uint32_t>(array.size);
     GLsizei componentBytes = ComponentBytes(array.type);
@@ -295,7 +296,7 @@ ArraySource StageArray(const ClientArray &array, const uint8_t *data, bool norma
                 std::memcpy(destination + size_t{element} * stride, from + size_t{element} * static_cast<uint32_t>(sourceStride), nativeBytes);
             break;
         }
-        return ArraySource{*native, size, stride, gpu::PhysicalAddressOf(destination)};
+        return ArraySource{*native, size, stride, address};
     }
     for (uint32_t element = 0; element < elements.count; element++) {
         uint8_t *target = destination + size_t{element} * stride;
@@ -310,7 +311,7 @@ ArraySource StageArray(const ClientArray &array, const uint8_t *data, bool norma
             std::memcpy(target + component * sizeof(float), &value, sizeof(value));
         }
     }
-    return ArraySource{native.value_or(gpu::VertexFormat::FLOAT), size, stride, gpu::PhysicalAddressOf(destination)};
+    return ArraySource{native.value_or(gpu::VertexFormat::FLOAT), size, stride, address};
 }
 
 // --- Setting up the arrays
@@ -402,27 +403,39 @@ struct StagedBlock {
     uint32_t usedBytes = 0;
 };
 
-// Which staged arrays of a draw go in blocks (block[index]: the block's number, or -1 for an array staged on its own,
-// packed and converted as before).
+// Which staged arrays of a draw go in blocks, and where each staged array's data is: found once, for the draw's size,
+// its stack check and its copies. Only the entries of the draw's enabled arrays are set (block[index]: the block's
+// number, or -1 for an array staged on its own, packed and converted; data[index]: null for an array read where it is
+// in its buffer, or without data).
 struct StagingPlan {
     StagedBlock blocks[ATTRIBUTES];
+    // The arrays that stay in each block (none: the block is not staged).
+    uint8_t blockArrays[ATTRIBUTES];
     int blockCount = 0;
-    int block[ATTRIBUTES];
+    int8_t block[ATTRIBUTES];
+    const uint8_t *data[ATTRIBUTES];
 };
 
-// The plan for the staged arrays of set (none in blocks for a gathered draw, whose elements go in the indices' order).
-StagingPlan PlanStaging(Context &context, const ArraySet &set, bool gathered)
+// The lowest attribute of mask (which is not empty).
+uint32_t FirstAttribute(AttributeMask mask)
 {
-    StagingPlan plan;
-    std::fill(std::begin(plan.block), std::end(plan.block), -1);
-    if (gathered)
-        return plan;
-    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
-        if ((set.enabled & MaskOf(static_cast<Attribute>(index))) == 0 || DirectBuffer(set, index, false) != nullptr)
+    return static_cast<uint32_t>(std::countr_zero(mask));
+}
+
+// The plan for the staged arrays of set (none in blocks for a gathered draw, whose elements go in the indices' order).
+void PlanStaging(Context &context, const ArraySet &set, bool gathered, StagingPlan &plan)
+{
+    plan.blockCount = 0;
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        plan.block[index] = -1;
+        plan.data[index] = nullptr;
+        if (DirectBuffer(set, index, gathered) != nullptr)
             continue;
         const ClientArray &array = *set.arrays[index];
         const uint8_t *data = ArrayData(context, array);
-        if (data == nullptr || !NativeFormat(array, array.normalized))
+        plan.data[index] = data;
+        if (gathered || data == nullptr || !NativeFormat(array, array.normalized))
             continue;
         auto stride = static_cast<uint32_t>(SourceStride(array));
         uint32_t elementBytes = static_cast<uint32_t>(array.size * ComponentBytes(array.type));
@@ -438,21 +451,28 @@ StagingPlan PlanStaging(Context &context, const ArraySet &set, bool gathered)
                 block.low = low;
                 block.high = high;
                 block.usedBytes += elementBytes;
+                plan.blockArrays[number]++;
                 joined = number;
             }
         }
         if (joined < 0) {
             joined = plan.blockCount++;
             plan.blocks[joined] = StagedBlock{data, data + elementBytes, stride, elementBytes};
+            plan.blockArrays[joined] = 1;
         }
-        plan.block[index] = joined;
+        plan.block[index] = static_cast<int8_t>(joined);
     }
+    if (plan.blockCount == 0)
+        return;
     // A block of mostly unread bytes is staged array by array instead.
-    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
-        if (plan.block[index] >= 0 && plan.blocks[plan.block[index]].usedBytes * 2 < plan.blocks[plan.block[index]].stride)
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        int number = plan.block[index];
+        if (number >= 0 && plan.blocks[number].usedBytes * 2 < plan.blocks[number].stride) {
             plan.block[index] = -1;
+            plan.blockArrays[number]--;
+        }
     }
-    return plan;
 }
 
 // Copies bytes from source to destination (16-byte aligned, in write-combined GPU memory) with SSE's non-temporal
@@ -477,24 +497,27 @@ void StreamCopy(uint8_t *destination, const uint8_t *source, size_t bytes)
     std::memcpy(destination + steps * 64, source + steps * 64, bytes - steps * 64);
 }
 
+// The calling thread's stack, from its limit up to its base.
+struct StackBounds {
+    uintptr_t limit;
+    uintptr_t base;
+};
+
+StackBounds CurrentStack()
+{
+    auto *thread = KeGetCurrentThread();
+    return StackBounds{reinterpret_cast<uintptr_t>(thread->StackLimit), reinterpret_cast<uintptr_t>(thread->StackBase)};
+}
+
 // Whether bytes from source, in an array on the calling thread's stack, run past the stack's top: a draw's range larger than a
 // stack array, or an array pointer left on a frame that has returned. Reading on would stop the console with a bug check
 // (0x1E) inside the copy, far from the call that caused it.
-bool RunsOffStack(const uint8_t *array, const uint8_t *source, size_t bytes)
+bool RunsOffStack(const StackBounds &stack, const uint8_t *array, const uint8_t *source, size_t bytes)
 {
-    auto *thread = KeGetCurrentThread();
     auto pointer = reinterpret_cast<uintptr_t>(array);
-    auto limit = reinterpret_cast<uintptr_t>(thread->StackLimit);
-    auto base = reinterpret_cast<uintptr_t>(thread->StackBase);
     // The array is on the stack; the part of the draw read now (a split draw's later parts start further on) ends past
     // the stack's top.
-    return pointer >= limit && pointer < base && reinterpret_cast<uintptr_t>(source) + bytes > base;
-}
-
-// Whether any array stays in block number of plan.
-bool BlockUsed(const StagingPlan &plan, int number)
-{
-    return std::find(std::begin(plan.block), std::end(plan.block), number) != std::end(plan.block);
+    return pointer >= stack.limit && pointer < stack.base && reinterpret_cast<uintptr_t>(source) + bytes > stack.base;
 }
 
 // The bytes block number of plan takes in staging memory for count elements.
@@ -507,7 +530,7 @@ size_t BlockBytes(const StagingPlan &plan, int number, uint32_t count)
 
 // Whether a staged array of the draw reads a stack array past the stack's top (RunsOffStack), named on the debug output.
 // Checked before staging memory is taken, so that a refused draw leaves nothing behind.
-bool ReadsPastStack(Context &context, const ArraySet &set, const StagingPlan &plan, const Elements &elements, bool gathered)
+bool ReadsPastStack(const ArraySet &set, const StagingPlan &plan, const Elements &elements, bool gathered)
 {
     // Gathered draws read only the elements their indices name.
     if (gathered)
@@ -519,26 +542,26 @@ bool ReadsPastStack(Context &context, const ArraySet &set, const StagingPlan &pl
                              elements.count, static_cast<unsigned>(bytes), static_cast<const void *>(source), static_cast<unsigned>(stride));
         return true;
     };
+    StackBounds stack = CurrentStack();
     for (int number = 0; number < plan.blockCount; number++) {
-        if (!BlockUsed(plan, number))
+        if (plan.blockArrays[number] == 0)
             continue;
         const StagedBlock &block = plan.blocks[number];
         size_t bytes = size_t{block.stride} * (elements.count - 1) + static_cast<size_t>(block.high - block.low);
         const uint8_t *source = block.low + static_cast<ptrdiff_t>(elements.first) * block.stride;
-        if (RunsOffStack(block.low, source, bytes))
+        if (RunsOffStack(stack, block.low, source, bytes))
             return report(source, bytes, block.stride);
     }
-    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
-        if ((set.enabled & MaskOf(static_cast<Attribute>(index))) == 0 || DirectBuffer(set, index, gathered) != nullptr || plan.block[index] >= 0)
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        const uint8_t *data = plan.data[index];
+        if (data == nullptr || plan.block[index] >= 0)
             continue;
         const ClientArray &array = *set.arrays[index];
-        const uint8_t *data = ArrayData(context, array);
-        if (data == nullptr)
-            continue;
         auto stride = static_cast<size_t>(SourceStride(array));
         const uint8_t *source = data + static_cast<ptrdiff_t>(elements.first) * static_cast<ptrdiff_t>(stride);
         size_t bytes = stride * (elements.count - 1) + static_cast<size_t>(array.size) * static_cast<size_t>(ComponentBytes(array.type));
-        if (RunsOffStack(data, source, bytes))
+        if (RunsOffStack(stack, data, source, bytes))
             return report(source, bytes, stride);
     }
     return false;
@@ -549,24 +572,28 @@ bool ReadsPastStack(Context &context, const ArraySet &set, const StagingPlan &pl
 bool SetUpArraysUnmeasured(Context &context, const ArraySet &set, const Elements &elements, bool rebase, VertexSetup &setup)
 {
     bool gathered = elements.indices != nullptr;
-    StagingPlan plan = PlanStaging(context, set, gathered);
-    uint8_t *blockCopies[ATTRIBUTES] = {};
+    StagingPlan plan;
+    PlanStaging(context, set, gathered, plan);
+    uint32_t blockOffsets[ATTRIBUTES];
     size_t stagedBytes = 0;
     for (int number = 0; number < plan.blockCount; number++) {
-        if (BlockUsed(plan, number))
+        blockOffsets[number] = static_cast<uint32_t>(stagedBytes);
+        if (plan.blockArrays[number] != 0)
             stagedBytes += BlockBytes(plan, number, elements.count);
     }
-    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
-        if ((set.enabled & MaskOf(static_cast<Attribute>(index))) != 0 && DirectBuffer(set, index, gathered) == nullptr && plan.block[index] < 0)
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        if (DirectBuffer(set, index, gathered) == nullptr && plan.block[index] < 0)
             stagedBytes += StagedBytes(*set.arrays[index], set.arrays[index]->normalized, elements.count);
     }
-    if (ReadsPastStack(context, set, plan, elements, gathered)) {
+    if (ReadsPastStack(set, plan, elements, gathered)) {
         RecordError(context, GL_INVALID_OPERATION);
         return false;
     }
     context.drawMeasure.stagedBytes += static_cast<uint32_t>(stagedBytes);
     // Every staged array in one allocation, so that a wrap of the ring cannot come between them.
     uint8_t *staging = nullptr;
+    uint32_t stagingAddress = 0;
     if (stagedBytes > 0) {
         staging = AllocateStaging(context, stagedBytes);
         if (staging == nullptr) {
@@ -574,22 +601,22 @@ bool SetUpArraysUnmeasured(Context &context, const ArraySet &set, const Elements
             RecordError(context, GL_OUT_OF_MEMORY);
             return false;
         }
+        // The ring is one block of contiguous memory: an address in it is the ring's plus the offset.
+        stagingAddress = context.staging.physicalAddress + static_cast<uint32_t>(staging - context.staging.memory);
     }
     // The blocks first, each in one copy.
+    uint8_t *packed = staging;
     for (int number = 0; number < plan.blockCount; number++) {
-        if (!BlockUsed(plan, number))
+        if (plan.blockArrays[number] == 0)
             continue;
         const StagedBlock &block = plan.blocks[number];
         size_t bytes = size_t{block.stride} * (elements.count - 1) + static_cast<size_t>(block.high - block.low);
-        StreamCopy(staging, block.low + static_cast<ptrdiff_t>(elements.first) * block.stride, bytes);
-        blockCopies[number] = staging;
-        staging += BlockBytes(plan, number, elements.count);
+        StreamCopy(staging + blockOffsets[number], block.low + static_cast<ptrdiff_t>(elements.first) * block.stride, bytes);
+        packed = staging + blockOffsets[number] + BlockBytes(plan, number, elements.count);
     }
     setup.carried = 0;
-    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
-        auto attribute = static_cast<Attribute>(index);
-        if ((set.enabled & MaskOf(attribute)) == 0)
-            continue;
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
         const ClientArray &array = *set.arrays[index];
         bool normalized = array.normalized;
         if (BufferObject *buffer = DirectBuffer(set, index, gathered)) {
@@ -600,17 +627,16 @@ bool SetUpArraysUnmeasured(Context &context, const ArraySet &set, const Elements
             MarkUsed(context, buffer->use);
         } else if (int number = plan.block[index]; number >= 0) {
             const StagedBlock &block = plan.blocks[number];
-            const uint8_t *data = ArrayData(context, array);
             setup.sources[index] = ArraySource{*NativeFormat(array, normalized), static_cast<uint32_t>(array.size), block.stride,
-                                               gpu::PhysicalAddressOf(blockCopies[number] + (data - block.low))};
+                                               stagingAddress + blockOffsets[number] + static_cast<uint32_t>(plan.data[index] - block.low)};
         } else {
-            const uint8_t *data = ArrayData(context, array);
+            const uint8_t *data = plan.data[index];
             if (data == nullptr)
                 continue;
-            setup.sources[index] = StageArray(array, data, normalized, elements, staging);
-            staging += StagedBytes(array, normalized, elements.count);
+            setup.sources[index] = StageArray(array, data, normalized, elements, packed, stagingAddress + static_cast<uint32_t>(packed - staging));
+            packed += StagedBytes(array, normalized, elements.count);
         }
-        setup.carried |= MaskOf(attribute);
+        setup.carried |= MaskOf(static_cast<Attribute>(index));
     }
     return (setup.carried & MaskOf(Attribute::POSITION)) != 0;
 }
@@ -842,14 +868,16 @@ uint32_t SplitOverlap(GLenum mode)
 // each staged piece's alignment.
 size_t StagedVertexBytes(Context &context, const ArraySet &set, bool gathered)
 {
-    StagingPlan plan = PlanStaging(context, set, gathered);
+    StagingPlan plan;
+    PlanStaging(context, set, gathered, plan);
     size_t bytes = 0;
     for (int number = 0; number < plan.blockCount; number++) {
-        if (BlockUsed(plan, number))
+        if (plan.blockArrays[number] != 0)
             bytes += plan.blocks[number].stride + STAGING_ALIGNMENT;
     }
-    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
-        if ((set.enabled & MaskOf(static_cast<Attribute>(index))) != 0 && DirectBuffer(set, index, gathered) == nullptr && plan.block[index] < 0)
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        if (DirectBuffer(set, index, gathered) == nullptr && plan.block[index] < 0)
             bytes += StagedStride(*set.arrays[index], set.arrays[index]->normalized) + STAGING_ALIGNMENT;
     }
     return bytes;

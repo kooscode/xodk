@@ -189,6 +189,7 @@ bool SetUpContext(Context &context, int samples, bool depthStencil, uint32_t dep
     context.staging.memory = static_cast<uint8_t *>(gpu::AllocateMemory(stagingBytes, 128));
     if (context.staging.memory == nullptr)
         return false;
+    context.staging.physicalAddress = gpu::PhysicalAddressOf(context.staging.memory);
     context.staging.bytes = stagingBytes;
     if (samples > 1 && !CreateMultisampleBuffers(context, samples, depthStencil, depthFormat))
         return false;

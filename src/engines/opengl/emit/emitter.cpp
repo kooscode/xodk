@@ -72,16 +72,23 @@ constexpr GroupWords GROUP_WORDS[] = {
 SurfaceRectangle BoxRectangle(const Context &context, const GLint box[4])
 {
     const Surface &surface = context.surface;
-    auto surfaceWidth = static_cast<int64_t>(surface.width);
-    auto surfaceHeight = static_cast<int64_t>(surface.height);
-    int64_t left = std::clamp<int64_t>(box[0], 0, surfaceWidth);
-    int64_t right = std::clamp<int64_t>(int64_t{box[0]} + box[2], 0, surfaceWidth);
+    auto surfaceWidth = static_cast<int32_t>(surface.width);
+    auto surfaceHeight = static_cast<int32_t>(surface.height);
+    // The box held to a range far beyond any surface, where its sums fit 32 bits: cut to the surface, the result is
+    // the same (every draw works this out, and 64-bit sums are slow on the console's processor).
+    constexpr int32_t FAR = 1 << 24;
+    int32_t x = std::clamp<int32_t>(box[0], -FAR, FAR);
+    int32_t y = std::clamp<int32_t>(box[1], -FAR, FAR);
+    int32_t width = std::clamp<int32_t>(box[2], 0, FAR);
+    int32_t height = std::clamp<int32_t>(box[3], 0, FAR);
+    int32_t left = std::clamp(x, 0, surfaceWidth);
+    int32_t right = std::clamp(x + width, 0, surfaceWidth);
     // GL's y counts up from the bottom: the window's last line, a framebuffer object's first.
-    int64_t top = std::clamp<int64_t>(surfaceHeight - (int64_t{box[1]} + box[3]), 0, surfaceHeight);
-    int64_t bottom = std::clamp<int64_t>(surfaceHeight - box[1], 0, surfaceHeight);
+    int32_t top = std::clamp(surfaceHeight - (y + height), 0, surfaceHeight);
+    int32_t bottom = std::clamp(surfaceHeight - y, 0, surfaceHeight);
     if (!surface.bottomUp) {
-        top = std::clamp<int64_t>(box[1], 0, surfaceHeight);
-        bottom = std::clamp<int64_t>(int64_t{box[1]} + box[3], 0, surfaceHeight);
+        top = std::clamp(y, 0, surfaceHeight);
+        bottom = std::clamp(y + height, 0, surfaceHeight);
     }
     if (right <= left || bottom <= top)
         return SurfaceRectangle{0, 0, 0, 0};
