@@ -811,6 +811,8 @@ struct Context {
     int swapInterval = 1;
     // Whether draws may cull hidden pixels early (SetDepthCullingEnabled).
     bool depthCulling = true;
+    // Said once on the debug output: the title tests depth in a window made without a depth buffer.
+    bool warnedNoWindowDepth = false;
     // The draws sent to the GPU since the context was made (GetDrawCount).
     uint64_t drawCount = 0;
     // The vertical blank count when the last frame was queued, for the swap interval.

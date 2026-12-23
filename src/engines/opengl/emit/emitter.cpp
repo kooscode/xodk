@@ -22,6 +22,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <xodk/profile/profile.hpp>
+#include <xodk/debug/output.hpp>
 
 namespace xodk::graphics::gl {
 
@@ -796,6 +797,14 @@ void Clear(Context &context, GLbitfield mask)
 {
     if (!IsSurfaceComplete(context))
         return;
+    // A title that clears depth with the depth test on counts on a depth buffer: a window made without one draws
+    // everything over what is nearer, which looks like a fault of the GPU.
+    bool windowWithoutDepth = context.surface.framebufferName == 0 && !context.surface.hasDepth;
+    if (windowWithoutDepth && (mask & GL_DEPTH_BUFFER_BIT) != 0 && context.state.depth.test && !context.warnedNoWindowDepth) {
+        context.warnedNoWindowDepth = true;
+        debug::output::Print("OpenGL: the depth test is on in a window made without a depth buffer (0 depth bits asked for): nothing hides what "
+                             "is behind it\n");
+    }
     if (context.surface.swizzled || context.surface.colorStandIn) {
         ClearByDrawing(context, mask);
         return;
