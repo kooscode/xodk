@@ -58,6 +58,8 @@ typedef enum xodk_network_initialize_result {
 const char *xodk_network_describe_initialize_result(xodk_network_initialize_result result);
 xodk_network_initialize_result xodk_network_initialize(const xodk_ipv4_settings *settings);
 void xodk_network_shutdown(void);
+// As xodk_network_shutdown, giving a DHCP address back to the server first (one message, no answer waited for).
+void xodk_network_shutdown_releasing_lease(void);
 bool xodk_network_is_started(void);
 
 // --- The console's addresses
@@ -70,9 +72,18 @@ typedef struct xodk_network_interface_addresses {
     xodk_ipv4_address secondary_dns;
     uint8_t mac_address[6];
     bool link_up;
+    bool uses_dhcp;
 } xodk_network_interface_addresses;
 
 void xodk_network_get_addresses(xodk_network_interface_addresses *addresses);
+
+// --- The DNS servers while the network runs
+
+// Looks names up with these servers from now on; all zeros for one goes back to the server DHCP gave. False when the
+// network is not started.
+bool xodk_network_set_dns_servers(xodk_ipv4_address primary, xodk_ipv4_address secondary);
+// Forgets every name looked up so far.
+void xodk_network_clear_name_cache(void);
 
 #ifdef __cplusplus
 }

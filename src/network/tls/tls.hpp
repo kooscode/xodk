@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -64,6 +65,7 @@ enum class Result : uint8_t {
     WRITE_FAILED,              // a download: the file could not be written; the old one is unchanged
     CHECKSUM_MISMATCH,         // a download: its SHA-256 is not the expected one; the old file is unchanged
     STOPPED,                   // a download: the progress function asked to stop; the old file is unchanged
+    CERTIFICATE_PIN_MISMATCH,  // the server's certificate or public key is not the pinned one
 };
 
 [[nodiscard]] const char *DescribeResult(Result result);
@@ -131,6 +133,9 @@ enum class CipherPreference : uint8_t {
 // The console's clock counts as set after this (2026-01-01 00:00 UTC, seconds since 1970).
 inline constexpr int64_t CLOCK_PLAUSIBLE_AFTER = 1767225600;
 
+// A SHA-256 digest of a certificate or of its public key (xodk::crypto::hash::SHA256Digest is the same type).
+using SHA256Fingerprint = std::array<std::byte, 32>;
+
 struct ClientSettings {
     const CertificateAuthorities *authorities = nullptr;
     Verification verification = Verification::VERIFY;
@@ -139,8 +144,18 @@ struct ClientSettings {
     Version maximumVersion = Version::TLS_1_3;
     KeyExchange keyExchange = KeyExchange::ANY;
     CipherPreference cipher = CipherPreference::CHACHA20_POLY1305;
-    // For each wait: connecting, the handshake, a read, a write.
+    // For each wait: connecting, the handshake, a read, a write. 0 (or less) waits as long as it takes.
     std::chrono::milliseconds timeout{30000};
+    // The protocol offered to the server with ALPN (RFC 7301), "http/1.1" say; null offers none (the HTTPS functions
+    // then offer "http/1.1"). A server that knows ALPN and not the protocol ends the handshake. The text must stay
+    // until the connection is made.
+    const char *applicationProtocol = nullptr;
+    // Pins, for a service with a certificate of its own: when set, the server's certificate must have this SHA-256
+    // (of the whole DER certificate), or its public key this one (of its DER SubjectPublicKeyInfo, as RFC 7469 pins
+    // it; it stays the same when the certificate is renewed with the same key). Checked after the handshake, on top of
+    // verification; with DO_NOT_VERIFY a pin is the only check, which is how a self-signed server is trusted.
+    const SHA256Fingerprint *pinnedCertificate = nullptr;
+    const SHA256Fingerprint *pinnedPublicKey = nullptr;
 };
 
 // --- Connections
@@ -191,13 +206,69 @@ private:
 // Sends a close_notify and closes the socket (as the destructor does).
 void Close(Connection &connection);
 
+// --- Servers
+
+// What a ServerIdentity holds (connection.cpp).
+struct ServerIdentityState;
+
+// A server's certificate chain and private key, with the sessions its clients may resume: a client that connects
+// again (an FTPS client's data connection after its control connection) resumes a session made with the same
+// identity instead of a full handshake. Moves, does not copy. Connections made with it must be closed before it is
+// destroyed. Several threads may accept connections with one identity at a time.
+class ServerIdentity {
+public:
+    ServerIdentity() = default;
+    ~ServerIdentity();
+    ServerIdentity(ServerIdentity &&other) noexcept;
+    ServerIdentity &operator=(ServerIdentity &&other) noexcept;
+    ServerIdentity(const ServerIdentity &) = delete;
+    ServerIdentity &operator=(const ServerIdentity &) = delete;
+
+    [[nodiscard]] bool IsLoaded() const
+    {
+        return state != nullptr;
+    }
+
+private:
+    friend struct ServerIdentityAccess;
+    ServerIdentityState *state = nullptr;
+};
+
+// Loads the certificate (PEM or DER; a PEM file may hold the chain, the server's own first) and its private key (PEM
+// or DER, RSA or EC, not encrypted) from files. FILE_UNREADABLE or BAD_CERTIFICATE_DATA when one cannot be read or the
+// key is not the certificate's.
+[[nodiscard]] Result LoadServerIdentity(ServerIdentity &identity, const char *certificatePath, const char *keyPath);
+
+// The same from memory: the certificate (or chain) and the key as PEM text or DER bytes.
+[[nodiscard]] Result AddServerIdentity(ServerIdentity &identity, std::span<const std::byte> certificate, std::span<const std::byte> key);
+
+struct ServerSettings {
+    const ServerIdentity *identity = nullptr;
+    Version minimumVersion = Version::TLS_1_2;
+    Version maximumVersion = Version::TLS_1_3;
+    // For each wait: the handshake, a read, a write. 0 (or less) waits as long as it takes.
+    std::chrono::milliseconds timeout{30000};
+};
+
+// Makes the TLS handshake as the server over socket, a connected TCP socket (from accept(), or one already used in
+// the clear, as FTP's after AUTH TLS), which the connection then owns (and closes, even when the handshake fails).
+// Send, Receive and Close work as on a client's connection.
+[[nodiscard]] Result SecureAsServer(Connection &connection, int socket, const ServerSettings &settings);
+
 // What the handshake agreed on.
 struct SessionInfo {
     const char *version;              // "TLSv1.2", "TLSv1.3"
     const char *cipherSuite;          // the IANA name, "TLS1-3-CHACHA20-POLY1305-SHA256"
     uint32_t handshakeMilliseconds;   // from the first handshake message to the end (not the TCP connection)
     bool datesChecked;                // whether the certificate's validity dates were checked
+    const char *applicationProtocol;  // the ALPN protocol the server chose, or null when it chose none
+    bool resumed;                     // a server's connection: the client resumed an earlier session of the identity
 };
+
+// The SHA-256 of the server's certificate and of its public key, as ClientSettings pins them: connect once to a
+// server you trust (or with DO_NOT_VERIFY on a network you trust) and keep one of them. False when the connection is
+// closed.
+[[nodiscard]] bool GetCertificateFingerprints(const Connection &connection, SHA256Fingerprint *certificate, SHA256Fingerprint *publicKey);
 
 [[nodiscard]] SessionInfo GetSessionInfo(const Connection &connection);
 

@@ -43,6 +43,8 @@ $(call xodk_objects,$(filter src/%,$(NETWORK_SOURCES))): EXTRA_FLAGS := -I$(XODK
 $(call xodk_objects,$(filter src/network/tls/%,$(NETWORK_SOURCES))): EXTRA_FLAGS += $(MBEDTLS_FLAGS)
 # lwIP's SO_LINGER code (LWIP_SO_LINGER) writes a comparison in double parentheses.
 $(call xodk_objects,$(filter $(LWIPDIR)/%,$(NETWORK_SOURCES))): EXTRA_CFLAGS := -Wno-parentheses-equality
+# The DHCP client's DNS servers go to network_setup.cpp, which keeps the title's own in place over a lease's renewal.
+$(call xodk_objects,$(LWIPDIR)/core/ipv4/dhcp.c): EXTRA_CFLAGS += -Ddns_setserver=xodk_network_set_dhcp_dns_server
 $(NETWORK_ARCHIVE): $(NETWORK_OBJECTS)
 XODK_ARCHIVES += $(NETWORK_ARCHIVE)
 

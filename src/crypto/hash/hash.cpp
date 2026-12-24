@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
-// SHA-256 (<xodk/crypto/hash.hpp>) on Mbed TLS's (third_party/mbedtls/library/sha256.c), and its digests as hex text.
+// The hashes and HMAC of <xodk/crypto/hash.hpp> on Mbed TLS's (third_party/mbedtls/library/sha256.c, sha1.c, md5.c and
+// md.c), and their digests as hex text.
 
 #include <xodk/crypto/hash.hpp>
 
 #include <cstdio>
+#include <mbedtls/md.h>
+#include <mbedtls/md5.h>
+#include <mbedtls/sha1.h>
 #include <mbedtls/sha256.h>
 #include <new>
+#include <utility>
 
 namespace xodk::crypto::hash {
 
@@ -93,6 +98,130 @@ Result HashFileSHA256(const char *path, SHA256Digest *digest)
     return Result::SUCCESS;
 }
 
+// --- SHA-1 and MD5
+
+SHA1Digest HashBytesSHA1(std::span<const std::byte> data)
+{
+    SHA1Digest digest;
+    mbedtls_sha1(reinterpret_cast<const unsigned char *>(data.data()), data.size(), reinterpret_cast<unsigned char *>(digest.data()));
+    return digest;
+}
+
+MD5Digest HashBytesMD5(std::span<const std::byte> data)
+{
+    MD5Digest digest;
+    mbedtls_md5(reinterpret_cast<const unsigned char *>(data.data()), data.size(), reinterpret_cast<unsigned char *>(digest.data()));
+    return digest;
+}
+
+// --- HMAC
+
+namespace {
+
+// The HMAC of data under key over the hash type, into digest (the hash's size). The configuration has all three hashes,
+// so Mbed TLS finds the type and the call cannot fail.
+void ComputeHMAC(mbedtls_md_type_t type, std::span<const std::byte> key, std::span<const std::byte> data, std::byte *digest)
+{
+    mbedtls_md_hmac(mbedtls_md_info_from_type(type), reinterpret_cast<const unsigned char *>(key.data()), key.size(),
+                    reinterpret_cast<const unsigned char *>(data.data()), data.size(), reinterpret_cast<unsigned char *>(digest));
+}
+
+}  // namespace
+
+SHA256Digest ComputeHMACSHA256(std::span<const std::byte> key, std::span<const std::byte> data)
+{
+    SHA256Digest digest;
+    ComputeHMAC(MBEDTLS_MD_SHA256, key, data, digest.data());
+    return digest;
+}
+
+SHA1Digest ComputeHMACSHA1(std::span<const std::byte> key, std::span<const std::byte> data)
+{
+    SHA1Digest digest;
+    ComputeHMAC(MBEDTLS_MD_SHA1, key, data, digest.data());
+    return digest;
+}
+
+MD5Digest ComputeHMACMD5(std::span<const std::byte> key, std::span<const std::byte> data)
+{
+    MD5Digest digest;
+    ComputeHMAC(MBEDTLS_MD_MD5, key, data, digest.data());
+    return digest;
+}
+
+namespace {
+
+mbedtls_md_type_t TypeOf(HMACHash hash)
+{
+    switch (hash) {
+    case HMACHash::SHA1:
+        return MBEDTLS_MD_SHA1;
+    case HMACHash::MD5:
+        return MBEDTLS_MD_MD5;
+    case HMACHash::SHA256:
+        break;
+    }
+    return MBEDTLS_MD_SHA256;
+}
+
+}  // namespace
+
+size_t GetDigestBytes(HMACHash hash)
+{
+    return hash == HMACHash::SHA256 ? SHA256_DIGEST_BYTES : hash == HMACHash::SHA1 ? SHA1_DIGEST_BYTES : MD5_DIGEST_BYTES;
+}
+
+HMACStream::HMACStream(HMACHash hash, std::span<const std::byte> key) : hash(hash)
+{
+    auto *started = new (std::nothrow) mbedtls_md_context_t;
+    if (started == nullptr)
+        return;
+    mbedtls_md_init(started);
+    if (mbedtls_md_setup(started, mbedtls_md_info_from_type(TypeOf(hash)), 1) != 0 ||
+        mbedtls_md_hmac_starts(started, reinterpret_cast<const unsigned char *>(key.data()), key.size()) != 0) {
+        mbedtls_md_free(started);
+        delete started;
+        return;
+    }
+    context = started;
+}
+
+HMACStream::~HMACStream()
+{
+    if (context == nullptr)
+        return;
+    mbedtls_md_free(static_cast<mbedtls_md_context_t *>(context));
+    delete static_cast<mbedtls_md_context_t *>(context);
+}
+
+HMACStream::HMACStream(HMACStream &&other) noexcept : context(other.context), hash(other.hash)
+{
+    other.context = nullptr;
+}
+
+HMACStream &HMACStream::operator=(HMACStream &&other) noexcept
+{
+    std::swap(context, other.context);
+    std::swap(hash, other.hash);
+    return *this;
+}
+
+void HMACStream::AddBytes(std::span<const std::byte> data)
+{
+    if (context != nullptr)
+        mbedtls_md_hmac_update(static_cast<mbedtls_md_context_t *>(context), reinterpret_cast<const unsigned char *>(data.data()), data.size());
+}
+
+bool HMACStream::FinishDigest(std::span<std::byte> digest)
+{
+    if (context == nullptr || digest.size() < GetDigestBytes(hash))
+        return false;
+    auto *running = static_cast<mbedtls_md_context_t *>(context);
+    mbedtls_md_hmac_finish(running, reinterpret_cast<unsigned char *>(digest.data()));
+    mbedtls_md_hmac_reset(running);
+    return true;
+}
+
 // --- Digests as text
 
 namespace {
@@ -115,6 +244,11 @@ int HexDigitValue(char digit)
 }  // namespace
 
 std::string FormatDigestHex(const SHA256Digest &digest)
+{
+    return FormatDigestHex(std::span<const std::byte>(digest));
+}
+
+std::string FormatDigestHex(std::span<const std::byte> digest)
 {
     std::string text;
     text.reserve(digest.size() * 2);

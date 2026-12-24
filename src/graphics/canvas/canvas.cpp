@@ -208,6 +208,14 @@ const LoadedFont *FindLoadedFont(Font font)
     return &*loadedFonts[index - FONT_COUNT];
 }
 
+// The fallback's glyph for a character font has none of its own for; false when there is no fallback or it has none.
+bool FindFallbackGlyph(const LoadedFont &font, uint32_t character, bool draw, FallbackGlyph *found)
+{
+    if (font.fallback == nullptr || HasOwnGlyph(font, character))
+        return false;
+    return font.findFallbackGlyph(font.fallback, character, state.frames, draw, found);
+}
+
 // A loaded font's glyph for character; '?' for one it has none for.
 const LoadedGlyph &LoadedGlyphOf(const LoadedFont &font, uint32_t character)
 {
@@ -1239,8 +1247,11 @@ void Close()
     for (Texture *retired : state.retiredTextures)
         DestroyTexture(retired);
     for (std::optional<LoadedFont> &loaded : loadedFonts) {
-        if (loaded)
-            DestroyTexture(loaded->atlas);
+        if (!loaded)
+            continue;
+        if (loaded->fallback != nullptr)
+            loaded->freeFallbackGlyphs(loaded->fallback);
+        DestroyTexture(loaded->atlas);
     }
     loadedFonts.clear();
     FreeVertexArena();
@@ -1501,13 +1512,43 @@ std::optional<Font> AddLoadedFont(const LoadedFont &font)
     return static_cast<Font>(FONT_COUNT + loadedFonts.size() - 1);
 }
 
+LoadedFont *FindLoadedFontToChange(Font font)
+{
+    return const_cast<LoadedFont *>(FindLoadedFont(font));
+}
+
+uint32_t GetFrameNumber()
+{
+    return state.frames;
+}
+
+void WriteTexels(Texture *texture, int x, int y, int width, int height, const uint32_t *pixels)
+{
+    // A glyph drawn earlier in the frame may still wait: its vertices are written, the texture is only read by the GPU.
+    for (int row = 0; row < height; row++)
+        std::memcpy(texture->texels.memory + (y + row) * texture->pitch + x * 4, pixels + row * width, static_cast<size_t>(width) * 4);
+}
+
 void UnloadFont(Font font)
 {
     const LoadedFont *loaded = FindLoadedFont(font);
     if (loaded == nullptr)
         return;
+    if (loaded->fallback != nullptr)
+        loaded->freeFallbackGlyphs(loaded->fallback);
     DestroyTexture(loaded->atlas);
     loadedFonts[static_cast<size_t>(font) - FONT_COUNT].reset();
+}
+
+void PrepareGlyphs(Font font, const char *text)
+{
+    const LoadedFont *loaded = FindLoadedFont(font);
+    if (loaded == nullptr || text == nullptr)
+        return;
+    for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text)) {
+        FallbackGlyph found;
+        static_cast<void>(FindFallbackGlyph(*loaded, character, true, &found));
+    }
 }
 
 float GetFontHeight(Font font)
@@ -1521,8 +1562,15 @@ float MeasureText(const char *text, Font font)
 {
     const LoadedFont *loaded = FindLoadedFont(font);
     float width = 0;
-    for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text))
-        width += loaded != nullptr ? LoadedGlyphOf(*loaded, character).advance / loaded->pixelsPerUnit : GLYPH_WIDTH;
+    for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text)) {
+        FallbackGlyph fallback;
+        if (loaded == nullptr)
+            width += GLYPH_WIDTH;
+        else if (FindFallbackGlyph(*loaded, character, false, &fallback))
+            width += fallback.glyph.advance / loaded->pixelsPerUnit;
+        else
+            width += LoadedGlyphOf(*loaded, character).advance / loaded->pixelsPerUnit;
+    }
     return width;
 }
 
@@ -1537,16 +1585,25 @@ void DrawText(float x, float y, Colour colour, const char *text, Font font)
         // Each glyph where FreeType placed it from the pen on the baseline, at the size it was drawn (one texel a pixel).
         float pen = x;
         float baseline = y + loaded->ascent;
+        // A run of glyphs from one atlas is one draw: the font's own, or its fallback's for the characters it lacks.
+        const Texture *atlas = loaded->atlas;
         for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text)) {
-            const LoadedGlyph &glyph = LoadedGlyphOf(*loaded, character);
+            FallbackGlyph fallback;
+            bool fromFallback = FindFallbackGlyph(*loaded, character, true, &fallback);
+            const LoadedGlyph &glyph = fromFallback ? fallback.glyph : LoadedGlyphOf(*loaded, character);
+            const Texture *glyphAtlas = fromFallback ? fallback.atlas : loaded->atlas;
             float unit = loaded->pixelsPerUnit;
             if (glyph.width > 0 && glyph.height > 0) {
-                AddGlyph(loaded->atlas, Rect{glyph.x, glyph.y, glyph.width, glyph.height},
+                if (glyphAtlas != atlas) {
+                    DrawGlyphs(atlas, modulation);
+                    atlas = glyphAtlas;
+                }
+                AddGlyph(atlas, Rect{glyph.x, glyph.y, glyph.width, glyph.height},
                          Rect{pen + glyph.left / unit, baseline - glyph.top / unit, glyph.width / unit, glyph.height / unit});
             }
             pen += glyph.advance / unit;
         }
-        DrawGlyphs(loaded->atlas, modulation);
+        DrawGlyphs(atlas, modulation);
         return;
     }
     const Texture *atlas = state.fontAtlases[static_cast<int>(font) < FONT_COUNT ? static_cast<int>(font) : 0];

@@ -92,7 +92,7 @@ extern "C" bool xodk_console_get_drive_space(const char *path, xodk_console_driv
     std::optional<storage::DriveSpace> found = storage::GetDriveSpace(path);
     if (!found)
         return false;
-    *space = xodk_console_drive_space{found->freeBytes, found->totalBytes};
+    *space = xodk_console_drive_space{found->freeBytes, found->totalBytes, found->clusterBytes};
     return true;
 }
 

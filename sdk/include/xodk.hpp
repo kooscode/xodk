@@ -9,6 +9,8 @@
 #include <xodk/audio/apu.hpp>
 #include <xodk/audio/effects.hpp>
 #include <xodk/audio/voice_pool.hpp>
+#include <xodk/crypto/bignum.hpp>
+#include <xodk/crypto/cipher.hpp>
 #include <xodk/crypto/hash.hpp>
 #include <xodk/graphics/canvas.hpp>
 #include <xodk/graphics/gl.hpp>

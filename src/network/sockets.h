@@ -86,6 +86,10 @@ xodk_network_result xodk_network_wait_for_sockets(xodk_network_socket_wait *sock
 // --- Names
 
 xodk_network_result xodk_network_resolve_host(const char *name, xodk_ipv4_address *address);
+// Asks the DNS server at server for name's address, whatever servers the network is set to; nothing is cached.
+// XODK_NETWORK_TIMED_OUT when it has not answered within timeout_milliseconds.
+xodk_network_result xodk_network_resolve_host_through(xodk_ipv4_address server, const char *name, xodk_ipv4_address *address,
+                                                      int timeout_milliseconds);
 
 #ifdef __cplusplus
 }

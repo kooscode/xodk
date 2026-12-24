@@ -250,6 +250,13 @@ std::optional<ui::Font> font = canvas::LoadBitmapFont(lettering, 18);
   other Central European letters), the Romanian comma letters, Greek, Cyrillic, dashes, curly quotes, the ellipsis and
   the euro sign, where the font itself has them; any other character draws as "?". The built-in fonts have ASCII and
   Latin-1 only. Shortening, wrapping, capitals (Latin, Greek, Cyrillic) and text boxes work a whole character at a time.
+- **Japanese, Korean, Chinese and other scripts:** name a second font file for the characters a loaded font lacks,
+  `canvas::SetFallbackFontFile(font, "D:\\fonts\\cjk.ttf", 256)`. The file is opened at the first such character and
+  each glyph is made when it is first drawn, into an atlas with room for that many, where the one unused the longest
+  makes way. `canvas::PrepareGlyphs(font, text)` makes a text's glyphs ahead of time, behind a loading screen. A frame
+  that needs more new characters than there is room draws the rest as `?`. The atlas takes about the room times the
+  square of 1.3 glyph heights in pixels, times 4 bytes, of GPU memory: 256 glyphs at 24 pixels is about 1 MB, at 64
+  pixels about 7 MB, so size the room to the screen's text.
 - The first font loaded links FreeType into the title: about 510 KB of XBE. A title on the built-in fonts pays nothing.
 - A font's glyphs take GPU memory (an atlas 512 texels wide, as tall as the size needs) until `canvas::UnloadFont` or
   `ui::Close`.

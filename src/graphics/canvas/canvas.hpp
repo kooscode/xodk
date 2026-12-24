@@ -185,6 +185,18 @@ void DrawTexture(const Texture *texture, const Rect &destination, Colour colour,
 // The same from a file ("D:\fonts\title.ttf").
 [[nodiscard]] std::optional<Font> LoadFontFile(const char *path, float height);
 
+// Names a second font file for the characters font (a loaded font) has no glyph for, such as Japanese, Korean and
+// Chinese beside a Latin font. The file is opened when the first such character is measured or drawn and stays open;
+// each glyph is made when it is first drawn, at font's size, into an atlas with room for glyphCapacity of them, where
+// the glyph unused the longest makes way (never one drawn in this frame or the last: a frame with more new characters
+// than there is room draws the rest as '?'). The atlas takes about glyphCapacity x (1.3 x the glyph height in pixels)
+// squared x 4 bytes of GPU memory, set aside at the first such character. A glyph costs a fraction of a millisecond to
+// make: PrepareGlyphs makes a text's ahead of time. False when font is not a loaded font or there is no memory.
+[[nodiscard]] bool SetFallbackFontFile(Font font, const char *path, int glyphCapacity = 256);
+
+// Makes the fallback glyphs text needs now, behind a loading screen say, so that drawing it later makes none.
+void PrepareGlyphs(Font font, const char *text);
+
 // A glyph of a bitmap font: its top left corner in the picture and its width, in texels. Width 0: the font has none.
 struct BitmapGlyph {
     uint16_t x;

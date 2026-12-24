@@ -32,6 +32,7 @@ typedef struct xodk_console_directory_entry {
 typedef struct xodk_console_drive_space {
     uint64_t free_bytes;
     uint64_t total_bytes;
+    uint32_t cluster_bytes;  // a file takes a whole number of clusters on the disk
 } xodk_console_drive_space;
 
 typedef enum xodk_console_list_result {

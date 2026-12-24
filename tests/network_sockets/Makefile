@@ -2,9 +2,9 @@ XODK_TITLE := Network test
 XODK_TITLE_ID := XO-950
 XODK_SOURCES := main.cpp posix_checks.cpp winsock_checks.cpp tls_checks.cpp cryptography_benchmark.cpp
 XODK_CA_BUNDLE := yes
-# The test authority and the RSA server's certificate, as D:\certificates\... Throwaway keys, never committed:
+# The test authority and the RSA server's certificate and key (the console's own TLS server uses them), as D:\certificates\... Throwaway keys, never committed:
 # make_certificates.py makes them (with openssl) the first time the test is built.
-XODK_DISC_FILES := certificates/test_ca.pem certificates/server_rsa.pem
+XODK_DISC_FILES := certificates/test_ca.pem certificates/server_rsa.pem certificates/server_rsa.key
 # The benchmark calls Mbed TLS itself, with the SDK's configuration (its headers are not in the SDK).
 XODK_CXXFLAGS_EXTRA := -isystem $(CURDIR)/../../third_party/mbedtls/include -I$(CURDIR)/../../make/mbedtls \
     -DMBEDTLS_CONFIG_FILE='"xodk_mbedtls_config.h"'

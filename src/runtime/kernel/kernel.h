@@ -12,8 +12,8 @@
 
 #pragma once
 
-#include "runtime/kernel/kernel_types.h"
-#include <ntstatus.h>
+#include <xodk/console/kernel_types.h>
+#include <xodk/console/ntstatus.h>
 
 /* stop clang from crying */
 #pragma clang diagnostic push
@@ -4669,6 +4669,12 @@ XBAPI VOID FASTCALL ExInterlockedAddLargeStatistic
 #if defined(__cplusplus)
 }
 #endif
+
+// The parameter annotations are this header's own: taken away again, as their short names are other code's too.
+#undef IN
+#undef OUT
+#undef OPTIONAL
+#undef UNALIGNED
 
 #pragma ms_struct reset
 

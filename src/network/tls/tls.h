@@ -41,6 +41,7 @@ typedef enum xodk_tls_result {
     XODK_TLS_WRITE_FAILED,
     XODK_TLS_CHECKSUM_MISMATCH,
     XODK_TLS_STOPPED,
+    XODK_TLS_CERTIFICATE_PIN_MISMATCH,
 } xodk_tls_result;
 
 const char *xodk_tls_describe_result(xodk_tls_result result);
@@ -68,22 +69,53 @@ typedef struct xodk_tls_settings {
     const xodk_tls_authorities *authorities;
     bool verify;                              // false: for tests only
     xodk_tls_validity_dates validity_dates;
-    uint32_t timeout_milliseconds;
+    uint32_t timeout_milliseconds;            // for each wait; 0: as long as it takes
+    const char *application_protocol;         // offered with ALPN, "http/1.1" say; NULL: none
+    const uint8_t *pinned_certificate;        // 32 bytes: the SHA-256 the server's DER certificate must have; NULL: any
+    const uint8_t *pinned_public_key;         // 32 bytes: the SHA-256 its SubjectPublicKeyInfo must have; NULL: any
 } xodk_tls_settings;
 
-// The C++ defaults: verify, dates when the clock is set, 30 seconds.
+// The C++ defaults: verify, dates when the clock is set, 30 seconds, no ALPN protocol, no pins.
 void xodk_tls_settings_default(xodk_tls_settings *settings);
 
 // --- Connections
 
 typedef struct xodk_tls_connection xodk_tls_connection;
 
+// Makes the TLS handshake as the client over socket, a connected TCP socket (a descriptor of <sys/socket.h>), which the
+// connection then owns and closes, even when the handshake fails. The certificate must be host_name's (a name or an
+// address; it is also the name sent to the server). connection gets a new connection on success, null otherwise.
+xodk_tls_result xodk_tls_secure(int socket, const char *host_name, const xodk_tls_settings *settings, xodk_tls_connection **connection);
+// size random bytes from the generator TLS uses, seeding it first; false when it could not be seeded.
+bool xodk_tls_generate_random(void *buffer, size_t size);
+
 // connection gets a new connection on success, null otherwise.
 xodk_tls_result xodk_tls_connect(const char *host_name, uint16_t port, const xodk_tls_settings *settings, xodk_tls_connection **connection);
 xodk_tls_result xodk_tls_send(xodk_tls_connection *connection, const void *data, size_t length, size_t *sent);
 xodk_tls_result xodk_tls_receive(xodk_tls_connection *connection, void *buffer, size_t length, size_t *received);
+// The SHA-256 of the server's certificate and of its public key (32 bytes each), as the settings pin them.
+bool xodk_tls_get_certificate_fingerprints(const xodk_tls_connection *connection, uint8_t certificate[32], uint8_t public_key[32]);
 // Closes and frees the connection.
 void xodk_tls_close(xodk_tls_connection *connection);
+
+// --- Servers
+
+// A server's certificate chain and private key, with the sessions its clients may resume.
+typedef struct xodk_tls_server_identity xodk_tls_server_identity;
+
+// identity gets a new identity on success (free it with xodk_tls_server_identity_destroy), null otherwise. The files
+// are PEM or DER; the key is not encrypted.
+xodk_tls_result xodk_tls_server_identity_load(const char *certificate_path, const char *key_path, xodk_tls_server_identity **identity);
+// The same from memory: the certificate (or chain) and the key as PEM text or DER bytes.
+xodk_tls_result xodk_tls_server_identity_add(const void *certificate, size_t certificate_size, const void *key, size_t key_size,
+                                             xodk_tls_server_identity **identity);
+void xodk_tls_server_identity_destroy(xodk_tls_server_identity *identity);
+
+// Makes the TLS handshake as the server over socket, a connected TCP socket (from accept(), or one already used in the
+// clear), which the connection then owns. connection gets a new connection on success, null otherwise.
+// timeout_milliseconds is for each wait. resumed (or NULL) gets whether the client resumed an earlier session.
+xodk_tls_result xodk_tls_secure_as_server(int socket, const xodk_tls_server_identity *identity, uint32_t timeout_milliseconds,
+                                          xodk_tls_connection **connection, bool *resumed);
 
 // --- HTTPS
 

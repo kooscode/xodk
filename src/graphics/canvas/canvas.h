@@ -123,6 +123,11 @@ typedef struct xodk_canvas_bitmap_font {
     const xodk_compressed_image *compressed_picture;  // in place of pixels, width and height; null for pixels
 } xodk_canvas_bitmap_font;
 bool xodk_canvas_load_bitmap_font(const xodk_canvas_bitmap_font *bitmap, float height, xodk_canvas_font *font);
+// Names a second font file for the characters font (a loaded font) has no glyph for; its glyphs are made as they are
+// first drawn, into an atlas with room for glyph_capacity of them (xodk::graphics::canvas::SetFallbackFontFile).
+bool xodk_canvas_set_fallback_font_file(xodk_canvas_font font, const char *path, int glyph_capacity);
+// Makes the fallback glyphs text needs now.
+void xodk_canvas_prepare_glyphs(xodk_canvas_font font, const char *text);
 void xodk_canvas_unload_font(xodk_canvas_font font);
 void xodk_canvas_draw_text(float x, float y, xodk_canvas_colour colour, const char *text, xodk_canvas_font font);
 typedef struct xodk_canvas_frame_statistics {

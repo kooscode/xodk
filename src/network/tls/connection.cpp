@@ -11,6 +11,8 @@
 #include <chrono>
 #include <cstring>
 #include <new>
+#include <string>
+#include <vector>
 #include <ctime>
 #include <fcntl.h>
 #include <netdb.h>
@@ -23,7 +25,11 @@
 
 #include <mbedtls/error.h>
 #include <mbedtls/net_sockets.h>
+#include <mbedtls/sha256.h>
+#include <mbedtls/pk.h>
 #include <mbedtls/ssl.h>
+#include <mbedtls/ssl_cache.h>
+#include <mbedtls/ssl_ticket.h>
 #include <mbedtls/x509_crt.h>
 
 namespace xodk::network::tls {
@@ -173,6 +179,12 @@ struct ConnectionState {
     // What the configuration points to, which must live as long as it does.
     uint16_t groups[4];
     int cipherSuites[10];
+    std::string applicationProtocol;
+    const char *applicationProtocols[2] = {nullptr, nullptr};
+    // A server's connection: whether the session cache or a ticket gave the client's earlier session back.
+    bool resumed = false;
+    mbedtls_ssl_cache_context *sessionCache = nullptr;
+    mbedtls_ssl_ticket_context *sessionTickets = nullptr;
 };
 
 // The State inside a Connection; the one place that reads or changes it.
@@ -390,6 +402,13 @@ int Configure(ConnectionState *state, const char *hostName, const ClientSettings
     } else {
         mbedtls_ssl_conf_authmode(config, MBEDTLS_SSL_VERIFY_NONE);
     }
+    if (settings.applicationProtocol != nullptr && *settings.applicationProtocol != '\0') {
+        state->applicationProtocol = settings.applicationProtocol;
+        state->applicationProtocols[0] = state->applicationProtocol.c_str();
+        result = mbedtls_ssl_conf_alpn_protocols(config, state->applicationProtocols);
+        if (result != 0)
+            return result;
+    }
     result = mbedtls_ssl_setup(&state->ssl, config);
     if (result != 0)
         return result;
@@ -398,6 +417,30 @@ int Configure(ConnectionState *state, const char *hostName, const ClientSettings
         return result;
     mbedtls_ssl_set_bio(&state->ssl, state, SendToSocket, nullptr, ReceiveFromSocket);
     return 0;
+}
+
+// The SHA-256 of the server's certificate and of its SubjectPublicKeyInfo; false when the server sent none.
+bool FingerprintsOf(const mbedtls_ssl_context *ssl, SHA256Fingerprint *certificate, SHA256Fingerprint *publicKey)
+{
+    const mbedtls_x509_crt *peer = mbedtls_ssl_get_peer_cert(ssl);
+    if (peer == nullptr)
+        return false;
+    mbedtls_sha256(peer->raw.p, peer->raw.len, reinterpret_cast<unsigned char *>(certificate->data()), 0);
+    mbedtls_sha256(peer->pk_raw.p, peer->pk_raw.len, reinterpret_cast<unsigned char *>(publicKey->data()), 0);
+    return true;
+}
+
+// Whether the server's certificate and key are the ones settings pin (true with no pin).
+bool MatchesPins(const mbedtls_ssl_context *ssl, const ClientSettings &settings)
+{
+    if (settings.pinnedCertificate == nullptr && settings.pinnedPublicKey == nullptr)
+        return true;
+    SHA256Fingerprint certificate;
+    SHA256Fingerprint publicKey;
+    if (!FingerprintsOf(ssl, &certificate, &publicKey))
+        return false;
+    return (settings.pinnedCertificate == nullptr || *settings.pinnedCertificate == certificate) &&
+           (settings.pinnedPublicKey == nullptr || *settings.pinnedPublicKey == publicKey);
 }
 
 // Connects socket to address within timeout milliseconds (0: as long as it takes).
@@ -451,6 +494,254 @@ Result Secure(Connection &connection, int socket, const char *hostName, const Cl
     // From here the connection owns the socket and frees the state on every path.
     ConnectionAccess::Replace(connection, state);
     int result = Configure(state, hostName, settings);
+    if (result != 0) {
+        Close(connection);
+        return result == MBEDTLS_ERR_SSL_ALLOC_FAILED ? Result::OUT_OF_MEMORY : Result::FAILED;
+    }
+    auto started = std::chrono::steady_clock::now();
+    do {
+        result = mbedtls_ssl_handshake(&state->ssl);
+    } while (result == MBEDTLS_ERR_SSL_WANT_READ || result == MBEDTLS_ERR_SSL_WANT_WRITE);
+    state->handshakeMilliseconds = static_cast<uint32_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
+    if (result != 0) {
+        Result failed = ResultOfError(result, &state->ssl);
+        Close(connection);
+        return failed == Result::CLOSED ? Result::HANDSHAKE_FAILED : failed;
+    }
+    if (!MatchesPins(&state->ssl, settings)) {
+        Close(connection);
+        return Result::CERTIFICATE_PIN_MISMATCH;
+    }
+    return Result::SUCCESS;
+}
+
+// --- Servers
+
+// How long a session can be resumed, and how many the cache keeps.
+constexpr int SESSION_LIFETIME_SECONDS = 3600;
+constexpr int SESSION_CACHE_ENTRIES = 16;
+
+struct ServerIdentityState {
+    mbedtls_x509_crt chain;
+    mbedtls_pk_context key;
+    mbedtls_ssl_cache_context cache;
+    mbedtls_ssl_ticket_context tickets;
+
+    ServerIdentityState()
+    {
+        mbedtls_x509_crt_init(&chain);
+        mbedtls_pk_init(&key);
+        mbedtls_ssl_cache_init(&cache);
+        mbedtls_ssl_ticket_init(&tickets);
+    }
+
+    ~ServerIdentityState()
+    {
+        mbedtls_ssl_ticket_free(&tickets);
+        mbedtls_ssl_cache_free(&cache);
+        mbedtls_pk_free(&key);
+        mbedtls_x509_crt_free(&chain);
+    }
+};
+
+// The state inside a ServerIdentity; the one place that reads or changes it.
+struct ServerIdentityAccess {
+    static ServerIdentityState *StateOf(const ServerIdentity &identity)
+    {
+        return identity.state;
+    }
+
+    static void Replace(ServerIdentity &identity, ServerIdentityState *state)
+    {
+        delete identity.state;
+        identity.state = state;
+    }
+
+    static ServerIdentityState *Take(ServerIdentity &identity)
+    {
+        ServerIdentityState *state = identity.state;
+        identity.state = nullptr;
+        return state;
+    }
+};
+
+ServerIdentity::~ServerIdentity()
+{
+    ServerIdentityAccess::Replace(*this, nullptr);
+}
+
+ServerIdentity::ServerIdentity(ServerIdentity &&other) noexcept : state(ServerIdentityAccess::Take(other)) {}
+
+ServerIdentity &ServerIdentity::operator=(ServerIdentity &&other) noexcept
+{
+    if (this != &other)
+        ServerIdentityAccess::Replace(*this, ServerIdentityAccess::Take(other));
+    return *this;
+}
+
+namespace {
+
+// Checks that the key state holds is its certificate's and readies the sessions, then gives state to identity; parsed is
+// Mbed TLS's result of reading the two.
+Result FinishServerIdentity(ServerIdentity &identity, ServerIdentityState *state, int parsed);
+
+// data as Mbed TLS takes it: PEM text must end in a zero that its length counts, which a copy gets when data has none.
+std::vector<unsigned char> TerminatedCopy(std::span<const std::byte> data)
+{
+    const auto *bytes = reinterpret_cast<const unsigned char *>(data.data());
+    std::vector<unsigned char> copy(bytes, bytes + data.size());
+    bool pem = data.size() > 10 && std::memcmp(bytes, "-----BEGIN", 10) == 0;
+    if (pem && copy.back() != 0)
+        copy.push_back(0);
+    return copy;
+}
+
+}  // namespace
+
+Result LoadServerIdentity(ServerIdentity &identity, const char *certificatePath, const char *keyPath)
+{
+    ServerIdentityAccess::Replace(identity, nullptr);
+    if (certificatePath == nullptr || keyPath == nullptr)
+        return Result::INVALID_ARGUMENT;
+    if (!StartMbedTls())
+        return Result::NO_RANDOMNESS;
+    auto *state = new (std::nothrow) ServerIdentityState;
+    if (state == nullptr)
+        return Result::OUT_OF_MEMORY;
+    int parsed = mbedtls_x509_crt_parse_file(&state->chain, certificatePath);
+    if (parsed == 0)
+        parsed = mbedtls_pk_parse_keyfile(&state->key, keyPath, nullptr, GenerateRandomBytes, nullptr);
+    return FinishServerIdentity(identity, state, parsed);
+}
+
+Result AddServerIdentity(ServerIdentity &identity, std::span<const std::byte> certificate, std::span<const std::byte> key)
+{
+    ServerIdentityAccess::Replace(identity, nullptr);
+    if (certificate.empty() || key.empty())
+        return Result::INVALID_ARGUMENT;
+    if (!StartMbedTls())
+        return Result::NO_RANDOMNESS;
+    auto *state = new (std::nothrow) ServerIdentityState;
+    if (state == nullptr)
+        return Result::OUT_OF_MEMORY;
+    std::vector<unsigned char> certificateData = TerminatedCopy(certificate);
+    std::vector<unsigned char> keyData = TerminatedCopy(key);
+    int parsed = mbedtls_x509_crt_parse(&state->chain, certificateData.data(), certificateData.size());
+    if (parsed == 0)
+        parsed = mbedtls_pk_parse_key(&state->key, keyData.data(), keyData.size(), nullptr, 0, GenerateRandomBytes, nullptr);
+    return FinishServerIdentity(identity, state, parsed);
+}
+
+namespace {
+
+Result FinishServerIdentity(ServerIdentity &identity, ServerIdentityState *state, int parsed)
+{
+    if (parsed == 0)
+        parsed = mbedtls_pk_check_pair(&state->chain.pk, &state->key, GenerateRandomBytes, nullptr);
+    if (parsed == 0) {
+        parsed = mbedtls_ssl_ticket_setup(&state->tickets, GenerateRandomBytes, nullptr, MBEDTLS_CIPHER_CHACHA20_POLY1305,
+                                          SESSION_LIFETIME_SECONDS);
+    }
+    if (parsed != 0) {
+        delete state;
+        if (parsed == MBEDTLS_ERR_X509_ALLOC_FAILED || parsed == MBEDTLS_ERR_PK_ALLOC_FAILED)
+            return Result::OUT_OF_MEMORY;
+        return parsed == MBEDTLS_ERR_X509_FILE_IO_ERROR || parsed == MBEDTLS_ERR_PK_FILE_IO_ERROR ? Result::FILE_UNREADABLE : Result::BAD_CERTIFICATE_DATA;
+    }
+    mbedtls_ssl_cache_set_timeout(&state->cache, SESSION_LIFETIME_SECONDS);
+    mbedtls_ssl_cache_set_max_entries(&state->cache, SESSION_CACHE_ENTRIES);
+    ServerIdentityAccess::Replace(identity, state);
+    return Result::SUCCESS;
+}
+
+}  // namespace
+
+namespace {
+
+// A session read from the identity's cache for a client that names it: Mbed TLS's cache, noting that it was found.
+int ReadCachedSession(void *context, const unsigned char *sessionId, size_t sessionIdLength, mbedtls_ssl_session *session)
+{
+    auto *state = static_cast<ConnectionState *>(context);
+    int found = mbedtls_ssl_cache_get(state->sessionCache, sessionId, sessionIdLength, session);
+    if (found == 0)
+        state->resumed = true;
+    return found;
+}
+
+int WriteCachedSession(void *context, const unsigned char *sessionId, size_t sessionIdLength, const mbedtls_ssl_session *session)
+{
+    auto *state = static_cast<ConnectionState *>(context);
+    return mbedtls_ssl_cache_set(state->sessionCache, sessionId, sessionIdLength, session);
+}
+
+// A session read from a ticket the client sent: Mbed TLS's ticket reader, noting that it gave one.
+int ReadSessionTicket(void *context, mbedtls_ssl_session *session, unsigned char *ticket, size_t length)
+{
+    auto *state = static_cast<ConnectionState *>(context);
+    int read = mbedtls_ssl_ticket_parse(state->sessionTickets, session, ticket, length);
+    if (read == 0)
+        state->resumed = true;
+    return read;
+}
+
+int WriteSessionTicket(void *context, const mbedtls_ssl_session *session, unsigned char *start, const unsigned char *end, size_t *length,
+                       uint32_t *lifetime)
+{
+    auto *state = static_cast<ConnectionState *>(context);
+    return mbedtls_ssl_ticket_write(state->sessionTickets, session, start, end, length, lifetime);
+}
+
+// Sets up state's configuration and context as a server with identity's certificate; 0 or an Mbed TLS error.
+int ConfigureServer(ConnectionState *state, ServerIdentityState *identity, const ServerSettings &settings)
+{
+    mbedtls_ssl_config *config = &state->config;
+    int result = mbedtls_ssl_config_defaults(config, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
+    if (result != 0)
+        return result;
+    mbedtls_ssl_conf_rng(config, GenerateRandomBytes, nullptr);
+    mbedtls_ssl_conf_min_tls_version(config, VersionOf(settings.minimumVersion));
+    mbedtls_ssl_conf_max_tls_version(config, VersionOf(settings.maximumVersion));
+    mbedtls_ssl_conf_read_timeout(config, static_cast<uint32_t>(state->timeoutMilliseconds));
+    mbedtls_ssl_conf_authmode(config, MBEDTLS_SSL_VERIFY_NONE);
+    result = mbedtls_ssl_conf_own_cert(config, &identity->chain, &identity->key);
+    if (result != 0)
+        return result;
+    state->sessionCache = &identity->cache;
+    state->sessionTickets = &identity->tickets;
+    mbedtls_ssl_conf_session_cache(config, state, ReadCachedSession, WriteCachedSession);
+    mbedtls_ssl_conf_session_tickets_cb(config, WriteSessionTicket, ReadSessionTicket, state);
+    result = mbedtls_ssl_setup(&state->ssl, config);
+    if (result != 0)
+        return result;
+    mbedtls_ssl_set_bio(&state->ssl, state, SendToSocket, nullptr, ReceiveFromSocket);
+    return 0;
+}
+
+}  // namespace
+
+Result SecureAsServer(Connection &connection, int socket, const ServerSettings &settings)
+{
+    Close(connection);
+    ServerIdentityState *identity = settings.identity != nullptr ? ServerIdentityAccess::StateOf(*settings.identity) : nullptr;
+    if (socket < 0 || identity == nullptr) {
+        if (socket >= 0)
+            close(socket);
+        return Result::INVALID_ARGUMENT;
+    }
+    auto *state = new (std::nothrow) ConnectionState;
+    if (state == nullptr) {
+        close(socket);
+        return Result::OUT_OF_MEMORY;
+    }
+    state->socket = socket;
+    auto milliseconds = settings.timeout.count();
+    state->timeoutMilliseconds = milliseconds <= 0 ? 0 : milliseconds > INT32_MAX ? INT32_MAX : static_cast<int>(milliseconds);
+    mbedtls_ssl_config_init(&state->config);
+    mbedtls_ssl_init(&state->ssl);
+    // From here the connection owns the socket and frees the state on every path.
+    ConnectionAccess::Replace(connection, state);
+    int result = ConfigureServer(state, identity, settings);
     if (result != 0) {
         Close(connection);
         return result == MBEDTLS_ERR_SSL_ALLOC_FAILED ? Result::OUT_OF_MEMORY : Result::FAILED;
@@ -548,9 +839,15 @@ SessionInfo GetSessionInfo(const Connection &connection)
 {
     const ConnectionState *state = ConnectionAccess::StateOf(connection);
     if (state == nullptr)
-        return SessionInfo{"none", "none", 0, false};
+        return SessionInfo{"none", "none", 0, false, nullptr, false};
     return SessionInfo{mbedtls_ssl_get_version(&state->ssl), mbedtls_ssl_get_ciphersuite(&state->ssl), state->handshakeMilliseconds,
-                       state->datesChecked};
+                       state->datesChecked, mbedtls_ssl_get_alpn_protocol(&state->ssl), state->resumed};
+}
+
+bool GetCertificateFingerprints(const Connection &connection, SHA256Fingerprint *certificate, SHA256Fingerprint *publicKey)
+{
+    const ConnectionState *state = ConnectionAccess::StateOf(connection);
+    return state != nullptr && FingerprintsOf(&state->ssl, certificate, publicKey);
 }
 
 // --- Results
@@ -572,6 +869,8 @@ const char *DescribeResult(Result result)
         return "the connection could not be made";
     case Result::CERTIFICATE_UNTRUSTED:
         return "the server's certificate is not trusted";
+    case Result::CERTIFICATE_PIN_MISMATCH:
+        return "the server's certificate is not the pinned one";
     case Result::CERTIFICATE_NAME_MISMATCH:
         return "the server's certificate is for another name";
     case Result::CERTIFICATE_EXPIRED:

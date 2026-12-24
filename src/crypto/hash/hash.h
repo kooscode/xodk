@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // The C API of <xodk/crypto/hash.hpp>: SHA-256 of bytes, of a file, or of data that arrives in pieces, and its digest
-// as hex text. Each function calls its C++ twin.
+// as hex text; SHA-1 and MD5 of bytes; HMAC over the three. Each function calls its C++ twin.
 
 #pragma once
 
@@ -41,6 +41,36 @@ void xodk_hash_sha256_finish_digest(xodk_hash_sha256 *hash, uint8_t digest[XODK_
 
 void xodk_hash_bytes_sha256(const void *data, size_t size, uint8_t digest[XODK_HASH_SHA256_DIGEST_BYTES]);
 xodk_hash_result xodk_hash_file_sha256(const char *path, uint8_t digest[XODK_HASH_SHA256_DIGEST_BYTES]);
+
+// --- SHA-1 and MD5 (collisions are known for both: for formats and protocols that name them)
+
+#define XODK_HASH_SHA1_DIGEST_BYTES 20
+#define XODK_HASH_MD5_DIGEST_BYTES 16
+
+void xodk_hash_bytes_sha1(const void *data, size_t size, uint8_t digest[XODK_HASH_SHA1_DIGEST_BYTES]);
+void xodk_hash_bytes_md5(const void *data, size_t size, uint8_t digest[XODK_HASH_MD5_DIGEST_BYTES]);
+
+// --- HMAC (RFC 2104) of data under a key of any length
+
+void xodk_hash_compute_hmac_sha256(const void *key, size_t key_size, const void *data, size_t size, uint8_t digest[XODK_HASH_SHA256_DIGEST_BYTES]);
+void xodk_hash_compute_hmac_sha1(const void *key, size_t key_size, const void *data, size_t size, uint8_t digest[XODK_HASH_SHA1_DIGEST_BYTES]);
+void xodk_hash_compute_hmac_md5(const void *key, size_t key_size, const void *data, size_t size, uint8_t digest[XODK_HASH_MD5_DIGEST_BYTES]);
+
+typedef enum xodk_hash_hmac_hash {
+    XODK_HASH_HMAC_SHA256,
+    XODK_HASH_HMAC_SHA1,
+    XODK_HASH_HMAC_MD5,
+} xodk_hash_hmac_hash;
+
+// An HMAC fed in pieces; null when there is no memory. Free it with xodk_hash_hmac_destroy.
+typedef struct xodk_hash_hmac xodk_hash_hmac;
+
+xodk_hash_hmac *xodk_hash_hmac_create(xodk_hash_hmac_hash hash, const void *key, size_t key_size);
+void xodk_hash_hmac_destroy(xodk_hash_hmac *stream);
+void xodk_hash_hmac_add_bytes(xodk_hash_hmac *stream, const void *data, size_t size);
+// Writes the HMAC of everything added since the start (or the last finish) into digest (32, 20 or 16 bytes for
+// SHA-256, SHA-1 or MD5), then starts over under the same key.
+void xodk_hash_hmac_finish_digest(xodk_hash_hmac *stream, uint8_t *digest);
 
 // --- Digests as text
 

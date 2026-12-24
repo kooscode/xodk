@@ -119,7 +119,8 @@ Every area follows one pattern:
 | audio | `xodk/audio/`: `apu`, `effects`, `voice_pool` | hardware voices (static, streamed, envelopes, 3D HRTF); voice pools with voice stealing and per-voice gain, pan and pitch updates; DSP effects ([audio](docs/audio.md)) |
 | input | `xodk/input/`: `usb`, `xid`, `gamepad` | the USB host, controllers and other Xbox input devices, button presses and releases as events |
 | ui | `xodk/ui/ui.hpp` | widgets for menus, tools and dashboards on the canvas, or over an OpenGL or SDL frame: panels, tabs, buttons and hints, lists, trees, forms, switches, sliders, selectors, lamps, radio buttons, choices, progress bars, dialogs, text boxes with an on-screen keyboard, scroll views, toasts, in a theme whose surfaces a title may draw itself; layout from areas, text fitted and in UTF-8, focus by direction, transitions, the words in the title's language ([ui](docs/ui.md)) |
-| crypto | `xodk/crypto/hash.hpp` | SHA-256 of bytes, files and streams, digests as hex |
+| crypto | `xodk/crypto/hash.hpp` | SHA-256 of bytes, files and streams, digests as hex; SHA-1 and MD5 of bytes; HMAC over the three |
+| crypto | `xodk/crypto/cipher.hpp`, `xodk/crypto/bignum.hpp` | DES and triple DES (ECB, CBC), RC4, and modular exponentiation, for older protocols and key exchanges |
 | files | `xodk/runtime/files/`: `safe_save`, `ini`, `json`, `zip` | files saved so a power cut never leaves half of one; INI settings files edited without disturbing hand edits; JSON documents; zip archives ([files](docs/files.md)) |
 | network | `xodk/network/`: `network`, `sockets`, `tls`, `settings`, `nic`; `<sys/socket.h>`, `<netdb.h>`, `<winsock2.h>`, ... | DHCP or the console's settings, TCP/UDP, DNS, POSIX and Winsock sockets, TLS 1.2/1.3, HTTPS, downloads ([networking](docs/networking.md)) |
 | media | `xodk/media/video.hpp` | MPEG-1/2 `.mpg` files played full screen with sound, or decoded frame by frame with their sound, into OpenGL textures too ([media](docs/media.md)) |
@@ -133,6 +134,7 @@ and exceptions when the Makefile sets `XODK_EXCEPTIONS := yes` ([porting](docs/p
 ## Rules a title is held to
 
 - **Retail kernel only:** the link fails if the title imports a kernel export the stock retail kernel lacks.
+- **The kernel directly:** a dashboard, launcher or system tool that needs the kernel includes `<xodk/console/kernel.h>` (C and C++), which declares the retail kernel's functions, data exports and types. Titles should use the SDK's own calls where there is one.
   `XODK_DEBUG_KERNEL := yes` allows the debug kernel's, for a debug kit.
 - **C++23 and C17 for the Pentium III:** `xodk.mk` sets every target and ABI flag; add yours with `XODK_CXXFLAGS_EXTRA`.
 - **D: is the title's own folder or disc**, whatever started it ([system](docs/system.md)).

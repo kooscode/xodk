@@ -100,4 +100,7 @@ XODK_PUBLIC_HEADERS += \
     src/runtime/files/json/json.h:xodk/runtime/files/json.h \
     src/runtime/files/json/json.hpp:xodk/runtime/files/json.hpp \
     src/runtime/files/zip/zip.h:xodk/runtime/files/zip.h \
-    src/runtime/files/zip/zip.hpp:xodk/runtime/files/zip.hpp
+    src/runtime/files/zip/zip.hpp:xodk/runtime/files/zip.hpp \
+    src/runtime/kernel/kernel.h:xodk/console/kernel.h \
+    src/runtime/kernel/kernel_types.h:xodk/console/kernel_types.h \
+    src/runtime/win32/include/ntstatus.h:xodk/console/ntstatus.h

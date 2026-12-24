@@ -12,6 +12,7 @@
 
 #include <arpa/inet.h>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -123,8 +124,11 @@ bool TestStart()
     close(descriptor);
     network::InitializeResult again = network::Initialize(nullptr);
     Check(again == network::InitializeResult::SUCCESS, "Initialize while running", network::DescribeInitializeResult(again));
-    network::Shutdown();
+    auto stopping = std::chrono::steady_clock::now();
+    network::Shutdown(true);
+    long long stopped = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - stopping).count();
     Check(!network::IsStarted(), "Shutdown stops it", "");
+    Check(stopped < 250, "Shutdown releasing the lease returns quickly", std::format("{} ms", stopped));
     network::InitializeResult restarted = network::Initialize(nullptr);
     network::InterfaceAddresses addresses = network::GetAddresses();
     Check(restarted == network::InitializeResult::SUCCESS && addresses.address != network::ANY_ADDRESS, "start after Shutdown",
@@ -143,6 +147,55 @@ void TestStartAfterNetworkTitle()
           std::format("{}, address {}", network::DescribeInitializeResult(started), network::FormatAddress(addresses.address)));
     if (started == network::InitializeResult::SUCCESS)
         Check(HostServersReachable(), "echo after the relaunch", HOST_ADDRESS);
+}
+
+// The DNS servers set while the network runs, DHCP's coming back when the title's are taken away, and a name asked of
+// one server (xemu's nat network answers DNS at 10.0.2.3 and nothing listens on the PC's port 53).
+long long MillisecondsSince(std::chrono::steady_clock::time_point start)
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+}
+
+void TestNameServers()
+{
+    network::InterfaceAddresses before = network::GetAddresses();
+    Info("DNS servers at the start", std::format("{} and {}, {}", network::FormatAddress(before.primaryDns),
+                                                 network::FormatAddress(before.secondaryDns), before.usesDhcp ? "DHCP" : "static"));
+    network::Ipv4Address first{{192, 0, 2, 1}};
+    network::Ipv4Address second{{192, 0, 2, 2}};
+    bool set = network::SetDnsServers(first, second);
+    network::InterfaceAddresses changed = network::GetAddresses();
+    Check(set && changed.primaryDns == first && changed.secondaryDns == second, "SetDnsServers while running",
+          std::format("{} and {}", network::FormatAddress(changed.primaryDns), network::FormatAddress(changed.secondaryDns)));
+    bool restored = network::SetDnsServers(network::ANY_ADDRESS, network::ANY_ADDRESS);
+    network::InterfaceAddresses after = network::GetAddresses();
+    Check(restored && after.primaryDns == before.primaryDns && after.secondaryDns == before.secondaryDns,
+          "the servers DHCP gave come back", std::format("{} and {}", network::FormatAddress(after.primaryDns),
+                                                           network::FormatAddress(after.secondaryDns)));
+    network::ClearNameCache();
+    network::Ipv4Address address{};
+    network::Result literal = network::ResolveHostThrough(before.primaryDns, "192.0.2.7", &address);
+    Check(literal == network::Result::SUCCESS && address == network::Ipv4Address{{192, 0, 2, 7}}, "ResolveHostThrough takes a dotted address",
+          network::DescribeResult(literal));
+    if (before.primaryDns == network::ANY_ADDRESS) {
+        Skip("ResolveHostThrough", "the network has no DNS server");
+        return;
+    }
+    auto started = std::chrono::steady_clock::now();
+    network::Result found = network::ResolveHostThrough(before.primaryDns, "example.com", &address);
+    if (found == network::Result::SUCCESS) {
+        Check(address != network::ANY_ADDRESS, "ResolveHostThrough by a server",
+              std::format("example.com is {} ({} ms)", network::FormatAddress(address), MillisecondsSince(started)));
+        network::Result missing = network::ResolveHostThrough(before.primaryDns, "no-such-name.invalid", &address);
+        Check(missing == network::Result::UNKNOWN_HOST, "ResolveHostThrough of a name that does not exist", network::DescribeResult(missing));
+    } else {
+        Skip("ResolveHostThrough by a server", std::format("example.com: {} (no DNS through xemu?)", network::DescribeResult(found)));
+    }
+    started = std::chrono::steady_clock::now();
+    network::Result silent = network::ResolveHostThrough(first, "example.com", &address, std::chrono::milliseconds(1500));
+    long long waited = MillisecondsSince(started);
+    Check(silent != network::Result::SUCCESS && waited < 3000, "ResolveHostThrough a server that does not answer",
+          std::format("{} after {} ms", network::DescribeResult(silent), waited));
 }
 
 void Relaunch()
@@ -172,7 +225,7 @@ int main()
 {
     bool secondRun = IsSecondRun();
     std::printf("network_sockets: starting (%s run)\n", secondRun ? "second" : "first");
-    status::Start("network_sockets", secondRun ? 1 : 6);
+    status::Start("network_sockets", secondRun ? 1 : 7);
     bool relaunch = false;
     if (secondRun) {
         TestStartAfterNetworkTitle();
@@ -183,6 +236,8 @@ int main()
             Skip("the PC's servers", std::format("host_servers.py does not answer at {}: the checks that need it skip", HOST_ADDRESS));
         status::Begin("standard sockets");
         TestPosixSockets();
+        status::Begin("DNS servers");
+        TestNameServers();
         status::Begin("Winsock names");
         TestWinsock();
         status::Begin("TLS");

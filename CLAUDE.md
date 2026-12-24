@@ -7,7 +7,8 @@ runtimes (picolibc, LLVM libc++), into **one unified SDK**. It should feel famil
 can be ported: a familiar feel, not source-compatible copies.
 
 All XODK code is C++23, built with LLVM 21. `make` builds the SDK as it ships, in `build/sdk/xodk`: `xodk.hpp`/`xodk.h`, SDL3, OpenGL 1.5
-and ES 1.1, one `libxodk.a`, the standard libraries in `include/stdlib/` and `lib/`; third-party, Win32 and kernel headers stay private.
+and ES 1.1, one `libxodk.a`, the standard libraries in `include/stdlib/` and `lib/`; third-party and Win32 headers stay private (the
+kernel's declarations ship as `<xodk/console/kernel.h>` for dashboards and system tools).
 `make samples` builds the samples inside it (by section under `sdk/samples/`), `make package VERSION=X.Y.Z` zips it.
 
 ## Read first

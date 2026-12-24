@@ -1178,6 +1178,16 @@ extern "C" bool xodk_canvas_load_bitmap_font(const xodk_canvas_bitmap_font *bitm
     return loaded.has_value();
 }
 
+extern "C" bool xodk_canvas_set_fallback_font_file(xodk_canvas_font font, const char *path, int glyph_capacity)
+{
+    return canvas::SetFallbackFontFile(static_cast<canvas::Font>(font), path, glyph_capacity);
+}
+
+extern "C" void xodk_canvas_prepare_glyphs(xodk_canvas_font font, const char *text)
+{
+    canvas::PrepareGlyphs(static_cast<canvas::Font>(font), text);
+}
+
 extern "C" void xodk_canvas_unload_font(xodk_canvas_font font)
 {
     canvas::UnloadFont(static_cast<canvas::Font>(font));

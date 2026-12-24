@@ -8,7 +8,7 @@
 #ifndef _NTSTATUS_
 #define _NTSTATUS_
 
-#include "runtime/kernel/kernel_types.h"
+#include <xodk/console/kernel_types.h>
 
 #define STATUS_SUCCESS ((DWORD)0x00000000L)
 #define STATUS_WAIT_0 ((DWORD)0x00000000L)

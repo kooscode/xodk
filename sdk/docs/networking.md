@@ -42,7 +42,14 @@ POSIX and Windows code builds without changes.
 - If it does not start: `ENETDOWN`, `EAI_AGAIN` or `WSASYSNOTREADY`; the next use tries again.
 - `xodk::network::Initialize` first, for a fixed address or other DNS servers. While the network runs it returns
   `SUCCESS`; after a failure nothing is left running, so it can be called again.
-- `xodk::network::Shutdown` stops it; close every socket first.
+- `xodk::network::Shutdown` stops it; close every socket first. `Shutdown(true)` gives a DHCP address back to the
+  server first, without waiting for an answer: for a launcher whose next title asks for its own.
+- `xodk::network::SetDnsServers(primary, secondary)` changes the DNS servers while the network runs, for a title
+  pointed at another service's DNS; they stay over a DHCP renewal, and `ANY_ADDRESS` goes back to DHCP's.
+  `ClearNameCache()` forgets the names looked up so far. `ResolveHostThrough(server, name, &address)` asks one server
+  for one name and leaves the system's servers and cache alone.
+- `GetAddresses()` gives the address, mask, gateway, DNS servers, MAC address, whether a cable is in and whether the
+  address came from DHCP.
 
 ## Limits
 
@@ -63,7 +70,8 @@ POSIX and Windows code builds without changes.
   application/vnd.github+json`) and follows redirects (up to 5 by default, https only).
 - `DownloadFileOverHttps(url, settings, download, path)` streams a file of any size to disk. It reports progress and
   can be stopped. It checks the SHA-256 you give before the new file replaces the old one, so `path` holds the old file
-  or the whole new one. `xodk::crypto::hash` (`<xodk/crypto/hash.hpp>`) computes SHA-256 for other checks.
+  or the whole new one. `xodk::crypto::hash` (`<xodk/crypto/hash.hpp>`) computes SHA-256 for other checks, and SHA-1, MD5 and HMAC (`ComputeHMACSHA256`, ...) for protocols and signed requests, so a title needs no Mbed TLS of its own. `xodk::crypto::cipher` has DES, triple DES and RC4, and
+  `xodk::crypto::bignum` modular exponentiation, for older protocols that name them.
 - It verifies the server's certificate chain and name against the authorities you load.
 
 **Certificate authorities**
@@ -98,5 +106,20 @@ POSIX and Windows code builds without changes.
 - About 40 KB per connection, plus the loaded certificates (Mozilla's bundle takes about 300 KB parsed).
 
 **Testing only:** `Verification::DO_NOT_VERIFY` turns verification off; anyone can then pretend to be the server.
+
+**A service with a certificate of its own:** pin it. `ClientSettings::pinnedPublicKey` (the SHA-256 of the
+certificate's SubjectPublicKeyInfo, as `openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum`
+prints it) or `pinnedCertificate` (of the whole DER certificate) must match, or the connection ends with
+`CERTIFICATE_PIN_MISMATCH`. With `DO_NOT_VERIFY` the pin is the only check, which is how a self-signed server is
+trusted. `GetCertificateFingerprints` reads both from a connection.
+
+**A TLS server on the console:** `LoadServerIdentity(identity, certificatePath, keyPath)` reads a certificate and
+its key (PEM or DER), and `SecureAsServer(connection, socket, settings)` makes the handshake as the server over a
+connected socket, from `accept()` or one already used in the clear (FTP's `AUTH TLS`). Clients of one identity resume
+their sessions (TLS 1.2 by session id or ticket, TLS 1.3 by ticket), so an FTPS client's data connections skip the
+full handshake; `GetSessionInfo().resumed` says so.
+
+**ALPN:** `ClientSettings::applicationProtocol` names the protocol offered; `GetSessionInfo` says which the server
+chose. The HTTPS functions offer `http/1.1`.
 
 Samples: `samples/network/https_client`, `http_server`, `lan`.
