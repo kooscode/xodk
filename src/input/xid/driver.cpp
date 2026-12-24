@@ -101,7 +101,9 @@ void FreeTransfer(UTR_T *transfer)
 
 // Asks a game controller for its input report as it is now, so what it holds is known before its first interrupt
 // report (a pad sends those when something changes: a button held since before the title started would not show). A
-// device that does not answer keeps no report until its first interrupt report.
+// device that does not answer keeps no report until its first interrupt report. Sent only to an interface this driver
+// claimed (class 0x58): a pad of another protocol must never get XID requests (a wired Xbox One pad sent one on a
+// console stopped answering until it was plugged in again).
 void RequestFirstReport(Device *device, IFACE_T *interface)
 {
     auto *report = static_cast<uint8_t *>(usbh_alloc_mem(MAX_REPORT_BYTES));
