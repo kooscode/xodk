@@ -32,10 +32,14 @@ typedef enum xodk_ui_surface {
     XODK_UI_SURFACE_TAB = 3,
     XODK_UI_SURFACE_SELECTION_BAR = 4,
     XODK_UI_SURFACE_KEY = 5,
+    XODK_UI_SURFACE_CHOICE = 6,  // a pill of xodk_ui_draw_choices, in any of the four states
+    XODK_UI_SURFACE_SELECTOR = 7,  // the plate behind a selector's value; LIT while highlighted
 } xodk_ui_surface;
 typedef enum xodk_ui_surface_state {
     XODK_UI_SURFACE_STATE_NORMAL = 0,
     XODK_UI_SURFACE_STATE_LIT = 1,
+    XODK_UI_SURFACE_STATE_FOCUSED_NORMAL = 2,  // XODK_UI_SURFACE_CHOICE alone: not chosen, with the focus
+    XODK_UI_SURFACE_STATE_FOCUSED_LIT = 3,     // XODK_UI_SURFACE_CHOICE alone: chosen, with the focus
 } xodk_ui_surface_state;
 typedef bool (*xodk_ui_surface_drawer)(const xodk_ui_rect *rect, float radius, xodk_ui_surface surface, xodk_ui_surface_state state, void *context);
 
@@ -81,6 +85,12 @@ typedef struct xodk_ui_theme {
     xodk_ui_colour button_text;      // alpha 0: accent_light
     xodk_ui_colour lit_button_text;  // alpha 0: text_on_accent
     bool hide_menu_chevron;          // DrawMenu's lit item without its chevron
+    bool still_selection;            // a list's selection bar and its chevron without their motion
+    bool hide_selection_chevron;     // a list's selection bar without its chevron
+    float button_text_scale;         // a box button's label at most this large without a text_scale; 0: 2
+    xodk_ui_colour selector_fill;    // the plate behind a selector's value, with no edge; alpha 0: the accent's
+    xodk_ui_colour selector_text;    // a selector's value; alpha 0: accent
+    xodk_ui_colour selector_arrows;  // a selector's lit arrows; alpha 0: accent_light
 } xodk_ui_theme;
 
 typedef enum xodk_ui_background {
@@ -311,6 +321,18 @@ float xodk_ui_get_tab_slide(const xodk_ui_tabs_state *state);
 
 xodk_ui_panel xodk_ui_draw_tabs(xodk_ui_rect area, const char *const *labels, int count, int selected, xodk_ui_tabs_state *state);
 xodk_ui_rect xodk_ui_get_tabs_panel_area(xodk_ui_rect area);
+
+// How xodk_ui_draw_tabs_with_options draws its row (ui.hpp, TabsOptions).
+typedef struct xodk_ui_tabs_options {
+    bool detached;  // the row apart from the panel: every tab a whole rounded shape, the panel's edge closed
+    float gap;      // detached: the space between the row and the panel
+    float height;   // the row's height; 0: XODK_UI_TAB_HEIGHT
+} xodk_ui_tabs_options;
+
+// As xodk_ui_draw_tabs and xodk_ui_get_tabs_panel_area with options; options: null for the defaults.
+xodk_ui_panel xodk_ui_draw_tabs_with_options(xodk_ui_rect area, const char *const *labels, int count, int selected, xodk_ui_tabs_state *state,
+                                             const xodk_ui_tabs_options *options);
+xodk_ui_rect xodk_ui_get_tabs_panel_area_with_options(xodk_ui_rect area, const xodk_ui_tabs_options *options);
 int xodk_ui_press_tabs(int selected, int count, xodk_gamepad_button button);
 
 // --- Lists and trees
@@ -422,19 +444,35 @@ typedef struct xodk_ui_status_line {
 } xodk_ui_status_line;
 
 typedef struct xodk_ui_box_button_options {
-    float text_scale;  // 0: 2 when the label fits, else 1
+    float text_scale;  // the label's largest scale; 0: the theme's button_text_scale (2 unless set)
     bool shine;
     bool chevron;      // the chevron before the label lit or not
     xodk_ui_button_shape symbol;  // a shape before the label; XODK_UI_SHAPE_LETTER (0): none
 } xodk_ui_box_button_options;
+
+typedef struct xodk_ui_choices_options {
+    float height;   // a pill's height; 0: the labels' text height + 10
+    bool own_font;  // the labels in font in place of the theme's
+    uint8_t font;   // an xodk_canvas_font
+    float gap;      // the space between two pills; 0: 12
+    bool hide_border;  // the pills not chosen without their edge
+    bool still_ring;   // the highlighted pill's ring without its pulse
+} xodk_ui_choices_options;
 
 void xodk_ui_draw_lamp(float x, float y, xodk_ui_lamp lamp);
 xodk_ui_colour xodk_ui_get_lamp_text_colour(xodk_ui_lamp lamp);
 float xodk_ui_draw_status(float x, float y, float width, const char *name, xodk_ui_lamp lamp, const xodk_ui_status_line *lines, int count);
 float xodk_ui_draw_radio(float x, float y, const char *label, bool on, bool highlighted, bool usable, bool accent_when_on);
 float xodk_ui_draw_choices(float x, float y, const char *const *labels, int count, int chosen, int highlighted);
+// As xodk_ui_draw_choices with its pills' sizes (ui.hpp, ChoicesOptions); options: null for the defaults.
+float xodk_ui_draw_choices_with_options(float x, float y, const char *const *labels, int count, int chosen, int highlighted,
+                                        const xodk_ui_choices_options *options);
+// The height a row of choices takes (ui.hpp, GetChoicesHeight); options: null for the defaults.
+float xodk_ui_get_choices_height(const xodk_ui_choices_options *options);
 // options: null for the defaults.
 void xodk_ui_draw_box_button(xodk_ui_rect button, const char *label, bool lit, const xodk_ui_box_button_options *options);
+// The width a box button height tall takes for label (ui.hpp, MeasureBoxButton); options: null for the defaults.
+float xodk_ui_measure_box_button(const char *label, float height, const xodk_ui_box_button_options *options);
 void xodk_ui_draw_progress_bar(xodk_ui_rect bar, float fraction, bool warning);
 // A progress bar for work of unknown length: a sweeping band (ui.hpp, DrawSweepBar).
 void xodk_ui_draw_sweep_bar(xodk_ui_rect bar);
@@ -449,6 +487,18 @@ void xodk_ui_draw_slider(xodk_ui_rect track, float fraction, bool highlighted, b
 float xodk_ui_draw_selector(float x, float y, const char *text, bool previous, bool next, const xodk_ui_colour *colour);
 float xodk_ui_measure_selector(const char *text);
 float xodk_ui_get_selector_height(void);
+
+// How xodk_ui_draw_selector_with_options draws (ui.hpp, SelectorOptions).
+typedef struct xodk_ui_selector_options {
+    bool own_colour;        // the whole selector in colour in place of the theme's colours
+    xodk_ui_colour colour;
+    float height;           // the plate's height; 0: the text's height + 6
+    bool highlighted;       // a theme's draw_surface gets the plate as LIT
+} xodk_ui_selector_options;
+
+// As xodk_ui_draw_selector and xodk_ui_get_selector_height with options; options: null for the defaults.
+float xodk_ui_draw_selector_with_options(float x, float y, const char *text, bool previous, bool next, const xodk_ui_selector_options *options);
+float xodk_ui_get_selector_height_with_options(const xodk_ui_selector_options *options);
 float xodk_ui_measure_switch(void);
 float xodk_ui_get_switch_height(void);
 void xodk_ui_draw_centred_text(float centre_x, float y, const char *text, xodk_ui_colour colour, float scale);
@@ -628,6 +678,19 @@ typedef enum xodk_ui_form_result {
 } xodk_ui_form_result;
 
 void xodk_ui_draw_form(xodk_ui_rect area, const xodk_ui_field *fields, int count, xodk_ui_form_state *state, float row_height, bool selection);
+
+// How xodk_ui_draw_form_with_options draws its rows (ui.hpp, FormOptions).
+typedef struct xodk_ui_form_options {
+    float selector_height;  // a CHOICE's selector this tall; 0: the text's height + 6
+    bool control_rings;     // the selected row's switch or slider ringed as well as its row lit
+    bool own_label_indent;  // the labels start label_indent in from a row's left, in place of the theme's 28 or 12
+    float label_indent;
+    float label_share;      // the label column's share of a row's width; 0: a third
+} xodk_ui_form_options;
+
+// As xodk_ui_draw_form with options; options: null for the defaults.
+void xodk_ui_draw_form_with_options(xodk_ui_rect area, const xodk_ui_field *fields, int count, xodk_ui_form_state *state, float row_height,
+                                    bool selection, const xodk_ui_form_options *options);
 // field: the field the press was on (null to ignore).
 xodk_ui_form_result xodk_ui_press_form(const xodk_ui_field *fields, int count, xodk_ui_form_state *state, xodk_gamepad_button button, int *field);
 void xodk_ui_draw_keyboard(xodk_ui_rect area, const xodk_ui_keyboard_state *keyboard, bool hints);

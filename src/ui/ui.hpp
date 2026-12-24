@@ -87,17 +87,24 @@ enum class Surface : uint32_t {
     TAB,            // a tab of a tab view; LIT for the selected one
     SELECTION_BAR,  // a list's selection bar (always LIT)
     KEY,            // a key of the on-screen keyboard
+    CHOICE,         // a pill of DrawChoices; LIT for the chosen one, FOCUSED_NORMAL or FOCUSED_LIT for the highlighted one
+    SELECTOR,       // the plate behind DrawSelector's value, between its arrows; LIT while highlighted (a form's selected row)
 };
 
 enum class SurfaceState : uint32_t {
     NORMAL,
-    LIT,  // it has the focus or is the selected one
+    LIT,             // it has the focus or is the selected one
+    FOCUSED_NORMAL,  // a CHOICE not chosen that has the focus: the drawer draws its ring
+    FOCUSED_LIT,     // the chosen CHOICE with the focus
 };
 
 // Draws surface in rect, whose corners have radius, in place of the theme's own glass, plates, edges and glows: with the
 // canvas and the drawing functions below, animated from GetTime, leaving the clip, the scale and the offset as they
 // were. True when it drew the surface; false has the widget draw its own, so a title draws only the kinds it wants.
-// The widget draws its label and marks over it.
+// The widget draws its label and marks over it. A choice's pill comes once, in one of four states: the focus is a state
+// of its own there, since the chosen pill and the highlighted one differ, and the drawer that draws a pill draws its
+// focus ring too (the widget then draws no edge and no ring). The two FOCUSED states come with CHOICE alone, so a
+// drawer written for the other surfaces sees the states it knows.
 using SurfaceDrawer = bool (*)(const Rect *rect, float radius, Surface surface, SurfaceState state, void *context);
 
 struct Theme {
@@ -142,6 +149,12 @@ struct Theme {
     Colour buttonText;          // a box button's label; alpha 0: accentLight
     Colour litButtonText;       // a lit box button's label; alpha 0: textOnAccent
     bool hideMenuChevron;       // DrawMenu's lit item without the chevron before its label (the surface marks it)
+    bool stillSelection;        // a list's selection bar without its pulse and its chevron without its bob
+    bool hideSelectionChevron;  // a list's selection bar without the chevron left of it (hideMenuChevron is the menu's)
+    float buttonTextScale;      // a box button's label at most this large where its options give no textScale; 0: 2
+    Colour selectorFill;        // the plate behind a selector's value, with no edge; alpha 0: a faint accent with an accent edge
+    Colour selectorText;        // a selector's value; alpha 0: accent
+    Colour selectorArrows;      // a selector's arrows where there is a value that way; alpha 0: accentLight
 };
 
 // A plain theme: grey-blue glass with a blue accent. The default until SetTheme is called.
@@ -238,7 +251,12 @@ void FillPolygon(std::initializer_list<Point> points, Colour top, Colour bottom,
 // The band between two closed outlines with as many points (inner inside outer): an outline of any shape.
 void FillBand(std::span<const Point> outer, std::span<const Point> inner, Colour colour, Blend blend = Blend::BLEND);
 
-// A rectangle with rounded corners, filled (shaded from top to bottom) or outlined width thick.
+// A rectangle with rounded corners, filled (shaded from top to bottom) or outlined width thick. Rounded rectangles are
+// put on the output's pixels at render scale 1: each side on the pixel boundary a plain fill of rect ends at, an
+// outline a whole number of pixels wide (one at least, the lower number from halfway: 1 unit is 1 pixel at 720p) and as
+// wide round the corners, and each arc ending on the two sides it joins, so a fill and an outline of one rect cover the
+// same pixels. A corner is drawn in chords within a quarter of a pixel of its arc, as many as its radius in pixels
+// needs (5 for 12 units at 720p, 16 at most), with no anti-aliasing.
 void FillRounded(const Rect &rect, float radius, Colour top, Colour bottom, Blend blend = Blend::BLEND);
 void StrokeRounded(const Rect &rect, float radius, float width, Colour colour, Blend blend = Blend::BLEND);
 
@@ -467,6 +485,11 @@ struct FittedText {
 // (FitText then wraps or shortens it). It allocates nothing: the widgets' labels check it first.
 [[nodiscard]] float FitScale(std::string_view text, float width, float largest = 1, float smallest = 1);
 
+// FitScale for a label in a box: the largest whole scale at which text fits width on one line and is at most height
+// tall. A box too low for the text at smallest takes smallest, when the text fits width at it: a label is made no
+// smaller for its box's height than smallest. 0 when the text fits width at none of them.
+[[nodiscard]] float FitScaleInBox(std::string_view text, float width, float height, float largest = 1, float smallest = 1);
+
 // Draws fitted text's lines from x, y (centred on centreX when given), a line every GetTextHeight(scale) + lineGap;
 // returns the height drawn. MeasureFittedHeight gives it first.
 float DrawFittedText(float x, float y, const FittedText &text, Colour colour, float lineGap = 2);
@@ -655,20 +678,33 @@ struct TabsState {
 // ui::OffsetScope(ui::GetTabSlide(tabs), 0) (and a ui::ClipScope of the panel); 0 once they are in place.
 [[nodiscard]] float GetTabSlide(const TabsState &state);
 
-// The height of the tabs' row.
+// The height of the tabs' row, unless TabsOptions gives another.
 inline constexpr float TAB_HEIGHT = 22;
+
+// How DrawTabs draws its row; the defaults are folder tabs joined to the panel.
+struct TabsOptions {
+    bool detached = false;  // the row apart from the panel: every tab a whole rounded shape, the panel's edge closed all round
+    float gap = 0;          // detached: the space between the row and the panel
+    float height = 0;       // the row's height; 0: TAB_HEIGHT
+};
 
 // Tabs along the top of area as folder tabs, the panel under them filling the rest of area and joined to the selected
 // tab (no edge between them), the selected tab's label in the theme's selectedTabText. The tabs start and end clear of
 // the panel's rounded corners. Labels are never cut: when the tabs need more than the room, the row shows whole tabs
 // only, moving a tab at a time to keep the selected one in view, with a pulsing arrow at each end that has tabs out of
 // view. Returns the panel, to fill as DrawPanel's.
-Panel DrawTabs(const Rect &area, const std::vector<std::string> &labels, int selected, TabsState &state);
+//
+// With options.detached the tabs are separate shapes above a closed panel (pills, with a theme whose buttonRadius is
+// half the row's height or more): each tab is a whole rounded rectangle of the row's height, the selected one in the
+// lit glass and all at one height, the panel starts options.gap under the row and has its whole rounded edge. The row
+// scrolls and the contents slide as they do joined. A theme's drawSurface gets each tab's whole rectangle
+// (Surface::TAB) with the clip open down to the panel, so what it draws round a tab shows in the gap.
+Panel DrawTabs(const Rect &area, const std::vector<std::string> &labels, int selected, TabsState &state, const TabsOptions &options = {});
 // The same for a braced list of words ({"VIDEO", "AUDIO"}), which builds no vector each frame.
-Panel DrawTabs(const Rect &area, std::initializer_list<std::string_view> labels, int selected, TabsState &state);
+Panel DrawTabs(const Rect &area, std::initializer_list<std::string_view> labels, int selected, TabsState &state, const TabsOptions &options = {});
 
 // The panel's rectangle under tabs drawn in area, without drawing anything (for a dialog over it).
-[[nodiscard]] Rect GetTabsPanelArea(const Rect &area);
+[[nodiscard]] Rect GetTabsPanelArea(const Rect &area, const TabsOptions &options = {});
 
 // The selected tab after button: LT the one to the left, RT the one to the right (wrapping), else selected.
 [[nodiscard]] int PressTabs(int selected, int count, input::gamepad::Button button);
@@ -698,7 +734,8 @@ struct ListView {
     graphics::canvas::ClipRect outerClip;
 };
 
-// The selection bar across row: a band fading to the right, a bright edge and a bobbing chevron left of it.
+// The selection bar across row: a pulsing band fading to the right, a bright edge and a bobbing chevron left of it;
+// neither moves with the theme's stillSelection, and the chevron is left out with its hideSelectionChevron.
 void DrawSelectionBar(const Rect &row);
 
 // The same, sliding to row from where state's bar last was: for rows outside a list (a fixed row above its scrolling
@@ -829,22 +866,41 @@ float DrawStatus(float x, float y, float width, std::string_view name, Lamp lamp
 // greyed when not usable; on in the accent, or in grey when accentWhenOn is false (an OFF choice). Returns the x after.
 float DrawRadio(float x, float y, std::string_view label, bool on, bool highlighted, bool usable = true, bool accentWhenOn = true);
 
+// How DrawChoices draws its pills; a field left at 0 keeps the size it names.
+struct ChoicesOptions {
+    float height = 0;          // a pill's height; 0: the labels' text height + 10
+    std::optional<Font> font;  // the labels' font; none: the theme's
+    float gap = 0;             // the space between two pills; 0: 12
+    bool hideBorder = false;   // the pills not chosen without their edge
+    bool stillRing = false;    // the highlighted pill's ring and glow at full strength, without their pulse
+};
+
 // Choices as pills in a row at x, y (the row's top): the chosen one lit, the highlighted one ringed (-1: none). Returns
-// the x after them.
-float DrawChoices(float x, float y, const std::vector<std::string> &labels, int chosen, int highlighted);
-float DrawChoices(float x, float y, std::initializer_list<std::string_view> labels, int chosen, int highlighted);
+// the x after them. A pill starts 3 units below y, which is the room the highlighted one's ring takes around it; its
+// label is centred in its height. A theme's drawSurface draws the pills in its place (Surface::CHOICE).
+float DrawChoices(float x, float y, const std::vector<std::string> &labels, int chosen, int highlighted, const ChoicesOptions &options = {});
+float DrawChoices(float x, float y, std::initializer_list<std::string_view> labels, int chosen, int highlighted, const ChoicesOptions &options = {});
+
+// The height a row of choices takes from the y DrawChoices is given: a pill and the ring's room above and below it
+// (the text height + 16 by default), to reserve the row in a layout.
+[[nodiscard]] float GetChoicesHeight(const ChoicesOptions &options = {});
 
 // How a box button looks.
 struct BoxButtonOptions {
-    float textScale = 0;   // 0: 2 when the label fits, else 1
+    float textScale = 0;   // the label's largest scale; 0: the theme's buttonTextScale (2 unless set)
     bool shine = false;    // when lit: a sweeping shine and a chevron before the label (a large menu button)
     bool chevron = false;  // the chevron before the label lit or not (a play button), not only with shine
     ButtonShape symbol = ButtonShape::LETTER;  // a shape before the label in its colour (PLAY, PAUSE, an arrow); LETTER: none
 };
 
 // A button in a box: lit and pulsing while highlighted, else an edge in the accent. The label always fits: drawn
-// smaller than its scale when the button is too narrow for it, down to scale 1, then shortened.
+// smaller than its scale when the button is too narrow or too low for it (it keeps 3 units clear above and below),
+// down to scale 1, then shortened.
 void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const BoxButtonOptions &options = {});
+
+// The width a box button height tall takes for label at the largest scale its height allows: the label, the room each
+// side of it and the room of its chevron or symbol. For a button as wide as its label rather than its column.
+[[nodiscard]] float MeasureBoxButton(std::string_view label, float height, const BoxButtonOptions &options = {});
 
 // A progress bar or a meter: fraction (0 to 1) of it filled in the accent, or in the warning colour.
 void DrawProgressBar(const Rect &bar, float fraction, bool warning = false);
@@ -884,6 +940,19 @@ float DrawSelector(float x, float y, std::string_view text, bool previous, bool 
 // How wide DrawSelector draws text (to place it by its right end), and how tall it draws (to centre it on a row).
 [[nodiscard]] float MeasureSelector(std::string_view text);
 [[nodiscard]] float GetSelectorHeight();
+
+// How DrawSelector draws.
+struct SelectorOptions {
+    std::optional<Colour> colour;  // the plate, the value and the lit arrows in this colour (a warning in amber); none: the theme's
+    float height = 0;              // the plate's height; 0: the text's height + 6
+    bool highlighted = false;      // it has the focus: a theme's drawSurface gets its plate as LIT (the theme's own look is the same)
+};
+
+// DrawSelector with options. The value's plate is the theme's: a faint accent with an accent edge, or selectorFill
+// without an edge, the value in selectorText and the arrows in selectorArrows where those are set; a theme's
+// drawSurface draws the plate in its place (Surface::SELECTOR), and the value and the arrows are drawn over it.
+float DrawSelector(float x, float y, std::string_view text, bool previous, bool next, const SelectorOptions &options);
+[[nodiscard]] float GetSelectorHeight(const SelectorOptions &options);
 
 // Text centred on centreX, its top at y (a list's "NO FILES", a title).
 void DrawCentredText(float centreX, float y, std::string_view text, Colour colour, float scale = 1);
@@ -1050,7 +1119,8 @@ void DrawTextBox(const Rect &box, const TextBoxState &state, bool focused, std::
 // --- Forms
 
 // A form: a screen of settings described once as fields, drawn and answered by the widgets, with the values kept by the
-// title (each field points at its own). One row a field: its label in the left third, its control in the rest.
+// title (each field points at its own). One row a field: its label in the left third, its control in the rest; a
+// BUTTON is as wide as its label needs (MeasureBoxButton), the control's column at most.
 enum class FieldKind : uint8_t {
     SWITCH,  // on and off: left off, right on, A turns it over
     CHOICE,  // one of choices between arrows: left and right step, A takes the next (round)
@@ -1092,9 +1162,21 @@ struct FormPress {
     int field = -1;  // the field the press was on
 };
 
+// How DrawForm draws its rows.
+struct FormOptions {
+    float selectorHeight = 0;   // a CHOICE's selector this tall; 0: the text's height + 6
+    bool controlRings = false;  // the selected row's switch or slider ringed as well as its row lit
+    std::optional<float> labelIndent;  // how far in from a row's left its label starts; none: 28, clear of the selection
+                                       // bar's chevron, or 12 where the theme's hideSelectionChevron leaves it out
+    float labelShare = 0;       // the label column's share of a row's width, the control's column taking the rest
+                                // (0.5: halves); 0: a third
+};
+
 // Draws fields as rows in area, scrolling when they do not fit; the selected one under the selection bar unless
-// selection is false (the focus is elsewhere on the screen).
-void DrawForm(const Rect &area, std::span<const Field> fields, FormState &state, float rowHeight = 36, bool selection = true);
+// selection is false (the focus is elsewhere on the screen). The selection bar is the selected row's one highlight:
+// its switch or slider is drawn without the pulsing ring of its own unless options.controlRings is set.
+void DrawForm(const Rect &area, std::span<const Field> fields, FormState &state, float rowHeight = 36, bool selection = true,
+              const FormOptions &options = {});
 
 // What button does in the form: up and down move between the usable fields, left, right and A change the selected one.
 [[nodiscard]] FormPress PressForm(std::span<const Field> fields, FormState &state, input::gamepad::Button button);

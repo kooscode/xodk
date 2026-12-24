@@ -4,9 +4,14 @@
 // What XODK UI calls outside itself (the canvas, the gamepad events, the video encoder, debug output, the profiler),
 // faked for tests/ui_host on the build machine: nothing is drawn, text is 8 units a character and 8 tall in the
 // built-in fonts and 16 by 16 in any other font (a loaded one), the logical screen is 854 x 480, no controller is
-// plugged in, and nothing is recording.
+// plugged in, and nothing is recording. The fake canvas keeps the rectangle around the geometry it was given
+// (fake_platform.h), so a test reads where a widget drew its shapes.
 
+#include "fake_platform.h"
+
+#include <algorithm>
 #include <cstdarg>
+#include <cstring>
 #include <cstdio>
 #include <xodk/debug/output.hpp>
 #include <xodk/graphics/canvas.hpp>
@@ -25,6 +30,27 @@ ClipRect clip{};
 Point offset{};
 int logicalWidth = 854;
 int logicalHeight = 480;
+
+// The render scale set, and the texts drawn since fake_platform::ResetDrawnBounds.
+float renderScale = 1;
+std::vector<fake_platform::DrawnText> drawnTexts;
+
+// The corners of the geometry drawn since fake_platform::ResetDrawnBounds, and whether any was.
+bool drawn = false;
+Point drawnLow{};
+Point drawnHigh{};
+
+// The checksum of that geometry's positions and colours (FNV-1a over their bytes).
+constexpr uint32_t CHECKSUM_START = 2166136261u;
+uint32_t drawnChecksum = CHECKSUM_START;
+
+void AddToChecksum(const void *data, size_t bytes)
+{
+    unsigned char copied[sizeof(Vertex)];
+    std::memcpy(copied, data, bytes);
+    for (size_t index = 0; index < bytes; index++)
+        drawnChecksum = (drawnChecksum ^ copied[index]) * 16777619u;
+}
 
 }  // namespace
 
@@ -78,8 +104,9 @@ float GetLogicalHeight()
     return static_cast<float>(logicalHeight);
 }
 
-void SetScale(float)
+void SetScale(float scale)
 {
+    renderScale = scale;
 }
 
 void SetClip(const ClipRect *rect)
@@ -106,12 +133,25 @@ Point GetOffset()
     return offset;
 }
 
-void DrawGeometry(const Texture *, const Vertex *, int, const int *, int, Blend)
+void DrawGeometry(const Texture *, const Vertex *vertices, int vertexCount, const int *, int, Blend)
 {
+    for (int index = 0; index < vertexCount; index++) {
+        Point position{vertices[index].position.x + offset.x, vertices[index].position.y + offset.y};
+        drawnLow = drawn ? Point{std::min(drawnLow.x, position.x), std::min(drawnLow.y, position.y)} : position;
+        drawnHigh = drawn ? Point{std::max(drawnHigh.x, position.x), std::max(drawnHigh.y, position.y)} : position;
+        drawn = true;
+        AddToChecksum(&vertices[index].position, sizeof(Point));
+        AddToChecksum(&vertices[index].colour, sizeof(Colour));
+    }
 }
 
 void FillRects(const Rect *, int, Colour, Blend)
 {
+}
+
+Point GetPixelsPerLogicalUnit()
+{
+    return Point{static_cast<float>(GetOutputWidth()) / GetLogicalWidth(), static_cast<float>(GetOutputHeight()) / GetLogicalHeight()};
 }
 
 void DrawLine(float, float, float, float, Colour, Blend)
@@ -132,8 +172,9 @@ int GetTextureHeight(const Texture *)
     return 64;
 }
 
-void DrawText(float, float, Colour, const char *, Font)
+void DrawText(float x, float y, Colour, const char *text, Font)
 {
+    drawnTexts.push_back(fake_platform::DrawnText{x * renderScale + offset.x, y * renderScale + offset.y, renderScale, text});
 }
 
 float GetFontHeight(Font font)
@@ -156,6 +197,35 @@ void Present()
 }
 
 }  // namespace xodk::graphics::canvas
+
+namespace fake_platform {
+
+void ResetDrawnBounds()
+{
+    xodk::graphics::canvas::drawn = false;
+    xodk::graphics::canvas::drawnChecksum = xodk::graphics::canvas::CHECKSUM_START;
+    xodk::graphics::canvas::drawnTexts.clear();
+}
+
+const std::vector<DrawnText> &GetDrawnTexts()
+{
+    return xodk::graphics::canvas::drawnTexts;
+}
+
+uint32_t GetDrawnChecksum()
+{
+    return xodk::graphics::canvas::drawnChecksum;
+}
+
+xodk::graphics::canvas::Rect GetDrawnBounds()
+{
+    using namespace xodk::graphics::canvas;
+    if (!drawn)
+        return Rect{};
+    return Rect{drawnLow.x, drawnLow.y, drawnHigh.x - drawnLow.x, drawnHigh.y - drawnLow.y};
+}
+
+}  // namespace fake_platform
 
 namespace xodk::graphics::video {
 

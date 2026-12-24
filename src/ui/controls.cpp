@@ -134,62 +134,123 @@ float DrawRadio(float x, float y, std::string_view label, bool on, bool highligh
 
 namespace {
 
+// The room the highlighted pill's ring takes around a pill, the space left and right of a label inside its pill, the
+// height a pill has over its label's and the space between two pills, unless DrawChoices' options say otherwise.
+constexpr float CHOICE_RING_ROOM = 3;
+constexpr float CHOICE_LABEL_INSET = 10;
+constexpr float CHOICE_HEIGHT_OVER_TEXT = 10;
+constexpr float CHOICE_GAP = 12;
+
+// A pill's height with options, in the font the labels are drawn in (the theme's while a RoleFontScope holds it).
+float ChoiceHeight(const ChoicesOptions &options)
+{
+    return options.height > 0 ? options.height : GetTextHeight() + CHOICE_HEIGHT_OVER_TEXT;
+}
+
 // The body of DrawChoices for a vector of strings and a list of words alike.
 template <typename Words>
-float DrawChoicesOf(float x, float y, const Words &labels, int chosen, int highlighted)
+float DrawChoicesOf(float x, float y, const Words &labels, int chosen, int highlighted, const ChoicesOptions &options)
 {
     const Theme &theme = GetTheme();
-    float pillHeight = GetTextHeight() + 10;
+    RoleFontScope font(options.font.has_value(), options.font.value_or(theme.font));
+    float pillHeight = ChoiceHeight(options);
+    float gap = options.gap > 0 ? options.gap : CHOICE_GAP;
     for (int index = 0; index < static_cast<int>(labels.size()); index++) {
         std::string_view label = labels[static_cast<size_t>(index)];
-        Rect pill{x, y + 3, MeasureText(label) + 20, pillHeight};
-        if (index == highlighted) {
-            float pulse = 0.6f + 0.4f * std::sin(GetTime() * 4);
-            Rect ring{pill.x - 3, pill.y - 3, pill.w + 6, pill.h + 6};
-            DrawGlow(ring, pill.h / 2 + 3, FadeColour(theme.accent, 0.3f * pulse), 8);
-            StrokeRounded(ring, pill.h / 2 + 3, 2, FadeColour(theme.accentPale, pulse));
+        Rect pill{x, y + CHOICE_RING_ROOM, MeasureText(label) + 2 * CHOICE_LABEL_INSET, pillHeight};
+        // The title's own pill, with its ring when it has the focus: then no ring and no edge of the theme's.
+        SurfaceState state = index == chosen ? (index == highlighted ? SurfaceState::FOCUSED_LIT : SurfaceState::LIT)
+                                             : (index == highlighted ? SurfaceState::FOCUSED_NORMAL : SurfaceState::NORMAL);
+        bool own = DrawThemeSurface(pill, pill.h / 2, Surface::CHOICE, state);
+        if (index == highlighted && !own) {
+            float pulse = options.stillRing ? 1.0f : 0.6f + 0.4f * std::sin(GetTime() * 4);
+            Rect ring{pill.x - CHOICE_RING_ROOM, pill.y - CHOICE_RING_ROOM, pill.w + 2 * CHOICE_RING_ROOM, pill.h + 2 * CHOICE_RING_ROOM};
+            DrawGlow(ring, pill.h / 2 + CHOICE_RING_ROOM, FadeColour(theme.accent, 0.3f * pulse), 8);
+            StrokeRounded(ring, pill.h / 2 + CHOICE_RING_ROOM, 2, FadeColour(theme.accentPale, pulse));
         }
         float textY = pill.y + (pill.h - GetTextHeight()) / 2;
         if (index == chosen) {
-            FillRounded(pill, pill.h / 2, theme.accentLight, theme.accentDark);
-            DrawText(pill.x + 10, textY, label, theme.textOnAccent);
+            if (!own)
+                FillRounded(pill, pill.h / 2, theme.accentLight, theme.accentDark);
+            DrawText(pill.x + CHOICE_LABEL_INSET, textY, label, theme.textOnAccent);
         } else {
-            FillRounded(pill, pill.h / 2, theme.track, theme.plateTop);
-            StrokeRounded(pill, pill.h / 2, 1, FadeColour(theme.metal, 0.8f));
-            DrawText(pill.x + 10, textY, label, theme.dimText);
+            if (!own) {
+                FillRounded(pill, pill.h / 2, theme.track, theme.plateTop);
+                if (!options.hideBorder)
+                    StrokeRounded(pill, pill.h / 2, 1, FadeColour(theme.metal, 0.8f));
+            }
+            DrawText(pill.x + CHOICE_LABEL_INSET, textY, label, theme.dimText);
         }
-        x += pill.w + 12;
+        x += pill.w + gap;
     }
     return x;
 }
 
 }  // namespace
 
-float DrawChoices(float x, float y, const std::vector<std::string> &labels, int chosen, int highlighted)
+float DrawChoices(float x, float y, const std::vector<std::string> &labels, int chosen, int highlighted, const ChoicesOptions &options)
 {
-    return DrawChoicesOf(x, y, labels, chosen, highlighted);
+    return DrawChoicesOf(x, y, labels, chosen, highlighted, options);
 }
 
-float DrawChoices(float x, float y, std::initializer_list<std::string_view> labels, int chosen, int highlighted)
+float DrawChoices(float x, float y, std::initializer_list<std::string_view> labels, int chosen, int highlighted, const ChoicesOptions &options)
 {
-    return DrawChoicesOf(x, y, std::span<const std::string_view>(labels.begin(), labels.size()), chosen, highlighted);
+    return DrawChoicesOf(x, y, std::span<const std::string_view>(labels.begin(), labels.size()), chosen, highlighted, options);
+}
+
+float GetChoicesHeight(const ChoicesOptions &options)
+{
+    RoleFontScope font(options.font.has_value(), options.font.value_or(GetTheme().font));
+    return ChoiceHeight(options) + 2 * CHOICE_RING_ROOM;
 }
 
 // --- Buttons and bars
 
-void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const BoxButtonOptions &options)
+namespace {
+
+// A box button's room: left and right of its label together, above and below it each, for the chevron before the
+// label and for a symbol before it.
+constexpr float BUTTON_SIDE_ROOM = 16;
+constexpr float BUTTON_CLEAR_HEIGHT = 3;
+constexpr float BUTTON_CHEVRON_ROOM = 36;
+constexpr float BUTTON_SYMBOL_ROOM = 28;
+
+// The largest scale a box button's label is drawn at: its options', else the theme's, else 2.
+float WantedButtonScale(const BoxButtonOptions &options)
 {
-    // The room a symbol takes before the label.
-    constexpr float SYMBOL_ROOM = 28;
+    const Theme &theme = GetTheme();
+    return options.textScale > 0 ? options.textScale : theme.buttonTextScale > 0 ? theme.buttonTextScale : 2.0f;
+}
+
+// The room a box button's marks take beside its label: a menu button (shine) leaves room for its chevron lit or not,
+// so its label is one size.
+float ButtonMarksRoom(const BoxButtonOptions &options)
+{
+    bool chevron = (options.shine && !GetTheme().hideMenuChevron) || options.chevron;
+    return (chevron ? BUTTON_CHEVRON_ROOM : 0.0f) + (options.symbol != ButtonShape::LETTER ? BUTTON_SYMBOL_ROOM : 0.0f);
+}
+
+}  // namespace
+
+float MeasureBoxButton(std::string_view label, float height, const BoxButtonOptions &options)
+{
     const Theme &theme = GetTheme();
     RoleFontScope font(theme.ownButtonFont, theme.buttonFont);
-    // The label as large as asked, smaller where the button is too narrow for it, shortened past scale 1 (FitText).
-    // A menu button (shine) leaves room for its chevron on both sides, so a label is the same size lit or not.
+    float scale = WantedButtonScale(options);
+    while (scale > 1 && GetTextHeight(scale) > height - 2 * BUTTON_CLEAR_HEIGHT + 0.01f)
+        scale -= 1;
+    return MeasureText(label, scale) + BUTTON_SIDE_ROOM + ButtonMarksRoom(options);
+}
+
+void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const BoxButtonOptions &options)
+{
+    const Theme &theme = GetTheme();
+    RoleFontScope font(theme.ownButtonFont, theme.buttonFont);
+    // The label as large as asked, smaller where the button is too narrow or too low for it, shortened past scale 1.
     bool chevron = (options.shine && !theme.hideMenuChevron) || options.chevron;
     bool symbol = options.symbol != ButtonShape::LETTER;
-    float room = button.w - 16 - (chevron ? 36 : 0) - (symbol ? SYMBOL_ROOM : 0);
-    float wanted = options.textScale > 0 ? options.textScale : 2.0f;
-    float scale = FitScale(label, room, wanted, 1);
+    float room = button.w - BUTTON_SIDE_ROOM - ButtonMarksRoom(options);
+    float scale = FitScaleInBox(label, room, button.h - 2 * BUTTON_CLEAR_HEIGHT, WantedButtonScale(options), 1);
     static std::string shortened;
     std::string_view shown = scale > 0 ? label : ShortenInto(label, room, 1, shortened);
     scale = std::max(scale, 1.0f);
@@ -199,10 +260,10 @@ void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const B
     float size = GetTextHeight(scale);
     // The symbol before the label, as tall as its capitals: the two are centred together.
     auto drawSymbol = [&](Colour colour) {
-        DrawButtonShape(options.symbol, labelX - SYMBOL_ROOM / 2 - 2, labelY + size / 2, std::min(size * 0.8f, SYMBOL_ROOM - 8), colour);
+        DrawButtonShape(options.symbol, labelX - BUTTON_SYMBOL_ROOM / 2 - 2, labelY + size / 2, std::min(size * 0.8f, BUTTON_SYMBOL_ROOM - 8), colour);
     };
     if (symbol)
-        labelX += SYMBOL_ROOM / 2;
+        labelX += BUTTON_SYMBOL_ROOM / 2;
     // The chevron before the label: always with chevron, while lit with shine.
     auto drawChevron = [&](Colour colour) {
         FillPolygon({{labelX - 30, labelY + 1}, {labelX - 12, labelY + size / 2}, {labelX - 30, labelY + size - 1}}, colour, colour);
@@ -385,19 +446,43 @@ float GetSelectorHeight()
     return GetTextHeight() + 6;
 }
 
+float GetSelectorHeight(const SelectorOptions &options)
+{
+    return options.height > 0 ? options.height : GetSelectorHeight();
+}
+
 float DrawSelector(float x, float y, std::string_view text, bool previous, bool next, std::optional<Colour> colour)
 {
+    return DrawSelector(x, y, text, previous, next, SelectorOptions{.colour = colour});
+}
+
+float DrawSelector(float x, float y, std::string_view text, bool previous, bool next, const SelectorOptions &options)
+{
+    // The room an arrow takes on each side of the plate, and the value's inset in it (MeasureBadge's).
+    constexpr float ARROW_ROOM = 12;
+    constexpr float VALUE_INSET = 6;
     const Theme &theme = GetTheme();
-    float height = GetSelectorHeight();
-    Colour badgeColour = colour ? *colour : theme.accent;
-    Colour lit = colour ? MixColours(*colour, MakeColour(0xFFFFFF), 0.35f) : theme.accentLight;
-    float badge = DrawBadge(x + 12, y, text, badgeColour);
+    float height = GetSelectorHeight(options);
+    Rect plate{x + ARROW_ROOM, y, MeasureBadge(text), height};
+    // A colour given is the whole selector's; else the theme's selector colours where they are set.
+    bool themed = !options.colour.has_value();
+    Colour edge = options.colour.value_or(theme.accent);
+    Colour value = themed && theme.selectorText.a > 0 ? theme.selectorText : edge;
+    Colour lit = !themed ? MixColours(*options.colour, MakeColour(0xFFFFFF), 0.35f) : theme.selectorArrows.a > 0 ? theme.selectorArrows : theme.accentLight;
+    bool own = DrawThemeSurface(plate, height / 2, Surface::SELECTOR, options.highlighted ? SurfaceState::LIT : SurfaceState::NORMAL);
+    if (!own && themed && theme.selectorFill.a > 0) {
+        FillRounded(plate, height / 2, theme.selectorFill, theme.selectorFill);
+    } else if (!own) {
+        FillRounded(plate, height / 2, FadeColour(edge, 0.22f), FadeColour(edge, 0.12f));
+        StrokeRounded(plate, height / 2, 1, FadeColour(edge, 0.8f));
+    }
+    DrawText(plate.x + VALUE_INSET, y + (height - GetTextHeight()) / 2, text, value);
     float middle = y + height / 2;
-    float half = height * 0.3f;
+    float half = GetSelectorHeight() * 0.3f;
     Colour left = previous ? lit : FadeColour(theme.metal, 0.5f);
     Colour right = next ? lit : FadeColour(theme.metal, 0.5f);
     FillPolygon({{x + 2, middle}, {x + 8, middle - half}, {x + 8, middle + half}}, left, left);
-    float end = x + 12 + badge + 4;
+    float end = plate.x + plate.w + 4;
     FillPolygon({{end + 6, middle}, {end, middle + half}, {end, middle - half}}, right, right);
     return MeasureSelector(text);
 }

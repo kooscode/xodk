@@ -89,11 +89,15 @@ void DrawSelectionBar(const Rect &row)
     const Theme &theme = GetTheme();
     if (DrawThemeSurface(row, 0, Surface::SELECTION_BAR, SurfaceState::LIT))
         return;
+    // The band pulses around three quarters of its strength and the chevron bobs 2 units each way; a still selection
+    // is drawn at the middle of both.
     float t = GetTime();
-    float pulse = 0.75f + 0.25f * std::sin(t * 4);
+    float pulse = theme.stillSelection ? 0.75f : 0.75f + 0.25f * std::sin(t * 4);
     FillAcross(row, FadeColour(theme.accent, 0.38f * pulse), FadeColour(theme.accent, 0.04f), Blend::ADD);
     FillDown(Rect{row.x, row.y, 3, row.h}, theme.accentPale, theme.accent);
-    float bob = 2 * std::sin(t * 6);
+    if (theme.hideSelectionChevron)
+        return;
+    float bob = theme.stillSelection ? 0.0f : 2 * std::sin(t * 6);
     float inset = std::min(7.0f, row.h / 3);
     FillPolygon({{row.x - 9 + bob, row.y + inset}, {row.x - 3 + bob, row.y + row.h / 2}, {row.x - 9 + bob, row.y + row.h - inset}}, theme.accentLight,
                 theme.accentLight);

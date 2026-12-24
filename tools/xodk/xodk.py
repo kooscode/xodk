@@ -105,8 +105,9 @@ xemu: a console made of xemu. `setup` once makes FOLDER (OXOS's kernel, a copy o
 the console settings that reach them (`settings` writes them into a title's .vscode/settings.json; FOLDER/run/status.json
 has them for XODK's VS Code extension, --json prints them); then deploy and
 attach as to any console. --emulator-gdb runs a disc under xemu's own GDB server instead. --pad (by default when xemu
-runs offscreen and /dev/uinput is writable) makes a Linux uinput Xbox 360 pad for the folder and binds controller port 1
-to it alone; `xemu stop` removes it. On macOS and Windows xemu's window always shows, and `xodk pad` drives the running
+runs offscreen and /dev/uinput is writable) makes a Linux uinput pad for the folder and binds controller port 1
+to it alone; `xemu stop` removes it. Every other xemu the tool starts ignores these pads, and `xodk pad` warns of a
+running xemu that does not. On macOS and Windows xemu's window always shows, and `xodk pad` drives the running
 xemu through OXOS's remote pad.
 `xemu install` fetches xemu's release for this user: the AppImage as ~/.local/bin/xemu on Linux, the zip into
 ~/.xodk/programs/xemu on Windows; on macOS it runs Homebrew's cask.
@@ -10692,7 +10693,7 @@ def make_eeprom(xemu, folder, seconds=30):
                       encoding="utf-8")
     # Without a window where xemu can run so; elsewhere (macOS) its window shows until the file is written.
     process = subprocess.Popen([xemu, "-config_path", str(config), "-S"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, env=xemu_environment(False)[0], **detached())
+                               stderr=subprocess.DEVNULL, env=xemu_pad_environment(xemu_environment(False)[0], False), **detached())
     try:
         deadline = time.monotonic() + seconds
         while not (eeprom.exists() and eeprom.stat().st_size == 256):
@@ -10768,8 +10769,9 @@ def write_xemu_config(path, folder, iso, ftp_port, http_port, passive, pad_guid=
         "[net]", "enable = true", "backend = 'nat'",
         "[net.nat]",
         "forward_ports = [" + ", ".join(forwards) + "]", ""]
-    # An xemu without a window and without the virtual pad binds no controller: none of the PC's pads (or another xemu's
-    # virtual pad) reaches its titles.
+    # An xemu without a window and without the virtual pad binds no controller: none of the PC's pads reaches its
+    # titles. One with a window and without the virtual pad gets no [input] table: xemu binds the real controllers it
+    # finds, now or later, and its environment keeps the tool's virtual pads from it (xemu_pad_environment).
     pads = xemu_pad_binding(pad_guid) if pad_guid else (XEMU_NO_PADS if no_pads else "")
     # UTF-8, as xemu reads it, whatever this PC's own encoding (a Windows user folder with an accented name).
     path.write_text("\n".join(lines) + ("\n" + pads if pads else ""), encoding="utf-8")
@@ -10839,6 +10841,7 @@ def xemu_start(arguments):
         # The console's serial port (the kernel's and the debugger's log) goes to run/serial.log.
         command = [arguments.xemu, "-config_path", str(config), "-qmp", qmp_argument,
                    "-device", "lpc47m157", "-serial", f"file:{run / 'serial.log'}"]
+    environment = xemu_pad_environment(environment, pad_guid is not None)
     if arguments.emulator_gdb:
         command += ["-gdb", f"tcp:127.0.0.1:{arguments.emulator_gdb}", "-S"]
     command += arguments.xemu_argument
@@ -11312,11 +11315,12 @@ def xemu_delete(arguments):
 # --- The virtual pad: xemu's controller port 1 driven from a terminal
 
 # xemu reads the PC's SDL gamepads into its emulated Xbox pads. On Linux a pad made through uinput
-# (https://docs.kernel.org/input/uinput.html) is one: an Xbox 360 pad's USB IDs, so SDL maps it with its own Xbox 360
-# mapping. `xodk xemu start --pad` starts a small server (`xodk xemu pad-server`) that makes one such pad for the xemu
-# folder, named after the folder, and binds xemu's port 1 to it alone (xemu.toml: SDL's GUID of the pad, auto_bind
-# off), so a real pad on the PC or another xemu's virtual pad never takes port 1. `xodk pad` sends it commands through
-# the server's unix socket in FOLDER/run/.
+# (https://docs.kernel.org/input/uinput.html) is one: an Xbox 360 pad's keys and axes under a USB identity of its own,
+# with SDL's Xbox 360 mapping given for it. `xodk xemu start --pad` starts a small server (`xodk xemu pad-server`) that
+# makes one such pad for the xemu folder, named after the folder, and binds xemu's port 1 to it alone (xemu.toml: SDL's
+# GUID of the pad, auto_bind off), so a real pad on the PC or another xemu's virtual pad never takes port 1. Every
+# other xemu the tool starts has SDL ignore the virtual pads (xemu_pad_environment). `xodk pad` sends the pad commands
+# through the server's unix socket in FOLDER/run/.
 
 UINPUT = "/dev/uinput"
 PAD_SOCKET = "pad.sock"
@@ -11347,10 +11351,25 @@ XBOX_BUTTONS = {"A": "A", "B": "B", "X": "X", "Y": "Y", "BLACK": "RIGHT_SHOULDER
                 "BACK": "BACK", "LEFT_THUMB": "LEFT_THUMB", "RIGHT_THUMB": "RIGHT_THUMB"}
 DPAD_DIRECTIONS = ("UP", "DOWN", "LEFT", "RIGHT")
 SIDES = ("LEFT", "RIGHT")
-# The USB identity of a wired Xbox 360 pad, which SDL maps without a mapping string.
-PAD_VENDOR = 0x045E
-PAD_PRODUCT = 0x028E
+# The virtual pad's USB identity: pid.codes' test product (1209:0001, "pid.codes Test PID" in the USB ID list), which
+# no controller a person plugs in carries. SDL's ignore list names devices by these two numbers alone, so an identity
+# of the pad's own lets every other xemu the tool starts ignore the virtual pads without losing a real controller: with
+# a wired Xbox 360 pad's identity (045E:028E), an xemu with a window, which binds each controller it finds, took the
+# virtual pad of another xemu and its presses with it.
+PAD_VENDOR = 0x1209
+PAD_PRODUCT = 0x0001
 PAD_VERSION = 0x0110
+# xemu's SDL (SDL 2, linked into xemu 0.8) leaves the devices of this hint alone: VENDOR/PRODUCT pairs in hexadecimal
+# with commas between them, or @FILE.
+SDL_IGNORE_DEVICES = "SDL_GAMECONTROLLER_IGNORE_DEVICES"
+PAD_IGNORE_ENTRY = f"0x{PAD_VENDOR:04x}/0x{PAD_PRODUCT:04x}"
+# SDL's mappings from this hint come before its own. The pad's keys and axes are an Xbox 360 pad's as Linux's xpad
+# driver reports them, so its mapping is SDL's for that pad, under the virtual pad's identity (its GUID without the
+# name's CRC, which fits every folder's pad).
+SDL_MAPPINGS = "SDL_GAMECONTROLLERCONFIG"
+PAD_MAPPING_CONTROLS = ("a:b0,b:b1,back:b6,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b8,leftshoulder:b4,leftstick:b9,"
+                        "lefttrigger:a2,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b10,righttrigger:a5,rightx:a3,righty:a4,start:b7,"
+                        "x:b2,y:b3,platform:Linux,")
 
 # uinput's ioctls (linux/uinput.h): _IOW('U', n, size) is 0x40000000 | size << 16 | 'U' << 8 | n.
 UI_DEV_CREATE = 0x5501
@@ -11416,6 +11435,110 @@ def sdl_joystick_guid(name, bus=BUS_USB, vendor=PAD_VENDOR, product=PAD_PRODUCT,
     return struct.pack("<8H", bus, crc, vendor, 0, product, 0, version, 0).hex()
 
 
+def pad_mapping():
+    """SDL's mapping line for the tool's virtual pads."""
+    guid = struct.pack("<8H", BUS_USB, 0, PAD_VENDOR, 0, PAD_PRODUCT, 0, PAD_VERSION, 0).hex()
+    return f"{guid},XODK virtual pad,{PAD_MAPPING_CONTROLS}"
+
+
+def ignores_virtual_pads(environment):
+    """Whether an xemu started with environment leaves the tool's virtual pads alone: SDL's ignore list names them."""
+    entries = environment.get(SDL_IGNORE_DEVICES, "").lower().replace(" ", "").split(",")
+    return PAD_IGNORE_ENTRY in entries
+
+
+def xemu_pad_environment(environment, own_pad):
+    """environment for an xemu the tool starts, by its controllers. With a virtual pad of its own (own_pad), SDL gets
+    the pad's mapping, and xemu.toml binds port 1 to that pad alone. Without one, SDL ignores every virtual pad of the
+    tool, so an xemu that binds the controllers it finds (one with a window, or with xemu's own settings) keeps a
+    person's real ones and never takes a pad made for another xemu. A person's own ignore list is kept and added to;
+    one that names a file (@FILE) stays as it is, and `xodk pad` then warns about that xemu."""
+    environment = dict(environment)
+    if own_pad:
+        mappings = environment.get(SDL_MAPPINGS, "")
+        environment[SDL_MAPPINGS] = (mappings.rstrip("\n") + "\n" if mappings else "") + pad_mapping()
+        return environment
+    ignored = environment.get(SDL_IGNORE_DEVICES, "").strip()
+    if ignored.startswith("@") or ignores_virtual_pads(environment):
+        return environment
+    environment[SDL_IGNORE_DEVICES] = (ignored.rstrip(",") + "," if ignored else "") + PAD_IGNORE_ENTRY
+    return environment
+
+
+def binds_new_pads(config_text):
+    """Whether an xemu with this xemu.toml binds a controller that appears to a free port: xemu does unless its [input]
+    table has auto_bind = false. config_text None is xemu's own settings file, which the tool does not read: taken as
+    binding, xemu's default."""
+    if config_text is None:
+        return True
+    table = None
+    for line in config_text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line.startswith("["):
+            table = line.strip("[] ")
+        elif table == "input" and re.fullmatch(r"auto_bind\s*=\s*false", line):
+            return False
+    return True
+
+
+def xemus_taking_pads(processes, own_pid, read_config):
+    """The xemus among processes that a virtual pad made now would reach, as (pid, what it runs with) pairs: those that
+    bind new controllers and were not started to ignore the tool's pads. processes are dicts with pid, program (the
+    file it runs), arguments (the command line's words) and environment (None when it cannot be read: taken as not
+    ignoring); read_config gives a settings file's text, or None when it cannot be read. own_pid is the xemu the pad is
+    for. An AppImage's xemu comes with a helper process that has its command line and runs the AppImage file itself:
+    the helper is left out."""
+    taking = []
+    for process in sorted(processes, key=lambda each: each["pid"]):
+        arguments = process["arguments"]
+        helper = process["program"].lower().endswith(".appimage") and any(
+            other["arguments"] == arguments and other["program"] != process["program"] for other in processes)
+        if helper or process["pid"] == own_pid:
+            continue
+        if process["environment"] is not None and ignores_virtual_pads(process["environment"]):
+            continue
+        config = arguments[arguments.index("-config_path") + 1] if "-config_path" in arguments[:-1] else None
+        if binds_new_pads(read_config(config) if config else None):
+            taking.append((process["pid"], config or "xemu's own settings"))
+    return taking
+
+
+def running_xemus():
+    """Every xemu process of this PC, from /proc, as xemus_taking_pads takes them (Linux, where the virtual pad is)."""
+    processes = []
+    for entry in pathlib.Path("/proc").glob("[0-9]*"):
+        try:
+            arguments = (entry / "cmdline").read_bytes().decode(errors="replace").rstrip("\0").split("\0")
+            if not pathlib.PurePosixPath(arguments[0]).name.lower().startswith("xemu"):
+                continue
+            program = os.readlink(entry / "exe")
+        except (OSError, IndexError):
+            continue  # it ended meanwhile, or it is not ours to read
+        try:
+            pairs = (entry / "environ").read_bytes().decode(errors="replace").split("\0")
+            environment = dict(pair.split("=", 1) for pair in pairs if "=" in pair)
+        except OSError:
+            environment = None
+        processes.append({"pid": int(entry.name), "program": program, "arguments": arguments, "environment": environment})
+    return processes
+
+
+def read_text_or_none(path):
+    try:
+        return pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def warn_of_xemus_taking_pads(folder, own_pid):
+    """Names each running xemu that receives folder's virtual pad's presses besides its own, on the error output: the
+    standard output is the command's answer (`state` prints JSON)."""
+    for pid, settings in xemus_taking_pads(running_xemus(), own_pid, read_text_or_none):
+        print(f"xodk: warning: the xemu with PID {pid} ({settings}) binds every controller it finds and does not ignore XODK's virtual "
+              f"pads: it receives the presses sent to {folder} too. Start it with this `xodk xemu start`, or with "
+              f"{SDL_IGNORE_DEVICES}={PAD_IGNORE_ENTRY} in its environment.", file=sys.stderr, flush=True)
+
+
 XEMU_NO_PADS = "[input]\nauto_bind = false\n\n[input.bindings]\nport1 = ''\nport2 = ''\nport3 = ''\nport4 = ''\n"
 
 
@@ -11428,7 +11551,8 @@ def xemu_pad_binding(guid):
 
 
 class UinputPad:
-    """A virtual Xbox 360 pad made through /dev/uinput (uinput's UI_DEV_SETUP interface, Linux 4.5 on)."""
+    """A virtual pad with an Xbox 360 pad's keys and axes, made through /dev/uinput (uinput's UI_DEV_SETUP interface,
+    Linux 4.5 on)."""
 
     def __init__(self, name):
         self.name = name
@@ -11687,7 +11811,7 @@ def stop_pad_server(run):
 def wants_pad(arguments):
     """Whether `xemu start` makes the virtual pad: --pad and --no-pad decide; by default it is made when xemu runs
     offscreen (no one holds a controller there) and uinput is usable. With a window a person plays: xemu binds the PC's
-    real pads as it always does."""
+    real pads as it always does, and its SDL ignores the virtual pads of other xemus (xemu_pad_environment)."""
     if not hasattr(arguments, "pad"):
         return False  # setup's own start
     if arguments.pad is not None:
@@ -12039,6 +12163,7 @@ def pad(arguments):
         return
     arguments.socket_path = run / PAD_SOCKET
     arguments.xemu_folder = folder
+    warn_of_xemus_taking_pads(folder, running_pid(run / "xemu.pid"))
     pad_steps(arguments)
 
 

@@ -17,7 +17,7 @@ SOURCES := \
     $(XODK)/tests/ui_host/fake_platform.cpp \
     $(XODK)/tests/ui_host/main.cpp
 HEADERS := $(wildcard $(XODK)/src/ui/*.h*) $(XODK)/src/graphics/canvas/canvas.hpp $(XODK)/src/input/gamepad/gamepad.hpp \
-    $(XODK)/src/input/screen_keyboard/screen_keyboard.h
+    $(XODK)/src/input/screen_keyboard/screen_keyboard.h $(XODK)/tests/ui_host/fake_platform.h
 # Fields are written with designated initializers, as docs/ui.md shows them, leaving the rest at their defaults.
 FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Werror -Wno-missing-designated-field-initializers -I$(XODK)/src -I$(BUILD)/include
 

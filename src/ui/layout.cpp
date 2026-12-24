@@ -127,6 +127,14 @@ float FitScale(std::string_view text, float width, float largest, float smallest
     return 0;
 }
 
+float FitScaleInBox(std::string_view text, float width, float height, float largest, float smallest)
+{
+    smallest = std::min(smallest, largest);
+    while (largest > smallest && GetTextHeight(largest) > height + 0.01f)
+        largest -= 1;
+    return FitScale(text, width, largest, smallest);
+}
+
 namespace {
 
 // A text fitted once, kept so fitting it again (each frame) costs nothing: what it was fitted for, and the result.

@@ -3,7 +3,8 @@
 
 // XODK UI's logic on the build machine (src/ui on the fake platform in fake_platform.cpp, where text is 8 units a
 // character): UTF-8 stepping (src/ui/utf8.h), FitScale and FitText (in the theme's font and a given one), SplitColumns and Inset, FindFocus, PressForm,
-// Transition and Approach, a dialog's answers, and the translator. Each check prints "ui_host: PASS name" or "ui_host: FAIL name" with
+// Transition and Approach, a dialog's answers, the translator, the sizes DrawChoices' options give its pills, and the selection bar's
+// motion and stillness. Each check prints "ui_host: PASS name" or "ui_host: FAIL name" with
 // what it got; the exit status is the number of failures.
 
 #include <array>
@@ -15,6 +16,7 @@
 #include <thread>
 #include <vector>
 #include <xodk/ui/ui.hpp>
+#include "fake_platform.h"
 #include "ui/utf8.h"
 
 namespace ui = xodk::ui;
@@ -503,7 +505,7 @@ void TestDialogAnswers()
 // --- The title's own surfaces
 
 struct SurfaceCalls {
-    int counts[6][2] = {};
+    int counts[8][4] = {};
     ui::Rect last{};
     bool draws = true;
 };
@@ -556,6 +558,519 @@ void TestSurfaces()
     ui::SetTheme(saved);
 }
 
+// --- Choices
+
+// A row of choices at x, y with options, none highlighted: the x after it, and the rectangle around its pills as the
+// fake canvas saw them (on its pixels: within a unit of the layout).
+struct ChoicesReading {
+    float after;
+    ui::Rect pills;
+};
+
+ChoicesReading ReadChoices(float x, float y, const ui::ChoicesOptions &options)
+{
+    fake_platform::ResetDrawnBounds();
+    float after = ui::DrawChoices(x, y, {"LOW", "MEDIUM"}, 0, -1, options);
+    return ChoicesReading{after, fake_platform::GetDrawnBounds()};
+}
+
+// DrawChoices' options set a pill's height, the labels' font and the gap, each keeping today's size at 0, and
+// GetChoicesHeight is the row a layout reserves: a pill and the ring's room above and below it.
+void TestChoices()
+{
+    const ui::Font wide = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT);
+    // LOW is 24 units and MEDIUM 48 in the theme's font: pills of 44 and 68 with 12 between and after them.
+    CheckNumber("choices without options end where they did", ui::DrawChoices(100, 50, {"LOW", "MEDIUM"}, 0, -1), 100 + 44 + 12 + 68 + 12);
+    std::vector<std::string> labels{"LOW", "MEDIUM"};
+    CheckNumber("choices from a vector end there too", ui::DrawChoices(100, 50, labels, 0, 1), 236);
+    ChoicesReading plain = ReadChoices(100, 50, {});
+    CheckNumber("default options change nothing", plain.after, 236);
+    Check("default pills start 3 below y and are the text height + 10 tall",
+          std::fabs(plain.pills.y - 53) <= 1 && std::fabs(plain.pills.h - 18) <= 1 && std::fabs(plain.pills.x - 100) <= 1
+              && std::fabs(plain.pills.w - 124) <= 1,
+          "(" + std::to_string(plain.pills.y) + ", " + std::to_string(plain.pills.h) + ")");
+    CheckNumber("the default row is a pill and the ring's room", ui::GetChoicesHeight(), 8 + 10 + 6);
+    ChoicesReading tall = ReadChoices(100, 50, {.height = 30});
+    Check("a height makes the pills that tall, still 3 below y", std::fabs(tall.pills.y - 53) <= 1 && std::fabs(tall.pills.h - 30) <= 1,
+          "(" + std::to_string(tall.pills.y) + ", " + std::to_string(tall.pills.h) + ")");
+    CheckNumber("a height changes no width", tall.after, 236);
+    CheckNumber("the row's height follows the pills'", ui::GetChoicesHeight({.height = 30}), 36);
+    ChoicesReading apart = ReadChoices(100, 50, {.gap = 20});
+    CheckNumber("a gap spaces the pills", apart.after, 100 + 44 + 20 + 68 + 20);
+    CheckNumber("a gap changes no height", ui::GetChoicesHeight({.gap = 20}), 24);
+    // The fake canvas measures a loaded font 16 units a character and 16 tall.
+    ChoicesReading inFont = ReadChoices(100, 50, {.font = wide});
+    CheckNumber("a font sizes the labels", inFont.after, 100 + (48 + 20) + 12 + (96 + 20) + 12);
+    Check("and the pills' height", std::fabs(inFont.pills.h - 26) <= 1, "(" + std::to_string(inFont.pills.h) + ")");
+    CheckNumber("the row's height follows the font", ui::GetChoicesHeight({.font = wide}), 16 + 10 + 6);
+    CheckNumber("a height overrides the font's", ui::GetChoicesHeight({.height = 20, .font = wide}), 26);
+    CheckNumber("the theme's font is back after choices in a font", ui::MeasureText("AB"), 16);
+}
+
+// A drawer written before choices had a surface: it draws buttons and leaves every other surface to the widgets.
+bool DrawButtonsOnly(const ui::Rect *, float, ui::Surface surface, ui::SurfaceState, void *)
+{
+    return surface == ui::Surface::BUTTON;
+}
+
+// The checksum of a row of three choices drawn in a frame of its own, the first chosen.
+uint32_t ReadChoicesChecksum(int highlighted, const ui::ChoicesOptions &options = {})
+{
+    ui::BeginFrame();
+    fake_platform::ResetDrawnBounds();
+    ui::DrawChoices(100, 50, {"LOW", "MEDIUM", "HIGH"}, 0, highlighted, options);
+    uint32_t checksum = fake_platform::GetDrawnChecksum();
+    ui::EndFrame();
+    return checksum;
+}
+
+// A theme's drawSurface gets each pill of DrawChoices once, with the focus as a state, and the widget then draws no
+// pill, edge or ring; a drawer that leaves pills alone gets the theme's; hideBorder and stillRing change the theme's.
+void TestChoiceSurfaces()
+{
+    ui::Theme saved = ui::GetTheme();
+    uint32_t plain = ReadChoicesChecksum(-1);
+    ui::Theme theme = saved;
+    SurfaceCalls calls;
+    theme.drawSurface = CountSurface;
+    theme.drawSurfaceContext = &calls;
+    ui::SetTheme(theme);
+    auto count = [&](ui::SurfaceState state) {
+        return calls.counts[static_cast<int>(ui::Surface::CHOICE)][static_cast<int>(state)];
+    };
+    fake_platform::ResetDrawnBounds();
+    ui::DrawChoices(100, 50, {"LOW", "MEDIUM", "HIGH"}, 0, 1);
+    Check("each pill asks once: the chosen lit, the highlighted focused, the other normal",
+          count(ui::SurfaceState::LIT) == 1 && count(ui::SurfaceState::FOCUSED_NORMAL) == 1 && count(ui::SurfaceState::NORMAL) == 1
+              && count(ui::SurfaceState::FOCUSED_LIT) == 0);
+    // HIGH is the third pill: after pills of 44 and 68 units and two gaps of 12, 3 below y, 18 tall.
+    Check("a pill asks with its rectangle", SameRect(calls.last, ui::Rect{100 + 44 + 12 + 68 + 12, 53, 52, 18}),
+          "(" + std::to_string(calls.last.x) + ", " + std::to_string(calls.last.w) + ")");
+    Check("a drawer that draws the pills leaves the widget no pill, edge or ring", fake_platform::GetDrawnBounds().w == 0);
+    ui::DrawChoices(100, 50, {"LOW", "MEDIUM", "HIGH"}, 1, 1);
+    Check("the chosen pill with the focus asks as focused and lit", count(ui::SurfaceState::FOCUSED_LIT) == 1);
+    calls.draws = false;
+    fake_platform::ResetDrawnBounds();
+    ui::DrawChoices(100, 50, {"LOW", "MEDIUM", "HIGH"}, 0, 1);
+    ui::Rect drawn = fake_platform::GetDrawnBounds();
+    Check("a drawer that leaves the pills gets the theme's, the ring's glow around the highlighted one", drawn.w > 185 && drawn.y < 45,
+          "(" + std::to_string(drawn.y) + ", " + std::to_string(drawn.w) + ")");
+    theme.drawSurface = DrawButtonsOnly;
+    ui::SetTheme(theme);
+    Check("a drawer that knows no choices changes nothing", ReadChoicesChecksum(-1) == plain);
+    ui::SetTheme(saved);
+
+    Check("hiding the border draws other shapes", ReadChoicesChecksum(-1, {.hideBorder = true}) != plain);
+    uint32_t pulsing = ReadChoicesChecksum(1);
+    uint32_t still = ReadChoicesChecksum(1, {.stillRing = true});
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    Check("the highlighted pill's ring pulses by default", ReadChoicesChecksum(1) != pulsing);
+    Check("a still ring draws the same a quarter of a second later", ReadChoicesChecksum(1, {.stillRing = true}) == still);
+    Check("options without a highlighted pill and without a border to hide change nothing", ReadChoicesChecksum(-1, {.stillRing = true}) == plain);
+}
+
+// --- Box buttons' labels
+
+// The scale the last text with these words was drawn at since the fake canvas was reset; 0 when it was not drawn.
+float FindTextScale(std::string_view words)
+{
+    float scale = 0;
+    for (const fake_platform::DrawnText &drawn : fake_platform::GetDrawnTexts()) {
+        if (drawn.text == words)
+            scale = drawn.scale;
+    }
+    return scale;
+}
+
+// The scale a box button draws its label at.
+float ReadButtonScale(const ui::Rect &button, std::string_view label, const ui::BoxButtonOptions &options = {})
+{
+    fake_platform::ResetDrawnBounds();
+    ui::DrawBoxButton(button, label, true, options);
+    return FindTextScale(label);
+}
+
+// The first rectangle a drawer was asked to draw a button in.
+bool RecordButton(const ui::Rect *rect, float, ui::Surface surface, ui::SurfaceState, void *context)
+{
+    auto *buttons = static_cast<std::vector<ui::Rect> *>(context);
+    if (surface == ui::Surface::BUTTON)
+        buttons->push_back(*rect);
+    return false;
+}
+
+// A box button's label is no taller than the button less 3 units above and below, whatever fits its width; the
+// theme's buttonTextScale is the size where the options give none; a form's button is as wide as its label needs.
+void TestButtonLabels()
+{
+    // Text is 8 units tall and 8 a character at scale 1 on the fake canvas.
+    CheckNumber("a label that fits the width at 2 is drawn at 2 in a tall button", ReadButtonScale(ui::Rect{0, 0, 200, 40}, "RESET"), 2);
+    CheckNumber("and at 1 in a button too low for it", ReadButtonScale(ui::Rect{0, 0, 200, 20}, "RESET"), 1);
+    CheckNumber("a button 22 tall takes text 16 tall", ReadButtonScale(ui::Rect{0, 0, 200, 22}, "RESET"), 2);
+    CheckNumber("a scale asked for is lowered for the height too", ReadButtonScale(ui::Rect{0, 0, 300, 22}, "RESET", {.textScale = 3}), 2);
+    CheckNumber("and for the width, as before", ReadButtonScale(ui::Rect{0, 0, 60, 40}, "RESET"), 1);
+    CheckNumber("fit scale in a box: the height decides", ui::FitScaleInBox("RESET", 200, 20, 3, 1), 2);
+    CheckNumber("fit scale in a box: the width decides", ui::FitScaleInBox("RESET", 50, 40, 3, 1), 1);
+    CheckNumber("fit scale in a box too low for any scale takes the smallest", ui::FitScaleInBox("RESET", 200, 4, 3, 1), 1);
+    CheckNumber("fit scale in a box too narrow is none", ui::FitScaleInBox("RESET", 30, 40, 3, 1), 0);
+
+    ui::Theme saved = ui::GetTheme();
+    ui::Theme theme = saved;
+    Check("the plain theme leaves the label's scale automatic", saved.buttonTextScale == 0);
+    theme.buttonTextScale = 1;
+    ui::SetTheme(theme);
+    CheckNumber("the theme's scale is the label's where the options give none", ReadButtonScale(ui::Rect{0, 0, 200, 40}, "RESET"), 1);
+    CheckNumber("the options' scale comes before the theme's", ReadButtonScale(ui::Rect{0, 0, 200, 40}, "RESET", {.textScale = 2}), 2);
+    theme.buttonTextScale = 3;
+    ui::SetTheme(theme);
+    CheckNumber("a larger theme scale is taken where the button has the room", ReadButtonScale(ui::Rect{0, 0, 200, 40}, "RESET"), 3);
+    CheckNumber("and lowered where it has not", ReadButtonScale(ui::Rect{0, 0, 200, 22}, "RESET"), 2);
+    CheckNumber("a button's width for its label at the theme's scale", ui::MeasureBoxButton("RESET", 40), 5 * 8 * 3 + 16);
+    ui::SetTheme(saved);
+    CheckNumber("a button's width: the label at 2 and the room beside it", ui::MeasureBoxButton("RESET", 22), 5 * 8 * 2 + 16);
+    CheckNumber("a low button's width: the label at 1", ui::MeasureBoxButton("RESET", 20), 5 * 8 + 16);
+    CheckNumber("a button's width with a chevron", ui::MeasureBoxButton("RESET", 22, {.chevron = true}), 5 * 8 * 2 + 16 + 36);
+
+    // A form 300 wide: the control's column is the right 200. Rows 30 tall make buttons 22 tall.
+    std::vector<ui::Rect> buttons;
+    theme = saved;
+    theme.drawSurface = RecordButton;
+    theme.drawSurfaceContext = &buttons;
+    ui::SetTheme(theme);
+    const std::vector<ui::Field> fields{ui::Field{.kind = ui::FieldKind::BUTTON, .label = "RESET"},
+                                        ui::Field{.kind = ui::FieldKind::BUTTON, .label = "RESTORE EVERY DEFAULT SETTING"}};
+    ui::FormState form;
+    ui::BeginFrame();
+    fake_platform::ResetDrawnBounds();
+    ui::DrawForm(ui::Rect{0, 0, 300, 100}, fields, form, 30);
+    ui::EndFrame();
+    Check("a form's button is as wide as its label needs, at the control column's left",
+          buttons.size() == 2 && SameRect(buttons[0], ui::Rect{100, 4, 96, 22}), buttons.empty() ? "" : std::to_string(buttons[0].w));
+    Check("a long label's button is the control's column wide", buttons.size() == 2 && SameRect(buttons[1], ui::Rect{100, 34, 200, 22}));
+    CheckNumber("and its label is shortened at scale 1", FindTextScale("RESTORE EVERY DEFAULT.."), 1);
+    ui::SetTheme(saved);
+}
+
+// --- The selector and a form's highlights
+
+// The checksum of the shapes of a form with a switch, a choice and a slider, the row given selected, in a frame of its
+// own.
+uint32_t ReadFormChecksum(int selected, const ui::FormOptions &options = {})
+{
+    static bool on = true;
+    static int choice = 1;
+    static int level = 5;
+    static const std::vector<ui::Field> fields{
+        ui::Field{.kind = ui::FieldKind::SWITCH, .label = "WIDE", .on = &on},
+        ui::Field{.kind = ui::FieldKind::CHOICE, .label = "MODE", .value = &choice, .choices = {"480P", "720P", "1080I"}},
+        ui::Field{.kind = ui::FieldKind::SLIDER, .label = "MUSIC", .value = &level},
+    };
+    ui::FormState form;
+    form.selected = selected;
+    ui::BeginFrame();
+    fake_platform::ResetDrawnBounds();
+    ui::DrawForm(ui::Rect{0, 0, 300, 120}, fields, form, 30, true, options);
+    uint32_t checksum = fake_platform::GetDrawnChecksum();
+    ui::EndFrame();
+    return checksum;
+}
+
+// A selector's plate goes through the theme's drawSurface, lit on a form's selected row; the theme's selector colours
+// and the options' height change the theme's own plate; and a form's selected switch or slider has no ring of its own
+// unless the form's options ask for it.
+void TestSelector()
+{
+    ui::Theme saved = ui::GetTheme();
+    ui::BeginFrame();
+    fake_platform::ResetDrawnBounds();
+    CheckNumber("a selector with default options is as wide as before", ui::DrawSelector(10, 20, "720P", true, true, ui::SelectorOptions{}),
+                ui::MeasureSelector("720P"));
+    uint32_t withOptions = fake_platform::GetDrawnChecksum();
+    ui::Rect plain = fake_platform::GetDrawnBounds();
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSelector(10, 20, "720P", true, true);
+    Check("and draws the same shapes", fake_platform::GetDrawnChecksum() == withOptions);
+    CheckNumber("a selector's height by default", ui::GetSelectorHeight(ui::SelectorOptions{}), ui::GetSelectorHeight());
+    CheckNumber("a selector's height from its options", ui::GetSelectorHeight({.height = 22}), 22);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSelector(10, 20, "720P", true, true, {.height = 22});
+    Check("a taller selector's plate is that tall", std::fabs(fake_platform::GetDrawnBounds().h - 22) <= 1 && std::fabs(plain.h - 14) <= 1,
+          "(" + std::to_string(fake_platform::GetDrawnBounds().h) + ", " + std::to_string(plain.h) + ")");
+
+    ui::Theme theme = saved;
+    theme.selectorFill = ui::MakeColour(0x202830);
+    ui::SetTheme(theme);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSelector(10, 20, "720P", true, true);
+    uint32_t filled = fake_platform::GetDrawnChecksum();
+    Check("the theme's selector fill draws another plate", filled != withOptions);
+    theme.selectorArrows = ui::MakeColour(0xFFFFFF);
+    ui::SetTheme(theme);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSelector(10, 20, "720P", true, true);
+    Check("the theme's arrow colour draws other arrows", fake_platform::GetDrawnChecksum() != filled);
+    uint32_t themed = fake_platform::GetDrawnChecksum();
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSelector(10, 20, "720P", true, true, {.colour = saved.warning});
+    uint32_t amber = fake_platform::GetDrawnChecksum();
+    ui::SetTheme(saved);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSelector(10, 20, "720P", true, true, saved.warning);
+    Check("a colour given comes before the theme's selector colours", amber == fake_platform::GetDrawnChecksum() && amber != themed);
+
+    SurfaceCalls calls;
+    theme = saved;
+    theme.drawSurface = CountSurface;
+    theme.drawSurfaceContext = &calls;
+    ui::SetTheme(theme);
+    auto count = [&](ui::SurfaceState state) {
+        return calls.counts[static_cast<int>(ui::Surface::SELECTOR)][static_cast<int>(state)];
+    };
+    ui::DrawSelector(10, 20, "720P", true, true);
+    // The plate: after the left arrow's 12 units, the text and 6 units each side wide, the text's height + 6 tall.
+    Check("a selector asks for its plate", count(ui::SurfaceState::NORMAL) == 1 && SameRect(calls.last, ui::Rect{22, 20, 44, 14}),
+          "(" + std::to_string(calls.last.x) + ", " + std::to_string(calls.last.w) + ")");
+    ui::DrawSelector(10, 20, "720P", true, true, {.highlighted = true});
+    Check("a highlighted selector asks for a lit one", count(ui::SurfaceState::LIT) == 1);
+    ui::EndFrame();
+    static_cast<void>(ReadFormChecksum(0));
+    Check("a form's selector on a row not selected asks for a normal plate", count(ui::SurfaceState::NORMAL) == 2 && count(ui::SurfaceState::LIT) == 1);
+    static_cast<void>(ReadFormChecksum(1));
+    Check("and for a lit one on the selected row", count(ui::SurfaceState::LIT) == 2);
+    theme.drawSurface = DrawButtonsOnly;
+    ui::SetTheme(theme);
+    ui::BeginFrame();
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSelector(10, 20, "720P", true, true);
+    Check("a drawer that knows no selector changes nothing", fake_platform::GetDrawnChecksum() == withOptions);
+    ui::EndFrame();
+
+    // With a still selection bar, what moves in a form's selected row is its control's ring.
+    theme = saved;
+    theme.stillSelection = true;
+    ui::SetTheme(theme);
+    for (int row : {0, 2}) {
+        const char *control = row == 0 ? "switch" : "slider";
+        uint32_t quiet = ReadFormChecksum(row);
+        uint32_t ringed = ReadFormChecksum(row, {.controlRings = true});
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        Check(std::string("a form's selected ") + control + " has no pulsing ring of its own", ReadFormChecksum(row) == quiet && ringed != quiet);
+        Check(std::string("and has one with the form's controlRings: ") + control, ReadFormChecksum(row, {.controlRings = true}) != ringed);
+    }
+    Check("a form's selector height changes its plate", ReadFormChecksum(0, {.selectorHeight = 24}) != ReadFormChecksum(0));
+    ui::SetTheme(saved);
+}
+
+// --- A form's columns
+
+// Where a form 300 wide with one switch drew its label and its switch: the label's x, and the switch's left.
+struct FormColumns {
+    float label;
+    float control;
+};
+
+FormColumns ReadFormColumns(const ui::FormOptions &options = {})
+{
+    static bool on = false;
+    static const std::vector<ui::Field> fields{ui::Field{.kind = ui::FieldKind::SWITCH, .label = "WIDE", .on = &on}};
+    ui::FormState form;
+    ui::BeginFrame();
+    fake_platform::ResetDrawnBounds();
+    // No selection: the only shapes are the switch's.
+    ui::DrawForm(ui::Rect{0, 0, 300, 60}, fields, form, 30, false, options);
+    FormColumns columns{-1, fake_platform::GetDrawnBounds().x};
+    for (const fake_platform::DrawnText &drawn : fake_platform::GetDrawnTexts()) {
+        if (drawn.text == "WIDE")
+            columns.label = drawn.x;
+    }
+    ui::EndFrame();
+    return columns;
+}
+
+// A form's labels start 28 units in, or 12 where the theme hides the selection bar's chevron, or where the options
+// say; its controls start a third of the way across, or at the options' share.
+void TestFormColumns()
+{
+    ui::Theme saved = ui::GetTheme();
+    FormColumns plain = ReadFormColumns();
+    CheckNumber("a form's labels start 28 units in", plain.label, 28);
+    Check("and its controls a third of the way across", std::fabs(plain.control - 100) <= 1, std::to_string(plain.control));
+    CheckNumber("a label indent of the options'", ReadFormColumns({.labelIndent = 6}).label, 6);
+    CheckNumber("a label indent of none", ReadFormColumns({.labelIndent = 0}).label, 0);
+    Check("a label share of a half starts the controls halfway", std::fabs(ReadFormColumns({.labelShare = 0.5f}).control - 150) <= 1);
+    Check("a label share changes no indent", ReadFormColumns({.labelShare = 0.5f}).label == 28);
+    Check("a label share past nine tenths is nine tenths", std::fabs(ReadFormColumns({.labelShare = 2}).control - 270) <= 1);
+    ui::Theme theme = saved;
+    theme.hideSelectionChevron = true;
+    ui::SetTheme(theme);
+    CheckNumber("without the selection bar's chevron the labels start 12 units in", ReadFormColumns().label, 12);
+    CheckNumber("unless the options say where", ReadFormColumns({.labelIndent = 20}).label, 20);
+    ui::SetTheme(saved);
+}
+
+// --- Detached tabs
+
+// The tabs a drawer was asked for in a frame: their rectangles and states, the panel, and the clip at each tab.
+struct TabCalls {
+    std::vector<ui::Rect> tabs;
+    std::vector<ui::SurfaceState> states;
+    std::vector<xodk::graphics::canvas::ClipRect> clips;
+    ui::Rect panel{};
+    int panels = 0;
+};
+
+bool RecordTabs(const ui::Rect *rect, float, ui::Surface surface, ui::SurfaceState state, void *context)
+{
+    auto *calls = static_cast<TabCalls *>(context);
+    if (surface == ui::Surface::PANEL) {
+        calls->panel = *rect;
+        calls->panels++;
+    }
+    if (surface != ui::Surface::TAB)
+        return true;
+    calls->tabs.push_back(*rect);
+    calls->states.push_back(state);
+    xodk::graphics::canvas::ClipRect clip{};
+    static_cast<void>(xodk::graphics::canvas::GetClip(&clip));
+    calls->clips.push_back(clip);
+    return true;
+}
+
+// A detached row of tabs: the panel starts a gap under a row of the height given and is closed, every tab is a whole
+// rectangle of that height, and the clip at a tab reaches down to the panel. Without options the row is as it was.
+void TestDetachedTabs()
+{
+    const ui::Rect area{20, 40, 600, 300};
+    const ui::TabsOptions pills{.detached = true, .gap = 8, .height = 26};
+    Check("the panel under joined tabs starts a row down", SameRect(ui::GetTabsPanelArea(area), ui::Rect{20, 62, 600, 278}));
+    Check("the panel under detached tabs starts a row and a gap down", SameRect(ui::GetTabsPanelArea(area, pills), ui::Rect{20, 74, 600, 266}));
+    Check("a height alone makes a taller joined row", SameRect(ui::GetTabsPanelArea(area, {.height = 30}), ui::Rect{20, 70, 600, 270}));
+    Check("a gap without detached is none", SameRect(ui::GetTabsPanelArea(area, {.gap = 8}), ui::Rect{20, 62, 600, 278}));
+
+    ui::Theme saved = ui::GetTheme();
+    ui::Theme theme = saved;
+    TabCalls calls;
+    theme.drawSurface = RecordTabs;
+    theme.drawSurfaceContext = &calls;
+    ui::SetTheme(theme);
+    ui::TabsState joinedState;
+    ui::BeginFrame();
+    ui::Panel joined = ui::DrawTabs(area, {"ONE", "TWO", "THREE"}, 1, joinedState);
+    ui::EndFrame();
+    bool joinedTabs = calls.tabs.size() == 3 && calls.states[2] == ui::SurfaceState::LIT && SameRect(joined.rect, ui::Rect{20, 62, 600, 278});
+    for (size_t index = 0; joinedTabs && index < 3; index++) {
+        const xodk::graphics::canvas::ClipRect &clip = calls.clips[index];
+        joinedTabs = clip.y + clip.h == 62 && calls.tabs[index].y + calls.tabs[index].h == 62;
+    }
+    Check("joined tabs end at the row's foot, where their clip ends", joinedTabs);
+
+    calls = TabCalls{};
+    ui::TabsState state;
+    ui::BeginFrame();
+    ui::Panel panel = ui::DrawTabs(area, {"ONE", "TWO", "THREE"}, 1, state, pills);
+    ui::EndFrame();
+    Check("a detached row's panel is the area under the gap", SameRect(panel.rect, ui::Rect{20, 74, 600, 266}) && SameRect(calls.panel, panel.rect)
+                                                                  && calls.panels == 1);
+    bool whole = calls.tabs.size() == 3;
+    int lit = 0;
+    for (size_t index = 0; whole && index < 3; index++) {
+        const xodk::graphics::canvas::ClipRect &clip = calls.clips[index];
+        whole = calls.tabs[index].y == 40 && calls.tabs[index].h == 26 && clip.y <= 40 && clip.y + clip.h == 74;
+        lit += calls.states[index] == ui::SurfaceState::LIT ? 1 : 0;
+    }
+    Check("every detached tab is a whole rectangle of the row's height, its clip open down to the panel", whole);
+    Check("one of them is lit, drawn last", lit == 1 && calls.states.size() == 3 && calls.states[2] == ui::SurfaceState::LIT);
+    Check("the tabs fill the row between the panel's corners",
+          whole && std::fabs(calls.tabs[0].x - (20 + theme.panelRadius)) < 0.01f
+              && std::fabs(calls.tabs[1].x + calls.tabs[1].w - (620 - theme.panelRadius)) < 0.01f);
+
+    // More tabs than fit: the row scrolls to the selected one, as joined.
+    std::vector<std::string> many;
+    for (int index = 0; index < 30; index++)
+        many.push_back("A LONG TAB " + std::to_string(index));
+    calls = TabCalls{};
+    ui::BeginFrame();
+    static_cast<void>(ui::DrawTabs(area, many, 20, state, pills));
+    ui::EndFrame();
+    Check("a detached row scrolls to the selected tab", state.scroll > 0 && state.scroll <= 20 && calls.tabs.size() < 30 && !calls.tabs.empty());
+    Check("and the new tab's contents slide in", ui::GetTabSlide(state) != 0);
+
+    // The theme's own look: the detached row and panel draw other shapes than the joined ones, inside the area.
+    ui::SetTheme(saved);
+    ui::TabsState plainState;
+    ui::BeginFrame();
+    fake_platform::ResetDrawnBounds();
+    static_cast<void>(ui::DrawTabs(area, {"ONE", "TWO", "THREE"}, 1, plainState));
+    uint32_t joinedShapes = fake_platform::GetDrawnChecksum();
+    fake_platform::ResetDrawnBounds();
+    static_cast<void>(ui::DrawTabs(area, {"ONE", "TWO", "THREE"}, 1, plainState, pills));
+    ui::Rect drawn = fake_platform::GetDrawnBounds();
+    ui::EndFrame();
+    Check("the theme's detached tabs draw other shapes, inside the area", fake_platform::GetDrawnChecksum() != joinedShapes
+                                                                              && std::fabs(drawn.y - 40) <= 1 && std::fabs(drawn.y + drawn.h - 340) <= 1,
+          "(" + std::to_string(drawn.y) + ", " + std::to_string(drawn.h) + ")");
+}
+
+// --- The still selection
+
+// A selection bar drawn in a frame of its own: the rectangle around it and its chevron, and the checksum of its shapes.
+struct BarReading {
+    ui::Rect bounds;
+    uint32_t checksum;
+};
+
+BarReading ReadSelectionBar(const ui::Rect &row)
+{
+    ui::BeginFrame();
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSelectionBar(row);
+    BarReading reading{fake_platform::GetDrawnBounds(), fake_platform::GetDrawnChecksum()};
+    ui::EndFrame();
+    return reading;
+}
+
+// The selection bar pulses and its chevron bobs with the frame's time; with the theme's stillSelection two frames a
+// quarter of a second apart draw the same shapes in the same colours, the chevron at the middle of its bob.
+void TestStillSelection()
+{
+    const ui::Rect row{40, 100, 300, 18};
+    ui::Theme saved = ui::GetTheme();
+    Check("the plain theme's selection moves", !saved.stillSelection);
+    BarReading moving = ReadSelectionBar(row);
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    BarReading moved = ReadSelectionBar(row);
+    Check("the selection bar moves between frames by default", moving.checksum != moved.checksum);
+    ui::Theme theme = saved;
+    theme.stillSelection = true;
+    ui::SetTheme(theme);
+    BarReading still = ReadSelectionBar(row);
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    BarReading later = ReadSelectionBar(row);
+    Check("a still selection draws the same a quarter of a second later", still.checksum == later.checksum && SameRect(still.bounds, later.bounds));
+    Check("its chevron is at the middle of its bob, 9 units left of the row", SameRect(still.bounds, ui::Rect{row.x - 9, row.y, row.w + 9, row.h}),
+          "(" + std::to_string(still.bounds.x) + ", " + std::to_string(still.bounds.w) + ")");
+    // Without its chevron the bar is the row alone; the menu's chevron flag does not touch it.
+    theme.hideSelectionChevron = true;
+    ui::SetTheme(theme);
+    BarReading bare = ReadSelectionBar(row);
+    Check("a selection bar without its chevron draws the row alone", SameRect(bare.bounds, row) && bare.checksum != still.checksum,
+          "(" + std::to_string(bare.bounds.x) + ", " + std::to_string(bare.bounds.w) + ")");
+    theme.stillSelection = false;
+    ui::SetTheme(theme);
+    BarReading pulsing = ReadSelectionBar(row);
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    BarReading pulsed = ReadSelectionBar(row);
+    Check("without its chevron the bar still pulses unless it is still", SameRect(pulsing.bounds, row) && pulsing.checksum != pulsed.checksum);
+    theme = saved;
+    theme.stillSelection = true;
+    theme.hideMenuChevron = true;
+    ui::SetTheme(theme);
+    Check("hiding the menu's chevron leaves the selection bar's", ReadSelectionBar(row).checksum == still.checksum);
+    ui::SetTheme(saved);
+    Check("the plain theme shows the chevron", !saved.hideSelectionChevron);
+    Check("the selection moves again without the flag", ReadSelectionBar(row).checksum != still.checksum);
+}
+
 }  // namespace
 
 int main()
@@ -572,6 +1087,13 @@ int main()
     TestAccents();
     TestWords();
     TestSurfaces();
+    TestChoices();
+    TestChoiceSurfaces();
+    TestDetachedTabs();
+    TestButtonLabels();
+    TestSelector();
+    TestFormColumns();
+    TestStillSelection();
     std::printf("ui_host: done, %d failed\n", failures);
     return failures;
 }

@@ -32,7 +32,17 @@ static_assert(offsetof(xodk_ui_theme, draw_surface) == offsetof(ui::Theme, drawS
 static_assert(offsetof(xodk_ui_theme, heading_font) == offsetof(ui::Theme, headingFont));
 static_assert(offsetof(xodk_ui_theme, lit_button_text) == offsetof(ui::Theme, litButtonText));
 static_assert(offsetof(xodk_ui_theme, hide_menu_chevron) == offsetof(ui::Theme, hideMenuChevron));
+static_assert(offsetof(xodk_ui_theme, still_selection) == offsetof(ui::Theme, stillSelection));
+static_assert(offsetof(xodk_ui_theme, hide_selection_chevron) == offsetof(ui::Theme, hideSelectionChevron));
+static_assert(offsetof(xodk_ui_theme, button_text_scale) == offsetof(ui::Theme, buttonTextScale));
+static_assert(offsetof(xodk_ui_theme, selector_fill) == offsetof(ui::Theme, selectorFill));
+static_assert(offsetof(xodk_ui_theme, selector_arrows) == offsetof(ui::Theme, selectorArrows));
+static_assert(XODK_UI_SURFACE_SELECTOR == static_cast<int>(ui::Surface::SELECTOR));
 static_assert(sizeof(xodk_ui_surface) == sizeof(ui::Surface) && sizeof(xodk_ui_surface_state) == sizeof(ui::SurfaceState));
+static_assert(XODK_UI_SURFACE_KEY == static_cast<int>(ui::Surface::KEY) && XODK_UI_SURFACE_CHOICE == static_cast<int>(ui::Surface::CHOICE));
+static_assert(XODK_UI_SURFACE_STATE_LIT == static_cast<int>(ui::SurfaceState::LIT));
+static_assert(XODK_UI_SURFACE_STATE_FOCUSED_NORMAL == static_cast<int>(ui::SurfaceState::FOCUSED_NORMAL));
+static_assert(XODK_UI_SURFACE_STATE_FOCUSED_LIT == static_cast<int>(ui::SurfaceState::FOCUSED_LIT));
 static_assert(sizeof(xodk_ui_rect) == sizeof(ui::Rect));
 static_assert(XODK_UI_BACKGROUND_PICTURE == static_cast<int>(ui::Background::PICTURE));
 static_assert(XODK_UI_ANSWER_CANCEL == static_cast<int>(ui::DialogAnswer::CANCEL));
@@ -590,6 +600,29 @@ extern "C" xodk_ui_panel xodk_ui_draw_tabs(xodk_ui_rect area, const char *const 
     return FromPanel(ui::DrawTabs(ToRect(area), ToStrings(labels, count), selected, *reinterpret_cast<ui::TabsState *>(state)));
 }
 
+namespace {
+
+ui::TabsOptions ToTabsOptions(const xodk_ui_tabs_options *options)
+{
+    if (options == nullptr)
+        return ui::TabsOptions{};
+    return ui::TabsOptions{options->detached, options->gap, options->height};
+}
+
+}  // namespace
+
+extern "C" xodk_ui_panel xodk_ui_draw_tabs_with_options(xodk_ui_rect area, const char *const *labels, int count, int selected, xodk_ui_tabs_state *state,
+                                                        const xodk_ui_tabs_options *options)
+{
+    return FromPanel(
+        ui::DrawTabs(ToRect(area), ToStrings(labels, count), selected, *reinterpret_cast<ui::TabsState *>(state), ToTabsOptions(options)));
+}
+
+extern "C" xodk_ui_rect xodk_ui_get_tabs_panel_area_with_options(xodk_ui_rect area, const xodk_ui_tabs_options *options)
+{
+    return FromRect(ui::GetTabsPanelArea(ToRect(area), ToTabsOptions(options)));
+}
+
 // --- Lists and trees
 
 extern "C" void xodk_ui_draw_selection_bar(xodk_ui_rect row)
@@ -755,12 +788,54 @@ extern "C" float xodk_ui_draw_choices(float x, float y, const char *const *label
     return ui::DrawChoices(x, y, ToStrings(labels, count), chosen, highlighted);
 }
 
+namespace {
+
+ui::ChoicesOptions ToChoicesOptions(const xodk_ui_choices_options *options)
+{
+    ui::ChoicesOptions converted;
+    if (options == nullptr)
+        return converted;
+    converted.height = options->height;
+    if (options->own_font)
+        converted.font = static_cast<ui::Font>(options->font);
+    converted.gap = options->gap;
+    converted.hideBorder = options->hide_border;
+    converted.stillRing = options->still_ring;
+    return converted;
+}
+
+}  // namespace
+
+extern "C" float xodk_ui_draw_choices_with_options(float x, float y, const char *const *labels, int count, int chosen, int highlighted,
+                                                   const xodk_ui_choices_options *options)
+{
+    return ui::DrawChoices(x, y, ToStrings(labels, count), chosen, highlighted, ToChoicesOptions(options));
+}
+
+extern "C" float xodk_ui_get_choices_height(const xodk_ui_choices_options *options)
+{
+    return ui::GetChoicesHeight(ToChoicesOptions(options));
+}
+
+namespace {
+
+ui::BoxButtonOptions ToBoxButtonOptions(const xodk_ui_box_button_options *options)
+{
+    if (options == nullptr)
+        return ui::BoxButtonOptions{};
+    return ui::BoxButtonOptions{options->text_scale, options->shine, options->chevron, static_cast<ui::ButtonShape>(options->symbol)};
+}
+
+}  // namespace
+
 extern "C" void xodk_ui_draw_box_button(xodk_ui_rect button, const char *label, bool lit, const xodk_ui_box_button_options *options)
 {
-    ui::BoxButtonOptions converted;
-    if (options != nullptr)
-        converted = ui::BoxButtonOptions{options->text_scale, options->shine, options->chevron, static_cast<ui::ButtonShape>(options->symbol)};
-    ui::DrawBoxButton(ToRect(button), ToString(label), lit, converted);
+    ui::DrawBoxButton(ToRect(button), ToString(label), lit, ToBoxButtonOptions(options));
+}
+
+extern "C" float xodk_ui_measure_box_button(const char *label, float height, const xodk_ui_box_button_options *options)
+{
+    return ui::MeasureBoxButton(ToString(label), height, ToBoxButtonOptions(options));
 }
 
 extern "C" float xodk_ui_draw_switch(float x, float y, bool on, bool highlighted, bool usable)
@@ -789,6 +864,33 @@ extern "C" float xodk_ui_measure_selector(const char *text)
 extern "C" float xodk_ui_get_selector_height(void)
 {
     return ui::GetSelectorHeight();
+}
+
+namespace {
+
+ui::SelectorOptions ToSelectorOptions(const xodk_ui_selector_options *options)
+{
+    ui::SelectorOptions converted;
+    if (options == nullptr)
+        return converted;
+    if (options->own_colour)
+        converted.colour = ToColour(options->colour);
+    converted.height = options->height;
+    converted.highlighted = options->highlighted;
+    return converted;
+}
+
+}  // namespace
+
+extern "C" float xodk_ui_draw_selector_with_options(float x, float y, const char *text, bool previous, bool next,
+                                                    const xodk_ui_selector_options *options)
+{
+    return ui::DrawSelector(x, y, ToString(text), previous, next, ToSelectorOptions(options));
+}
+
+extern "C" float xodk_ui_get_selector_height_with_options(const xodk_ui_selector_options *options)
+{
+    return ui::GetSelectorHeight(ToSelectorOptions(options));
 }
 
 extern "C" float xodk_ui_measure_switch(void)
@@ -1025,6 +1127,32 @@ extern "C" void xodk_ui_draw_form(xodk_ui_rect area, const xodk_ui_field *fields
     std::vector<ui::TextBoxState> boxes;
     std::vector<ui::Field> converted = ToFields(fields, count, boxes);
     ui::DrawForm(ToRect(area), converted, *reinterpret_cast<ui::FormState *>(state), row_height > 0 ? row_height : 36, selection);
+}
+
+namespace {
+
+ui::FormOptions ToFormOptions(const xodk_ui_form_options *options)
+{
+    ui::FormOptions converted;
+    if (options == nullptr)
+        return converted;
+    converted.selectorHeight = options->selector_height;
+    converted.controlRings = options->control_rings;
+    if (options->own_label_indent)
+        converted.labelIndent = options->label_indent;
+    converted.labelShare = options->label_share;
+    return converted;
+}
+
+}  // namespace
+
+extern "C" void xodk_ui_draw_form_with_options(xodk_ui_rect area, const xodk_ui_field *fields, int count, xodk_ui_form_state *state, float row_height,
+                                               bool selection, const xodk_ui_form_options *options)
+{
+    std::vector<ui::TextBoxState> boxes;
+    std::vector<ui::Field> converted = ToFields(fields, count, boxes);
+    ui::DrawForm(ToRect(area), converted, *reinterpret_cast<ui::FormState *>(state), row_height > 0 ? row_height : 36, selection,
+                 ToFormOptions(options));
 }
 
 extern "C" xodk_ui_form_result xodk_ui_press_form(const xodk_ui_field *fields, int count, xodk_ui_form_state *state, xodk_gamepad_button button, int *field)

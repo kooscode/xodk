@@ -2089,6 +2089,74 @@ with tempfile.TemporaryDirectory() as pad_folder:
         outcome = "refused"
     check(outcome == "refused", "pad: without a server the connection is refused as an OSError")
 
+# The virtual pad reaches its own xemu alone: xemu.toml and the environment of each kind of xemu the tool starts.
+with tempfile.TemporaryDirectory() as config_folder:
+    config_folder = pathlib.Path(config_folder)
+    guid = xodk.sdl_joystick_guid(xodk.pad_name(config_folder))
+    other_guid = xodk.sdl_joystick_guid(xodk.pad_name(config_folder / "other"))
+    texts = {}
+    for name, pad_guid, no_pads in (("pad", guid, False), ("offscreen", None, True), ("window", None, False)):
+        xodk.write_xemu_config(config_folder / f"{name}.toml", config_folder, None, 2121, 8080, range(0), pad_guid, no_pads=no_pads)
+        texts[name] = (config_folder / f"{name}.toml").read_text(encoding="utf-8")
+    check(guid != other_guid and guid[8:12] == "0912" and guid[16:20] == "0100" and guid[8:12] != "5e04",
+          f"pad: each folder's pad has a GUID of its own under the virtual pad's identity, not an Xbox 360 pad's ({guid})")
+    check("auto_bind = false" in texts["pad"] and f"port1 = '{guid}'" in texts["pad"] and "port2 = ''" in texts["pad"]
+          and not xodk.binds_new_pads(texts["pad"]),
+          "xemu: with the virtual pad, xemu.toml binds port 1 to the folder's pad alone and binds no controller found later")
+    check("auto_bind = false" in texts["offscreen"] and "port1 = ''" in texts["offscreen"] and not xodk.binds_new_pads(texts["offscreen"]),
+          "xemu: offscreen without the virtual pad, xemu.toml binds no controller")
+    check("[input" not in texts["window"] and xodk.binds_new_pads(texts["window"]),
+          "xemu: with a window and without the virtual pad, xemu.toml leaves the controllers to xemu, which binds the real ones")
+check(xodk.binds_new_pads(None) and xodk.binds_new_pads("[input]\nauto_bind = true\n") and xodk.binds_new_pads("[general]\nauto_bind = false\n")
+      and not xodk.binds_new_pads("[general]\nx = 1\n\n[input]\nauto_bind  =  false  # the tool's\n\n[input.bindings]\nport1 = ''\n"),
+      "xemu: only auto_bind = false in the [input] table stops xemu binding new controllers; xemu's own settings count as binding")
+entry = xodk.PAD_IGNORE_ENTRY
+without_pad = xodk.xemu_pad_environment({"HOME": "/home/user"}, False)
+with_pad = xodk.xemu_pad_environment({"HOME": "/home/user"}, True)
+check(entry == "0x1209/0x0001" and without_pad == {"HOME": "/home/user", xodk.SDL_IGNORE_DEVICES: entry} and xodk.ignores_virtual_pads(without_pad),
+      "xemu: an xemu without the virtual pad is started with SDL ignoring the tool's virtual pads, by their vendor and product")
+check(xodk.SDL_IGNORE_DEVICES not in with_pad and not xodk.ignores_virtual_pads(with_pad)
+      and with_pad[xodk.SDL_MAPPINGS].startswith("03000000091200000100000010010000,XODK virtual pad,a:b0,b:b1,")
+      and "leftshoulder:b4" in with_pad[xodk.SDL_MAPPINGS] and with_pad[xodk.SDL_MAPPINGS].endswith("platform:Linux,"),
+      "xemu: an xemu with the virtual pad does not ignore it and gets its mapping, an Xbox 360 pad's under the pad's identity")
+kept = xodk.xemu_pad_environment({xodk.SDL_IGNORE_DEVICES: "0x045E/0x028E", xodk.SDL_MAPPINGS: "0300,theirs,a:b1,"}, False)
+mapped = xodk.xemu_pad_environment({xodk.SDL_MAPPINGS: "0300,theirs,a:b1,"}, True)
+from_file = xodk.xemu_pad_environment({xodk.SDL_IGNORE_DEVICES: "@/home/user/ignored.txt"}, False)
+twice = xodk.xemu_pad_environment(without_pad, False)
+check(kept[xodk.SDL_IGNORE_DEVICES] == "0x045E/0x028E," + entry and kept[xodk.SDL_MAPPINGS] == "0300,theirs,a:b1,"
+      and mapped[xodk.SDL_MAPPINGS].split("\n")[0] == "0300,theirs,a:b1," and mapped[xodk.SDL_MAPPINGS].count("\n") == 1
+      and twice == without_pad,
+      "xemu: a person's own ignore list and mappings are kept and added to, and the pad's entry is added once")
+check(from_file[xodk.SDL_IGNORE_DEVICES] == "@/home/user/ignored.txt" and not xodk.ignores_virtual_pads(from_file)
+      and xodk.ignores_virtual_pads({xodk.SDL_IGNORE_DEVICES: "0x045e/0x028e, 0X1209/0X0001"})
+      and not xodk.ignores_virtual_pads({xodk.SDL_IGNORE_DEVICES: "0x1209/0x0002"}) and not xodk.ignores_virtual_pads({}),
+      "xemu: an ignore list in a file stays as it is and does not count as ignoring the pads; a list is read whatever its case and spaces")
+window_text, pad_text = "[general]\nshow_welcome = false\n", "[input]\nauto_bind = false\n"
+configs = {"/a/run/xemu.toml": pad_text, "/b/run/xemu.toml": window_text, "/c/run/xemu.toml": window_text, "/d/run/xemu.toml": window_text}
+
+
+def xemu_process(pid, folder, environment, program="/usr/bin/xemu"):
+    arguments = ["xemu"] + (["-config_path", f"/{folder}/run/xemu.toml", "-qmp", "unix:x"] if folder else [])
+    return {"pid": pid, "program": program, "arguments": arguments, "environment": environment}
+
+
+processes = [
+    xemu_process(10, "a", {}),                                    # the pad's own xemu
+    xemu_process(11, "b", {xodk.SDL_IGNORE_DEVICES: entry}),      # with a window, started by this tool
+    xemu_process(12, "c", {}, "/tmp/.mount_xemu1/usr/bin/xemu"),  # with a window, started without the ignore list
+    xemu_process(13, "c", {}, "/opt/xemu-x86_64.AppImage"),       # its AppImage's helper process
+    xemu_process(14, None, {"HOME": "/home/user"}),               # xemu's own settings
+    xemu_process(15, "d", None),                                  # another user's: its environment cannot be read
+    xemu_process(16, "a", {}),                                    # bound to pads by GUID, binding no new ones
+    xemu_process(17, "e", {}),                                    # its settings file cannot be read
+    xemu_process(18, None, {xodk.SDL_IGNORE_DEVICES: entry}),     # xemu's own settings, ignoring the pads
+]
+taking = xodk.xemus_taking_pads(processes, 10, configs.get)
+check(taking == [(12, "/c/run/xemu.toml"), (14, "xemu's own settings"), (15, "/d/run/xemu.toml"), (17, "/e/run/xemu.toml")],
+      f"pad: the xemus named as receiving another xemu's presses bind new controllers and do not ignore the virtual pads ({taking})")
+check(xodk.xemus_taking_pads(processes[:2], 10, configs.get) == [] and xodk.xemus_taking_pads([], None, configs.get) == [],
+      "pad: no xemu is named when every other one ignores the virtual pads")
+
 # xemu's release for Windows unpacks into the program's folder, over an earlier install.
 with tempfile.TemporaryDirectory() as unpack_folder:
     unpack_folder = pathlib.Path(unpack_folder)

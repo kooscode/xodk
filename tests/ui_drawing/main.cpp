@@ -87,6 +87,21 @@ uint32_t ReadPixel(float x, float y)
     return front[row * (gpu::GetFramebufferPitch() / 4) + column] & 0x00FFFFFF;
 }
 
+// The canvas takes a new block for its vertices each time one is full, and the first few times it allocates for its
+// lists of blocks. Frames of many rectangles fill several blocks here, before the checks that steady frames allocate
+// nothing, so that none of them counts those first times.
+void FillVertexBlocks()
+{
+    constexpr int RECTS = 2048;
+    static canvas::Rect rects[RECTS];
+    for (int index = 0; index < RECTS; index++)
+        rects[index] = canvas::Rect{static_cast<float>(index % 64) * 8, static_cast<float>(index / 64) * 8, 4, 4};
+    for (int frame = 0; frame < 8; frame++) {
+        canvas::FillRects(rects, RECTS, BLACK, canvas::Blend::NONE);
+        Show();
+    }
+}
+
 // --- The spinner
 
 constexpr float SPINNER_X = 200;
@@ -396,6 +411,7 @@ int main()
         std::printf("ui_drawing: FAIL the widgets open ()\nui_drawing: done, 0 passed, 1 failed\n");
         return 1;
     }
+    FillVertexBlocks();
     TestSpinner();
     TestRoundedTexture();
     TestSweepBar();

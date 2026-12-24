@@ -267,16 +267,25 @@ bin/xodk pad play walk_and_jump.pad       # a script
 
 - Buttons: `A B X Y BLACK WHITE START BACK LEFT_THUMB RIGHT_THUMB`, in any case. Each command returns once it is done, so
   `press A 2` takes two seconds; `down` several buttons for a chord.
-- `--xemu FOLDER` names another xemu folder (default `~/.xodk/xemu`). Each folder's xemu gets a pad of its own, so several
-  xemus run side by side without taking each other's input. An xemu started some other way, with xemu's own binding of new
-  pads on, may still put a virtual pad on one of its free ports.
+- `--xemu FOLDER` names another xemu folder (default `~/.xodk/xemu`). Each folder's xemu gets a pad of its own, and a
+  pad reaches that xemu alone: several xemus run side by side, with or without their windows, without taking each
+  other's input.
 - How it works: `xemu start` starts a small helper (`xodk xemu pad-server`, its socket and PID file in `FOLDER/run/`)
-  that makes a virtual Xbox 360 pad through Linux's uinput, named after the folder, and binds xemu's port 1 to that pad
+  that makes a virtual pad through Linux's uinput, named after the folder, and binds xemu's port 1 to that pad
   alone (`auto_bind = false` in `run/xemu.toml`): a real controller on the PC does not take port 1. It also sets
   `background_input_capture = true`, since an offscreen xemu never has the focus. `xemu stop` removes the pad.
-  xemu gives the 360 pad's left shoulder to WHITE and its right one to BLACK; the pad does the same.
-- With its window (`make xemu`) xemu binds the PC's real controllers as usual, for a person playing; `--pad` makes the
-  virtual one there too, `--no-pad` leaves it out offscreen.
+  The pad has an Xbox 360 pad's buttons and axes, and xemu gives the 360 pad's left shoulder to WHITE and its right
+  one to BLACK; the pad does the same.
+- The virtual pads carry a USB identity of their own (1209:0001, a test product no real controller has), and every
+  xemu the tool starts without a pad of its own is told to ignore it (`SDL_GAMECONTROLLER_IGNORE_DEVICES=0x1209/0x0001`
+  in its environment; xemu's SDL leaves those devices alone). An ignore list already in the environment is kept and
+  added to.
+- With its window (`make xemu`) xemu binds the PC's real controllers as usual, now or plugged in later, for a person
+  playing, and never a virtual pad made for another xemu; `--pad` makes the virtual one there too, `--no-pad` leaves it
+  out offscreen.
+- An xemu started some other way (by hand, by an older `xodk`, or with xemu's own settings) binds every controller it
+  finds, the virtual pads too, on a free port. `xodk pad` names each such xemu that is running in a warning before it
+  sends anything; start that xemu with `xodk xemu start`, or with the variable above in its environment.
 - It needs write access to `/dev/uinput`. On a desktop session a udev rule gives it to the logged-in user (the
   `steam-devices` package installs the same rule):
   ```

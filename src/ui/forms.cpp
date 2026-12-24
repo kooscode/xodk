@@ -17,8 +17,12 @@ namespace {
 
 using input::gamepad::Button;
 
-// How far in from a row's left its label starts, and the text box's largest width.
+// How far in from a row's left its label starts, clear of the selection bar's chevron or of the bar's edge alone, the
+// label column's share of a row and the most a title may give it, and the text box's largest width.
 constexpr float LABEL_INDENT = 28;
+constexpr float LABEL_INDENT_WITHOUT_CHEVRON = 12;
+constexpr float LABEL_SHARE = 1.0f / 3;
+constexpr float LARGEST_LABEL_SHARE = 0.9f;
 constexpr float TEXT_BOX_WIDTH = 260;
 constexpr float TEXT_BOX_HEIGHT = 22;
 
@@ -38,21 +42,24 @@ bool IsSelectable(const Field &field)
     return field.usable;
 }
 
-void DrawFieldControl(const Field &field, const Rect &row, const Rect &control, bool selected)
+void DrawFieldControl(const Field &field, const Rect &row, const Rect &control, bool selected, const FormOptions &options)
 {
+    // The selection bar lights the selected row: a ring round its control as well only where the title asks for it.
+    bool ringed = selected && options.controlRings;
     const Theme &theme = GetTheme();
     switch (field.kind) {
     case FieldKind::SWITCH:
         if (field.on != nullptr)
-            DrawSwitch(control.x, CentreIn(row, GetSwitchHeight()), *field.on, selected, field.usable);
+            DrawSwitch(control.x, CentreIn(row, GetSwitchHeight()), *field.on, ringed, field.usable);
         break;
     case FieldKind::CHOICE: {
         if (field.value == nullptr || field.choices.empty())
             break;
         int last = static_cast<int>(field.choices.size()) - 1;
         int chosen = std::clamp(*field.value, 0, last);
-        DrawSelector(control.x, CentreIn(row, GetSelectorHeight()), field.choices[static_cast<size_t>(chosen)], chosen > 0, chosen < last,
-                     field.usable ? std::nullopt : std::optional(theme.metal));
+        SelectorOptions selector{field.usable ? std::nullopt : std::optional(theme.metal), options.selectorHeight, selected};
+        DrawSelector(control.x, CentreIn(row, GetSelectorHeight(selector)), field.choices[static_cast<size_t>(chosen)], chosen > 0, chosen < last,
+                     selector);
         break;
     }
     case FieldKind::SLIDER: {
@@ -64,7 +71,7 @@ void DrawFieldControl(const Field &field, const Rect &row, const Rect &control, 
         constexpr float TRACK_HEIGHT = 12;
         float range = static_cast<float>(std::max(field.maximum - field.minimum, 1));
         float fraction = static_cast<float>(*field.value - field.minimum) / range;
-        DrawSlider(Rect{parts[0].x, CentreIn(row, TRACK_HEIGHT), parts[0].w, TRACK_HEIGHT}, fraction, selected, field.usable);
+        DrawSlider(Rect{parts[0].x, CentreIn(row, TRACK_HEIGHT), parts[0].w, TRACK_HEIGHT}, fraction, ringed, field.usable);
         DrawText(parts[1].x, CentreIn(row, GetTextHeight()), DescribeSliderValue(field), field.usable ? theme.text : theme.dimText);
         break;
     }
@@ -79,7 +86,7 @@ void DrawFieldControl(const Field &field, const Rect &row, const Rect &control, 
 
 }  // namespace
 
-void DrawForm(const Rect &area, std::span<const Field> fields, FormState &state, float rowHeight, bool selection)
+void DrawForm(const Rect &area, std::span<const Field> fields, FormState &state, float rowHeight, bool selection, const FormOptions &options)
 {
     const Theme &theme = GetTheme();
     int count = static_cast<int>(fields.size());
@@ -87,23 +94,24 @@ void DrawForm(const Rect &area, std::span<const Field> fields, FormState &state,
     // A button draws its own highlight (lit), so the bar is left out on its row.
     bool bar = selected < 0 || selected >= count || fields[static_cast<size_t>(selected)].kind != FieldKind::BUTTON;
     ListView view = BeginList(area, count, rowHeight, selected, state.list, bar);
+    float labelIndent = options.labelIndent.value_or(theme.hideSelectionChevron ? LABEL_INDENT_WITHOUT_CHEVRON : LABEL_INDENT);
+    float labelShare = options.labelShare > 0 ? std::min(options.labelShare, LARGEST_LABEL_SHARE) : LABEL_SHARE;
     for (int index = 0; index < count; index++) {
         if (!IsRowVisible(view, index))
             continue;
         const Field &field = fields[static_cast<size_t>(index)];
         Rect row = ListRow(view, index);
         bool isSelected = index == selected;
-        const float weights[] = {1, 2};
-        Rect columns[2];
-        SplitColumns(row, weights, 0, columns);
-        const Rect &control = columns[1];
+        Rect control{row.x + row.w * labelShare, row.y, row.w * (1 - labelShare), row.h};
         if (field.kind == FieldKind::BUTTON) {
-            DrawBoxButton(Rect{control.x, row.y + 4, control.w, row.h - 8}, field.label, isSelected);
+            // As wide as its label needs, the control's column at most.
+            float height = row.h - 8;
+            DrawBoxButton(Rect{control.x, row.y + 4, std::min(control.w, MeasureBoxButton(field.label, height)), height}, field.label, isSelected);
             continue;
         }
         Colour labelColour = !field.usable ? FadeColour(theme.dimText, 0.6f) : isSelected ? theme.accentPale : theme.text;
-        DrawText(row.x + LABEL_INDENT, CentreIn(row, GetTextHeight()), field.label, labelColour);
-        DrawFieldControl(field, row, control, isSelected);
+        DrawText(row.x + labelIndent, CentreIn(row, GetTextHeight()), field.label, labelColour);
+        DrawFieldControl(field, row, control, isSelected, options);
     }
     EndList(view);
 }

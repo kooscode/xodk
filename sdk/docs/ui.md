@@ -230,10 +230,12 @@ The theme also holds the screen around the widgets:
 | `capitals` | every widget's text in capitals (labels, names, dialogs); typed text stays as typed |
 | `dialogTitleScale`, `menuTextScale` | the largest size of a dialog's title and wait body, and of a menu's labels; 0 (the default) picks 2 and 3 at 720p, 1.5 and 2 at 480p, so a screen needs no per-mode sizes |
 | `tabText`, `selectedTabText` | the tabs' labels: grey for the tabs not selected, white for the selected one, unless set |
-| `drawSurface`, `drawSurfaceContext` | a function of the title's that draws the widgets' surfaces in place of the theme's glass, plates, edges and glows: panels, dialogs, box buttons (a menu's items), tabs, lists' selection bars and the keyboard's keys, each `NORMAL` or `LIT`. It gets the rectangle, the corner radius, the kind and the state, draws with the canvas and `ui`'s drawing functions (animated from `ui::GetTime`), and returns true; false leaves that surface to the theme. The widget draws its label over it |
+| `drawSurface`, `drawSurfaceContext` | a function of the title's that draws the widgets' surfaces in place of the theme's glass, plates, edges and glows: panels, dialogs, box buttons (a menu's items), tabs, lists' selection bars, the keyboard's keys and choices' pills, each `NORMAL` or `LIT` (a pill also with the focus). It gets the rectangle, the corner radius, the kind and the state, draws with the canvas and `ui`'s drawing functions (animated from `ui::GetTime`), and returns true; false leaves that surface to the theme. The widget draws its label over it |
 | `ownButtonFont`, `buttonFont`, `ownHeadingFont`, `headingFont` | another font for box buttons' labels and for headings than `font`; a wider letter spacing is a bitmap font loaded with a larger gap |
 | `buttonText`, `litButtonText` | the labels of box buttons, unlit and lit, when their alpha is above 0 |
-| `hideMenuChevron` | `DrawMenu`'s lit item without the chevron before its label, for a theme whose surface marks it |
+| `buttonTextScale` | the largest scale of a box button's label where its options give no `textScale`; 0 (the default) is 2. A label is drawn smaller where its button is too narrow or too low for it |
+| `selectorFill`, `selectorText`, `selectorArrows` | a selector's look (`DrawSelector`, a form's `CHOICE`): the plate behind the value, the value, and the arrows that have a value their way. Alpha 0 (the default) keeps the accent's: a faint accent plate with an accent edge, the value in `accent`, the arrows in `accentLight`. A `selectorFill` is drawn without an edge, for a selector that does not outweigh its row |
+| `stillSelection`, `hideSelectionChevron`, `hideMenuChevron` | the marks of the selected item. A list's selection bar (lists, trees, `DrawSelectionBar`) pulses and the chevron left of it bobs: `stillSelection` stops both and keeps the chevron in place, `hideSelectionChevron` leaves the chevron out (the bar stays, pulsing unless `stillSelection` is set too); the bar still slides from row to row. `hideMenuChevron` is the other chevron, the one before the label of `DrawMenu`'s lit item (a box button's), for a theme whose surface marks it, and gives its room to the label. The three are independent: a theme with no chevron anywhere sets both `hide` flags |
 | `font` | every widget's text: a built-in font or one loaded from a file ("Fonts" below) |
 
 XODK Dash's green theme, with the grid, the scanlines and dark sides, is `DashTheme()` in `tools/xodk_dash/screen.cpp`.
@@ -241,7 +243,8 @@ XODK Dash's green theme, with the grid, the scanlines and dark sides, is `DashTh
 ## A title's own look
 
 The theme's colours go a long way; past them, a title draws the widgets' surfaces itself. `Theme::drawSurface` names a
-function that gets each panel, dialog, box button, tab, selection bar and key before the widget draws it:
+function that gets each panel, dialog, box button, tab, selection bar, key, choice pill and selector plate before the
+widget draws it:
 
 ```cpp
 bool DrawSurface(const ui::Rect *rect, float radius, ui::Surface surface, ui::SurfaceState state, void *context)
@@ -258,6 +261,14 @@ theme.drawSurface = DrawSurface;
 ui::SetTheme(theme);
 ```
 
+- A choice's pill (`ui::DrawChoices`) comes as `Surface::CHOICE`, once a pill, in one of four states: `NORMAL` (not
+  chosen), `LIT` (chosen), and `FOCUSED_NORMAL` or `FOCUSED_LIT` for the highlighted one. A function that draws it
+  draws the focus ring too: the widget then draws neither its edge nor its pulsing ring, only the label. The two
+  `FOCUSED` states come with `CHOICE` alone, so a function written before them needs no change, and one that returns
+  false for `CHOICE` gets the theme's pills.
+- A selector's plate (`ui::DrawSelector`, a form's `CHOICE`) comes as `Surface::SELECTOR`: the pill between the
+  arrows, `LIT` while it is highlighted (a form's selected row). The widget draws the value and the arrows over it, in
+  the theme's `selectorText` and `selectorArrows` where set.
 - Draw with the canvas and the drawing functions, animate from `ui::GetTime`, and leave the clip, the scale and the
   offset as they were. It runs once for each surface in each frame: keep it to a few draws.
 - `ownButtonFont` with `buttonFont` and `ownHeadingFont` with `headingFont` give box buttons and headings another font
@@ -404,6 +415,20 @@ tab = ui::PressTabs(tab, count, event.button);   // LT left, RT right, wrapping
 hints.push_back(ui::GetTabsHint());               // LT RT TABS
 ```
 
+`ui::TabsOptions` as a last argument changes the row. With `detached` the tabs stand apart from the panel: each tab is
+a whole rounded rectangle of the row's `height` (0: 22 units), all at one height, the panel starts `gap` units under
+the row and has its whole rounded edge. A theme whose `buttonRadius` is half the row's height or more makes them pills.
+The row scrolls and the contents slide as before, and `ui::GetTabsPanelArea(area, options)` follows:
+
+```cpp
+const ui::TabsOptions pills{.detached = true, .gap = 8, .height = 26};
+ui::Panel panel = ui::DrawTabs(area, labels, tab, tabs, pills);
+```
+
+A theme's `drawSurface` gets each tab as `Surface::TAB` (`LIT` for the selected one). Joined, that is the tab above the
+panel, with the clip ending at the row's foot; detached, the tab's whole rectangle, with the clip open down to the
+panel, so a glow or a mark under a pill shows in the gap.
+
 A new tab's contents slide in from the side of the tab before it when drawn inside the slide the tabs keep:
 
 ```cpp
@@ -544,7 +569,16 @@ ui::FormPress press = ui::PressForm(fields, form, event.button);
 | `CHOICE` | a selector over `choices`, `value` the index | left and right step, A takes the next |
 | `SLIDER` | a slider from `minimum` to `maximum`, the value times `shownStep` and `suffix` beside it | left and right step |
 | `TEXT` | a text box showing `text` | A: `ACTIVATED`, the title opens the keyboard |
-| `BUTTON` | a box button with the label | A: `ACTIVATED` |
+| `BUTTON` | a box button with the label, as wide as the label needs (the control's column at most) | A: `ACTIVATED` |
+
+The selection bar is the selected row's one highlight: its switch or slider is drawn without the pulsing ring it has
+on its own. `ui::FormOptions` as `DrawForm`'s last argument changes the rows: `controlRings` rings the selected row's
+switch or slider as well, `selectorHeight` makes a `CHOICE`'s selector that tall (0: the text height + 6),
+`labelIndent` is how far in from a row's left the labels start (unset: 28 units, clear of the selection bar's chevron,
+or 12 with the theme's `hideSelectionChevron`), and `labelShare` is the label column's share of a row's width, the
+controls starting where it ends (0: a third; 0.5 for halves). The
+selector's colours are the theme's (`selectorFill`, `selectorText`, `selectorArrows`), or a title's own plate
+(`Surface::SELECTOR`).
 
 `PressForm` answers `CHANGED` when a value changed, and `PAST_START` or `PAST_END` when up or down would leave the form,
 so the title moves the focus to what is above or below it (APPLY and RESET, say). A field with `usable` false is greyed
@@ -557,11 +591,11 @@ and passed by. `samples/ui/ui_settings` is four forms under tabs.
 | `ui::DrawLamp(x, y, lamp)` | a status lamp: `OFF`, `ON` (the accent, glowing), `WAITING` (amber, pulsing), `FAILED` (red) |
 | `ui::DrawStatus(x, y, width, name, lamp, lines)` | a lamp, a name and coloured lines under it; returns the y after it |
 | `ui::DrawRadio(x, y, label, on, highlighted, usable, accentWhenOn)` | a radio button and its label; returns the x after it |
-| `ui::DrawChoices(x, y, labels, chosen, highlighted)` | pills in a row, the chosen one lit, the highlighted one ringed |
-| `ui::DrawBoxButton(rect, label, lit, options)` | a button in a box, lit and pulsing while highlighted; `options.shine` for a large menu button with a sweeping shine, `options.chevron` for a chevron before the label lit or not (a play button) |
+| `ui::DrawChoices(x, y, labels, chosen, highlighted, options)` | pills in a row from x, y (a pill starts 3 units below y, the room of the highlighted one's ring), the chosen one lit, the highlighted one ringed; returns the x after them. `options` (`ui::ChoicesOptions`) sets a pill's `height` (0: the text height + 10), the labels' `font` (none: the theme's) and the `gap` between pills (0: 12), `hideBorder` (the pills not chosen without their edge) and `stillRing` (the highlighted pill's ring without its pulse); a theme's `drawSurface` draws the pills itself as `Surface::CHOICE`; `ui::GetChoicesHeight(options)` gives the row's height (a pill and the ring's room above and below it) to reserve it in a layout |
+| `ui::DrawBoxButton(rect, label, lit, options)` | a button in a box, lit and pulsing while highlighted; `options.shine` for a large menu button with a sweeping shine, `options.chevron` for a chevron before the label lit or not (a play button). The label is drawn at `options.textScale`, else the theme's `buttonTextScale`, else 2, and smaller where the button is too narrow or too low for it (it keeps 3 units clear above and below); `ui::MeasureBoxButton(label, height, options)` gives the width a button needs for its label |
 | `ui::DrawSwitch(x, y, on, highlighted, usable)` | an on and off switch: a pill with its knob at the right in the accent when on; returns its width; `ui::MeasureSwitch()` and `ui::GetSwitchHeight()` give its size first |
 | `ui::DrawSlider(track, fraction, highlighted, usable)` | a slider: a groove filled in the accent up to fraction (0 to 1) and a knob there, ringed when highlighted |
-| `ui::DrawSelector(x, y, text, previous, next, colour)` | a value between arrows ("< 2 OF 8 >"), each arrow lit while there is a value that way; in `colour` when given (a warning in amber), else the accent; returns its width; `ui::MeasureSelector(text)` and `ui::GetSelectorHeight()` give its size first |
+| `ui::DrawSelector(x, y, text, previous, next, colour)` | a value between arrows ("< 2 OF 8 >"), each arrow lit while there is a value that way; in `colour` when given (a warning in amber), else the accent; returns its width; `ui::MeasureSelector(text)` and `ui::GetSelectorHeight()` give its size first. With `ui::SelectorOptions` in place of the colour: `colour`, the plate's `height` (0: the text height + 6; `ui::GetSelectorHeight(options)`) and `highlighted`, which a theme's `drawSurface` gets as `LIT` |
 | `ui::DrawProgressBar(rect, fraction, warning)` | a progress bar or a meter, amber when `warning` |
 | `ui::DrawRoundedTexture(texture, rect, radius, colour, blend)`, `ui::DrawRoundedTexture(texture, rect, radius, source, colour, blend)` | a picture with its corners cut as a rounded panel's: cover art, avatars; one draw. With `source` (texels), only that part of the picture, so a cover is cropped to fill a box of another shape |
 | `ui::DrawStar(centreX, centreY, outerRadius, innerRadius, colour)` | a star of five points, one up, for ratings and favourites; an inner radius of 0.4 of the outer is the usual star; one draw |
@@ -693,6 +727,20 @@ files stay compressed on the GPU with `canvas::CreateCompressedTexture` (from `i
 two): a 256 x 256 DXT1 picture takes 32 KB against 256 KB as pixels, and draws like any other canvas texture. A compressed
 texture repeats past its edges after `canvas::SetTextureWrap(texture, canvas::Wrap::REPEAT)`, so a noise picture rolls
 by moving `DrawGeometry`'s texture coordinates.
+
+Rounded rectangles (`FillRounded`, `FillRoundedTop`, `StrokeRounded`, `DrawRoundedTexture`, `DrawGlow`, and the panels,
+buttons, pills and rings built on them) are put on the output's pixels, since a unit is rarely a whole number of them
+(1.5 at 720p, 0.75 across at 854 units over 640 pixels, anything with insets):
+
+- Each side goes to the pixel boundary where a plain fill of the same rectangle ends (`FillDown`), so a rounded shape
+  and a plain one given the same edge meet there.
+- A stroke is a whole number of pixels wide, one at least and the lower number from halfway: a width of 1 is 1 pixel at
+  720p and at 480 lines, a width of 2 is 3 and 2. It is as wide round the corners as along the sides, and its arcs end
+  on the rows and columns of the straight runs.
+- A fill and a stroke of one rectangle cover the same pixels: the stroke is the fill's edge.
+- A corner is drawn in chords that keep within a quarter of a pixel of its arc: 5 for a radius of 12 units at 720p, 4
+  at 480 lines, 16 at most (from about 200 pixels). Edges are not anti-aliased.
+- This holds at render scale 1 (`canvas::SetScale`), which the widgets draw their shapes at.
 
 A line that mixes styles is a list of `ui::TextRun`s (text, colour, scale, font): `ui::DrawRuns(x, y, runs)` draws them
 one after another with their bottoms on one line, `ui::MeasureRuns` and `ui::MeasureRunsHeight` size them, and
