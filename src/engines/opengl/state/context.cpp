@@ -130,26 +130,58 @@ uint32_t DepthFormatOf(const ContextAttributes &attributes)
     return sixteen ? NV097_SET_SURFACE_FORMAT_ZETA_Z16 : NV097_SET_SURFACE_FORMAT_ZETA_Z24S8;
 }
 
+// The 32-bit mode a context's 16-bit colour replaced (width 0: none). It outlives the context, since the mode does: the
+// next context that asks for more colour gets it back.
+video::VideoMode modeBeforeSixteenBit;
+
+bool IsSameModeButDepth(const video::VideoMode &first, const video::VideoMode &second)
+{
+    return first.width == second.width && first.height == second.height && first.refreshHz == second.refreshHz;
+}
+
 // A 32-bit video mode becomes the 16-bit one of its size for a context that asks for 16-bit colour (the GPU scans its
-// colour buffers out, so their format is the mode's); false when the console does not allow it, and the mode stays.
+// colour buffers out, so their format is the mode's), and a 16-bit mode an earlier context left that way becomes the
+// 32-bit one again for a context that asks for more; false when the console does not allow it, and the mode stays. A
+// 16-bit mode the title set itself stays, with a line on the debug output when the context asked for more.
 bool MatchVideoModeToColor(const ContextAttributes &attributes)
 {
     video::VideoMode mode = video::GetMode();
-    if (!AsksForSixteenBitColor(attributes) || mode.bitsPerPixel != 32)
+    if (modeBeforeSixteenBit.width != 0 && (mode.bitsPerPixel != 16 || !IsSameModeButDepth(mode, modeBeforeSixteenBit)))
+        modeBeforeSixteenBit = video::VideoMode{};
+    if (AsksForSixteenBitColor(attributes)) {
+        if (mode.bitsPerPixel != 32)
+            return true;
+        if (video::SetMode(mode.width, mode.height, 16, mode.refreshHz)) {
+            modeBeforeSixteenBit = mode;
+            return true;
+        }
+        debug::output::Print("OpenGL: no 16-bit mode at %d x %d; the colour buffers stay 32-bit\n", mode.width, mode.height);
+        return video::SetMode(mode.width, mode.height, mode.bitsPerPixel, mode.refreshHz);
+    }
+    if (mode.bitsPerPixel == 32 || attributes.redBits + attributes.greenBits + attributes.blueBits == 0)
         return true;
-    if (video::SetMode(mode.width, mode.height, 16, mode.refreshHz))
+    if (modeBeforeSixteenBit.width == 0) {
+        debug::output::Print("OpenGL: the video mode is %d-bit, so the colour buffers are too (%d/%d/%d bits asked for)\n", mode.bitsPerPixel,
+                             attributes.redBits, attributes.greenBits, attributes.blueBits);
         return true;
-    debug::output::Print("OpenGL: no 16-bit mode at %d x %d; the colour buffers stay 32-bit\n", mode.width, mode.height);
+    }
+    video::VideoMode before = modeBeforeSixteenBit;
+    modeBeforeSixteenBit = video::VideoMode{};
+    if (video::SetMode(before.width, before.height, before.bitsPerPixel, before.refreshHz))
+        return true;
+    debug::output::Print("OpenGL: the %d-bit mode at %d x %d could not be set again; the colour buffers stay %d-bit\n", before.bitsPerPixel,
+                         before.width, before.height, mode.bitsPerPixel);
     return video::SetMode(mode.width, mode.height, mode.bitsPerPixel, mode.refreshHz);
 }
 
-// Puts back the video mode a context that failed changed (the 16-bit one MatchVideoModeToColor set), once the GPU is
-// stopped again.
+// Puts back the video mode a context that failed changed (MatchVideoModeToColor), once the GPU is stopped again.
 void RestoreVideoMode(const video::VideoMode &original)
 {
-    if (video::GetMode().bitsPerPixel == original.bitsPerPixel || gpu::GetFramebufferBytes() != 0)
+    video::VideoMode changed = video::GetMode();
+    if (changed.bitsPerPixel == original.bitsPerPixel || gpu::GetFramebufferBytes() != 0)
         return;
-    static_cast<void>(video::SetMode(original.width, original.height, original.bitsPerPixel, original.refreshHz));
+    if (video::SetMode(original.width, original.height, original.bitsPerPixel, original.refreshHz))
+        modeBeforeSixteenBit = original.bitsPerPixel == 16 ? changed : video::VideoMode{};
 }
 
 // The framebuffers' colour format for the video mode's depth.

@@ -9,8 +9,10 @@
 LWIPDIR := third_party/lwip/src
 include $(XODK)/$(LWIPDIR)/Filelists.mk
 
+# lwIP's inet6.c only defines in6addr_any, which XODK's <netinet/in.h> has its own of (socket_api/address_text.cpp): with
+# both in the library, a title that names it did not link.
 NETWORK_SOURCES := \
-    $(COREFILES) $(CORE4FILES) $(CORE6FILES) $(APIFILES) $(filter-out %/slipif.c,$(NETIFFILES)) \
+    $(COREFILES) $(CORE4FILES) $(filter-out %/inet6.c,$(CORE6FILES)) $(APIFILES) $(filter-out %/slipif.c,$(NETIFFILES)) \
     src/network/lwip_port/sys_arch.cpp \
     src/network/nic/nic.cpp \
     src/network/nic/shared_card.cpp \

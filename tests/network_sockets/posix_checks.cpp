@@ -67,6 +67,13 @@ void TestAddressText()
     inet_pton(AF_INET6, "::ffff:10.0.2.2", &ipv6);
     Check(IN6_IS_ADDR_V4MAPPED(&ipv6) && std::strcmp(inet_ntop(AF_INET6, &ipv6, text, sizeof(text)), "::ffff:10.0.2.2") == 0,
           "IPv6 mapped IPv4", text);
+    // The two constant addresses a title names when it binds: both link, and read as "::" and "::1".
+    in6_addr wildcard = in6addr_any;
+    in6_addr loopback = in6addr_loopback;
+    bool anyIsZero = std::strcmp(inet_ntop(AF_INET6, &wildcard, text, sizeof(text)), "::") == 0;
+    char loopbackText[INET6_ADDRSTRLEN];
+    Check(anyIsZero && std::strcmp(inet_ntop(AF_INET6, &loopback, loopbackText, sizeof(loopbackText)), "::1") == 0, "in6addr_any and in6addr_loopback",
+          loopbackText);
     Check(inet_ntop(AF_INET, &address, text, 4) == nullptr && errno == ENOSPC, "inet_ntop too small", "ENOSPC");
     Check(htons(0x1234) == 0x3412 && ntohl(htonl(0xDEADBEEF)) == 0xDEADBEEF, "byte order", "");
 }
