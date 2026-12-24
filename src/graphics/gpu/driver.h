@@ -113,6 +113,7 @@ struct DriverState {
     uint32_t *put = nullptr;
     // put as the GPU was last told it (StartPushBuffer): blocks after it wait for the next start (EndPushBatched).
     uint32_t *startedPut = nullptr;
+    uint32_t pushStarts = 0;  // the times the GPU was started on the push buffer (detail::CountPushStarts)
     uint32_t *reservedEnd = nullptr;
     volatile uint32_t *userArea = nullptr;
     // Where the block being written started, and what the push buffer has carried since the GPU started

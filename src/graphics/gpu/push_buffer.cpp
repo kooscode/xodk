@@ -204,7 +204,13 @@ void StartPushBuffer()
     if (driver.userArea != nullptr)
         driver.userArea[USER_PUT] = PhysicalAddressOf(driver.put);
     driver.startedPut = driver.put;
+    driver.pushStarts++;
     RestoreInterrupts(flags);
+}
+
+uint32_t detail::CountPushStarts()
+{
+    return driver.pushStarts;
 }
 
 void StartPendingBlocks()

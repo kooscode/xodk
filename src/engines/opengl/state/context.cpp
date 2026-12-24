@@ -218,7 +218,8 @@ void BindDefaultTextures(Context &context)
 // The new context's framebuffer, memory and state, once the GPU runs; false when there is no memory for it.
 bool SetUpContext(Context &context, int samples, bool depthStencil, uint32_t depthFormat, size_t stagingBytes)
 {
-    context.staging.memory = static_cast<uint8_t *>(gpu::AllocateMemory(stagingBytes, 128));
+    // On a page boundary: the ring shares no page with other memory (AllocateStaging keeps pages the GPU reads unwritten).
+    context.staging.memory = static_cast<uint8_t *>(gpu::AllocateMemory(stagingBytes, 4096));
     if (context.staging.memory == nullptr)
         return false;
     context.staging.physicalAddress = gpu::PhysicalAddressOf(context.staging.memory);

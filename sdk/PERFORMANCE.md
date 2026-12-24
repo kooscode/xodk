@@ -592,6 +592,34 @@ must too. Each was found on a console; xemu checks none.
     has seen the raster move. A title driving the display itself: check the same three before relying on the short
     path, and never write the palette (0x6813C8, 0x6813C9) while NV_PCRTC_RASTER (0x600808) stands still.
 
+### An emulator rule: vertex pages the GPU was started on
+
+This one is xemu's, not the NV2A's: a console reads a draw's vertices from memory when it draws, and nothing below was
+measured on one. xemu (0.8.136; its vertex tracking is unchanged in 0.8.141's source) keeps a copy of guest memory for
+vertex arrays. Its GPU thread copies a draw's 4 KB pages when it reaches the draw, and copies a page again only when the
+page's dirty bit is set, a bit it clears as it copies. A CPU write to a page at the moment the GPU thread clears that
+page's bit can go unrecorded, and it does so far more often right after the title changed its page tables (an
+allocation, a freed block, a file read), which makes xemu fill its address translations again. The draws that read the
+page afterwards then use the vertices it held before: triangles flung across the screen, text cut where a page ends,
+for single frames, during loading most of all. Memory holds the right vertices throughout.
+
+A title that writes vertices into the page a draw it already sent reads from meets this; so did XODK's canvas, SDL
+renderer and OpenGL's staging ring, which start the GPU while they go on filling one arena. They now keep to these rules,
+and a driver of a title's own should too:
+
+- Vertex memory starts on a page boundary and shares no page with anything else.
+- After the GPU is started (`gpu::EndPush`) on draws, the next vertices begin on the next page. When the last vertex
+  record sent ends within one record of its page's end, skip that next page as well: xemu takes each attribute's memory
+  as whole records from the attribute's own offset, so it copies up to a record past the last vertex.
+- A page is written again only after a fence behind the last draw that read it has passed (`gpu::InsertFence`,
+  `gpu::HasPassed`), as on a console.
+
+The cost on a console is address space in the arena, not time: no write, wait or GPU start is added. The canvas starts
+the GPU where its arena's page ends (once its block holds 80 words, or at 320 words wherever the arena is), so the part
+of a page it skips is small. In xemu, `tests/canvas_vertex_pages` (520 draws a frame with a 512 KB allocation every 16
+draws, every second frame read back) showed 21 wrong frames among the 2 500 read of 5 000 before the rule and none
+after; a probe without the allocations, 3 in 10 000 and none.
+
 ## 10. Audio and video: free on the CPU when the hardware does them
 
 - **APU voices** mix, pitch, envelope and position sounds (HRTF 3D) in hardware: use voices (`xodk::audio::apu`, or

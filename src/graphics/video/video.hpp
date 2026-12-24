@@ -109,7 +109,8 @@ enum class StartPicture : uint8_t {
 [[nodiscard]] uint32_t GetAvMode();
 
 // The framebuffer the display scans out, or the mode's once the GPU shows its own (made again after ReleaseFramebuffer;
-// null when that cannot be done, in a DPC, or there is no memory).
+// null when that cannot be done, in a DPC, or there is no memory). Its lines are packed: the pitch is the mode's width
+// times its bytes a pixel, in every mode.
 [[nodiscard]] uint8_t *GetFramebuffer();
 
 // Keeps the mode's framebuffer from being freed while it lives (by ReleaseFramebuffer, or by SetMode, which waits for it),

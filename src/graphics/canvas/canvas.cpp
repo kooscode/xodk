@@ -40,8 +40,13 @@ namespace {
 // The vertex arena grows in blocks of this size, and keeps at most this many spare blocks for reuse.
 constexpr size_t VERTEX_BLOCK_BYTES = 128 * 1024;
 constexpr size_t MAXIMUM_SPARE_VERTEX_BLOCKS = 8;
-// A block of methods is ended (and the GPU started on it) past this many words.
+// A block of methods is ended (and the GPU started on it) past this many words, where the arena's page ends, or past
+// BLOCK_KICK_LIMIT_WORDS wherever the arena is.
 constexpr ptrdiff_t BLOCK_KICK_WORDS = 80;
+constexpr ptrdiff_t BLOCK_KICK_LIMIT_WORDS = 4 * BLOCK_KICK_WORDS;
+// Vertices are never written into a page of memory that draws the GPU was started on read (AllocateVertices).
+constexpr size_t VERTEX_PAGE_BYTES = 4096;
+static_assert(VERTEX_BLOCK_BYTES % VERTEX_PAGE_BYTES == 0);
 // The most vertical blanks Present waits for a free back buffer, and for the new one to be on screen.
 constexpr int MAXIMUM_FLIP_WAIT = 3;
 // How long the CPU waits for the GPU to finish with memory before it writes it anyway.
@@ -183,18 +188,25 @@ struct State {
     // The vertex arena: the block being filled, blocks filled this frame, and spare blocks for later frames.
     GpuBlock vertexBlock;
     size_t vertexBlockUsed = 0;
+    // Draws from the arena were written into the block of methods since the GPU was last started; the GPU was started
+    // on draws that read the arena's last page, so the next vertices go to the page after it; and the fence behind
+    // every draw sent (0 while draws were sent after the last one): once it has passed, the GPU reads no page of the
+    // arena and the next vertices may follow on the same page.
+    bool arenaDrawsWritten = false;
+    bool arenaPageSent = false;
+    uint32_t arenaFence = 0;
     std::vector<GpuBlock> retiredVertexBlocks;
     std::vector<GpuBlock> spareVertexBlocks;
-    // The textures drawn with this frame, which take its fence.
+    // The textures drawn with this frame, which take its fence, and the memory of those destroyed since: the frame's
+    // draws still read it, so it is freed once the GPU has passed the fence.
     std::vector<GpuBlock *> frameBlocks;
+    std::vector<GpuBlock> retiredBlocks;
     Texture *fontAtlases[FONT_COUNT] = {};  // by Font
     // The built-in fonts' glyphs drawn at the pixel scales text is drawn at (ScaledAtlasFor), the least recently used
     // replaced; an empty one has no texture.
     std::array<ScaledAtlas, SCALED_ATLASES> scaledAtlases{};
     uint32_t scaledAtlasUses = 0;
     uint32_t frames = 0;  // frames presented, so an atlas drawn with this frame is never replaced in it
-    // Scaled atlases replaced this frame, freed once the frame's fence covers what drew with them (Present).
-    std::vector<Texture *> retiredTextures;
     // The draws and vertices sent this frame, and those of the last finished frame (GetFrameStatistics).
     FrameStatistics thisFrame{};
     FrameStatistics lastFrame{};
@@ -250,6 +262,8 @@ struct PendingDraw {
 PendingDraw pendingDraw;
 
 void FlushPendingDraw();
+void BeginMethods();
+void EndMethods();
 
 // --- GPU memory
 
@@ -264,10 +278,20 @@ GpuBlock AllocateBlock(size_t bytes, size_t alignment)
     return block;
 }
 
+// Frees a block's memory once the GPU is done with it. A block drawn with this frame has no fence for those draws yet
+// (some are not even in the push buffer): its memory waits for the frame's fence (FenceFrame), so nothing else is
+// given it while they can still read it.
 void FreeBlock(GpuBlock *block)
 {
     if (block->memory == nullptr)
         return;
+    auto used = std::find(state.frameBlocks.begin(), state.frameBlocks.end(), block);
+    if (used != state.frameBlocks.end()) {
+        state.frameBlocks.erase(used);
+        state.retiredBlocks.push_back(*block);
+        *block = GpuBlock{};
+        return;
+    }
     if (block->fence != 0)
         gpu::FreeMemoryAfter(block->memory, block->fence);
     else
@@ -294,7 +318,9 @@ bool TakeVertexBlock(size_t bytes)
             return true;
         }
     }
-    GpuBlock block = AllocateBlock(std::max(bytes, VERTEX_BLOCK_BYTES), 64);
+    // Whole pages of its own: nothing else is written into a page the GPU reads vertices from.
+    size_t pages = (std::max(bytes, VERTEX_BLOCK_BYTES) + VERTEX_PAGE_BYTES - 1) / VERTEX_PAGE_BYTES;
+    GpuBlock block = AllocateBlock(pages * VERTEX_PAGE_BYTES, VERTEX_PAGE_BYTES);
     if (block.memory == nullptr && !state.spareVertexBlocks.empty() && bytes <= VERTEX_BLOCK_BYTES) {
         block = state.spareVertexBlocks.front();
         state.spareVertexBlocks.erase(state.spareVertexBlocks.begin());
@@ -309,17 +335,37 @@ bool TakeVertexBlock(size_t bytes)
 
 // Room for count records of recordBytes, aligned to recordBytes from the block's start; *address is the first record's
 // physical address.
+//
+// Once the GPU was started on draws, the vertices that follow begin on a new page, unless the fence behind those draws
+// has passed already (a new frame's first vertices, as a rule): the page those draws read is not written while the
+// GPU may read it. xemu 0.8.136 copies a draw's vertex pages when it reaches the draw,
+// on its own thread, and learns of later writes to a page from a dirty bit it clears then; a write to that page at
+// that moment can go unrecorded, and every draw from the page then shows what it held before, for one frame or for
+// seconds. A console's GPU reads the vertices themselves, so the rule costs it only the rest of a page a start: the
+// GPU is started where a page ends (the next vertices would not fit in it), so that rest is small.
 void *AllocateVertices(size_t count, size_t recordBytes, uint32_t *address)
 {
     size_t bytes = count * recordBytes;
+    // The page after the last record's, when that record ends within a record of its page's end: xemu takes an
+    // attribute's memory as whole records from the attribute's own offset, so it copies that page as well.
+    size_t pageEnd = (state.vertexBlockUsed + sizeof(TexturedVertex) + VERTEX_PAGE_BYTES - 1) / VERTEX_PAGE_BYTES * VERTEX_PAGE_BYTES;
+    if (!state.arenaPageSent && pushOpen && push.Cursor() - blockStart > BLOCK_KICK_WORDS && state.vertexBlockUsed + recordBytes + bytes > pageEnd) {
+        EndMethods();
+        BeginMethods();
+    }
+    if (state.arenaPageSent) {
+        if (state.arenaFence == 0 || !gpu::HasPassed(state.arenaFence))
+            state.vertexBlockUsed = pageEnd;
+        state.arenaPageSent = false;
+    }
     size_t remainder = state.vertexBlockUsed % recordBytes;
     size_t aligned = state.vertexBlockUsed + (remainder != 0 ? recordBytes - remainder : 0);
-    if (state.vertexBlock.memory == nullptr || aligned + bytes > state.vertexBlock.bytes) {
+    if (state.vertexBlock.memory == nullptr || aligned + bytes + sizeof(TexturedVertex) > state.vertexBlock.bytes) {
         if (state.vertexBlock.memory != nullptr)
             state.retiredVertexBlocks.push_back(state.vertexBlock);
         state.vertexBlock = GpuBlock{};
         state.vertexBlockUsed = 0;
-        if (!TakeVertexBlock(bytes))
+        if (!TakeVertexBlock(bytes + sizeof(TexturedVertex)))
             return nullptr;
         aligned = 0;
     }
@@ -328,14 +374,18 @@ void *AllocateVertices(size_t count, size_t recordBytes, uint32_t *address)
     return state.vertexBlock.memory + aligned;
 }
 
-// One fence after the frame's methods covers its vertex blocks and the textures it drew with.
+// One fence after the frame's methods covers its vertex blocks, the textures it drew with and those destroyed in it.
 void FenceFrame()
 {
     uint32_t fence = gpu::InsertFence();
     for (GpuBlock *used : state.frameBlocks)
         used->fence = fence;
     state.frameBlocks.clear();
+    for (GpuBlock &retired : state.retiredBlocks)
+        gpu::FreeMemoryAfter(retired.memory, fence);
+    state.retiredBlocks.clear();
     state.vertexBlock.fence = fence;
+    state.arenaFence = fence;
     for (GpuBlock &block : state.retiredVertexBlocks) {
         block.fence = fence;
         if (block.bytes == VERTEX_BLOCK_BYTES && state.spareVertexBlocks.size() < MAXIMUM_SPARE_VERTEX_BLOCKS)
@@ -369,12 +419,18 @@ void EndMethods()
 {
     FlushPendingDraw();
     gpu::EndPush(push);
+    if (state.arenaDrawsWritten) {
+        state.arenaPageSent = true;
+        state.arenaFence = 0;
+    }
+    state.arenaDrawsWritten = false;
 }
 
-// Ends the block and starts another once it holds BLOCK_KICK_WORDS, so the GPU starts on it.
+// Ends the block and starts another once it holds BLOCK_KICK_LIMIT_WORDS, so the GPU starts on it: the block of many
+// draws with few vertices, which AllocateVertices does not end because the arena's page never fills.
 void KickIfLong()
 {
-    if (push.Cursor() - blockStart <= BLOCK_KICK_WORDS)
+    if (push.Cursor() - blockStart <= BLOCK_KICK_LIMIT_WORDS)
         return;
     EndMethods();
     BeginMethods();
@@ -666,6 +722,7 @@ void DrawVertexArrays(gpu::Primitive primitive, int start, int count)
     const int batchVertices = primitive == gpu::Primitive::TRIANGLES ? 255 : 256;
     state.thisFrame.draws++;
     state.thisFrame.vertices += count;
+    state.arenaDrawsWritten = true;
     push.Begin(primitive);
     while (count > 0) {
         if (push.Cursor() - blockStart > BLOCK_KICK_WORDS) {
@@ -1075,9 +1132,8 @@ const ScaledAtlas *ScaledAtlasFor(Font font, float scaleX, float scaleY)
     // dropped) every frame.
     if (oldest->texture != nullptr && oldest->frame == state.frames)
         return nullptr;
-    // The atlas replaced may have drawn this frame: it is freed once the frame's fence covers it (Present).
-    if (oldest->texture != nullptr)
-        state.retiredTextures.push_back(oldest->texture);
+    // The atlas replaced drew in an earlier frame, whose draws may still wait for the GPU: its memory is freed after them.
+    DestroyTexture(oldest->texture);
     *oldest = MakeScaledAtlas(font, scaleX, scaleY);
     oldest->lastUse = state.scaledAtlasUses;
     oldest->frame = state.frames;
@@ -1298,12 +1354,15 @@ void Close()
         return;
     ClosePush();
     static_cast<void>(gpu::WaitForFence(gpu::InsertFence(), FENCE_WAIT_MILLISECONDS));
+    // The GPU has drawn everything: nothing reads the frame's textures any more.
+    state.frameBlocks.clear();
+    for (GpuBlock &retired : state.retiredBlocks)
+        gpu::FreeMemory(retired.memory);
+    state.retiredBlocks.clear();
     for (Texture *atlas : state.fontAtlases)
         DestroyTexture(atlas);
     for (ScaledAtlas &scaled : state.scaledAtlases)
         DestroyTexture(scaled.texture);
-    for (Texture *retired : state.retiredTextures)
-        DestroyTexture(retired);
     for (std::optional<LoadedFont> &loaded : loadedFonts) {
         if (!loaded)
             continue;
@@ -1830,9 +1889,6 @@ void Present()
         FillOutsideInsets();
     ClosePush();
     FenceFrame();
-    for (Texture *retired : state.retiredTextures)
-        DestroyTexture(retired);
-    state.retiredTextures.clear();
     state.lastFrame = state.thisFrame;
     state.thisFrame = FrameStatistics{};
     state.frames++;

@@ -279,6 +279,10 @@ namespace detail {
 // FinishFrame for XODK's engines (OpenGL, the canvas, SDL's renderer, the video player), which end the profiler's frame
 // themselves once their swap's waits are over.
 [[nodiscard]] bool FinishEngineFrame();
+// The times the GPU was started on the push buffer since Initialize, for XODK's engines: a count that moved says the
+// GPU may be reading the vertex memory of draws written before, so an engine writes its next vertices on another page
+// (xemu 0.8.136 can miss a write to a vertex page it is copying; AllocateVertices in src/graphics/canvas/canvas.cpp).
+[[nodiscard]] uint32_t CountPushStarts();
 }  // namespace detail
 
 // Shows the GPU's front buffer (the default), the video output's own framebuffer (where the debug screen draws), or the

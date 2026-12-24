@@ -128,6 +128,15 @@ seconds after it settles.
   frames halted xemu until the canvas closed its block in `Present`). A client that draws into buffers of its own and
   copies them into the back buffer at its swap (OpenGL's multisampled buffers) names that copy with
   `gpu::SetFrameResolveStep`, so an overlay (`canvas::OpenOverlay`) runs it before drawing over the frame.
+- **Vertex pages the GPU was started on are not written again** until their block's fence has passed: the arena is
+  page-aligned, the vertices after a GPU start (`EndMethods`) begin on a new page, and the GPU is started where a
+  page ends, so little is skipped. xemu copies a draw's vertex pages on its own thread and can miss a write to a page
+  it is copying (flung triangles and cut text for single frames, mostly while a title loads); a console is not
+  affected. SDL's renderer and OpenGL's staging ring keep the same rule (PERFORMANCE.md section 9, the emulator rule;
+  `tests/canvas_vertex_pages`).
+- **Memory freed in a frame waits for the frame's fence** (`FreeBlock`, `retiredBlocks`): a texture may be destroyed
+  right after it was drawn, and its draws, some not yet in the push buffer, still read its texels
+  (`tests/canvas_texture_lifetime`).
 - **The canvas offset** (`canvas::SetOffset`, `ui::OffsetScope`, scroll views) is in logical units at render scale 1,
   and `ui::BeginClip` adds it, so a clip set inside an offset moves with its content.
 - **Text is UTF-8 everywhere in the UI:** cut, wrap, count and edit with `src/ui/utf8.h`, never by byte; loaded fonts

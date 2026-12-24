@@ -436,6 +436,8 @@ struct Staging {
     uint32_t physicalAddress = 0;
     size_t bytes = 0;
     size_t head = 0;
+    // The GPU's push buffer starts (gpu::detail::CountPushStarts) at the last allocation.
+    uint32_t pushStarts = 0;
     // The segment head is in, the segments left behind since the last allocation (a bit each), and each segment's
     // fence (0: never used).
     size_t segment = 0;
