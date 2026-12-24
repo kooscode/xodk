@@ -12,6 +12,7 @@
 #include <xodk/crypto/bignum.h>
 #include <xodk/crypto/cipher.h>
 #include <xodk/crypto/hash.h>
+#include <xodk/crypto/rsa.h>
 #include <xodk/graphics/canvas.h>
 #include <xodk/graphics/gl.h>
 #include <xodk/graphics/gl/frame_statistics.h>

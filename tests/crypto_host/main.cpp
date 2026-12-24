@@ -3,7 +3,7 @@
 
 // The crypto area on the build machine (src/crypto): SHA-256 gives FIPS 180-4's example digests, the same digest
 // however the data is split into pieces, a file's digest as Python's hashlib computes it, and digests as hex text both
-// ways; the C API reaches the same code. Each check prints "crypto_host: PASS name" or "crypto_host: FAIL name" with what
+// ways; the C API reaches the same code. RSA's checks are in rsa_checks.cpp. Each check prints "crypto_host: PASS name" or "crypto_host: FAIL name" with what
 // it got; the exit status is the number of failures.
 
 #include <algorithm>
@@ -22,11 +22,18 @@
 #include <xodk/crypto/hash.h>
 #include <xodk/crypto/hash.hpp>
 
+#include "checks.hpp"
+
 using namespace xodk::crypto;
+using namespace tests::crypto_host;
 
 namespace {
 
 int failures = 0;
+
+}  // namespace
+
+namespace tests::crypto_host {
 
 void Check(const std::string &name, const std::string &got, const std::string &wanted)
 {
@@ -42,6 +49,10 @@ void Check(const std::string &name, bool passed)
 {
     Check(name, passed ? "yes" : "no", "yes");
 }
+
+}  // namespace tests::crypto_host
+
+namespace {
 
 // Test data that is not a repeat of a short pattern: a linear congruential sequence.
 std::vector<std::byte> MakeData(size_t size)
@@ -375,6 +386,7 @@ int main()
     TestRC4();
     TestModularPower();
     TestCipherCApi();
+    TestRSA();
     std::printf("crypto_host: %d failed\n", failures);
     return failures;
 }

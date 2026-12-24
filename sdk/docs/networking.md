@@ -72,6 +72,14 @@ POSIX and Windows code builds without changes.
   can be stopped. It checks the SHA-256 you give before the new file replaces the old one, so `path` holds the old file
   or the whole new one. `xodk::crypto::hash` (`<xodk/crypto/hash.hpp>`) computes SHA-256 for other checks, and SHA-1, MD5 and HMAC (`ComputeHMACSHA256`, ...) for protocols and signed requests, so a title needs no Mbed TLS of its own. `xodk::crypto::cipher` has DES, triple DES and RC4, and
   `xodk::crypto::bignum` modular exponentiation, for older protocols that name them.
+- `xodk::crypto::rsa` (`<xodk/crypto/rsa.hpp>`) does RSA with a public key, for a title that checks a signed file or seals a
+  key for its server:
+  - `PublicKey::Load` reads DER (SubjectPublicKeyInfo or PKCS #1) or PEM; `LoadNumbers` takes the modulus and exponent.
+    Up to 4096 bits.
+  - `VerifyPKCS1` and `VerifyPSS` check a signature over a SHA-256 or SHA-1 digest from `xodk::crypto::hash`.
+  - `EncryptOAEP` (SHA-256 or SHA-1, optional label) and `EncryptPKCS1` write a ciphertext of the modulus's length. They
+    draw from the generator below.
+  - There are no private-key operations: no decryption, signing or key generation.
 - It verifies the server's certificate chain and name against the authorities you load.
 
 **Certificate authorities**
@@ -98,7 +106,8 @@ POSIX and Windows code builds without changes.
   - the serial number, MAC address and clocks, to tell consoles apart (not secret).
 - As good as the hardware allows, not a certified source. On a title's first run, with no seed file, keys rest on the
   jitter alone.
-- `tls::SetRandomSeedFile` moves or turns off the seed file. `tls::GenerateRandom` gives the generator's bytes to the title.
+- `tls::SetRandomSeedFile` (`xodk_tls_set_random_seed_file` in C) moves or turns off the seed file. `tls::GenerateRandom` gives the
+  generator's bytes to the title.
 
 **Speed and memory**
 

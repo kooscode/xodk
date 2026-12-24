@@ -86,6 +86,9 @@ typedef struct xodk_tls_connection xodk_tls_connection;
 // connection then owns and closes, even when the handshake fails. The certificate must be host_name's (a name or an
 // address; it is also the name sent to the server). connection gets a new connection on success, null otherwise.
 xodk_tls_result xodk_tls_secure(int socket, const char *host_name, const xodk_tls_settings *settings, xodk_tls_connection **connection);
+// Where the generator keeps its seed between runs: a file path, or NULL for none. Call before the first TLS use; the
+// default is xodk_random_seed.bin in the title's save folder (E:\UDATA\<title ID>\).
+void xodk_tls_set_random_seed_file(const char *path);
 // size random bytes from the generator TLS uses, seeding it first; false when it could not be seeded.
 bool xodk_tls_generate_random(void *buffer, size_t size);
 

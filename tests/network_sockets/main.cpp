@@ -3,8 +3,9 @@
 
 // The network test: starting the network (on first use by socket(), again after Shutdown, a retry after a failed start,
 // and in a title launched by one that left the network running), the standard socket functions (posix_checks.cpp), the
-// Winsock names (winsock_checks.cpp), TLS and HTTPS against the PC's servers (tls_checks.cpp, host_servers.py) and the
-// speed of the ciphers and key exchanges (cryptography_benchmark.cpp). Each check prints PASS or FAIL to the debug
+// Winsock names (winsock_checks.cpp), TLS and HTTPS against the PC's servers (tls_checks.cpp, host_servers.py), RSA with
+// a public key on the title's random generator (rsa_checks.cpp) and the speed of the ciphers and key exchanges
+// (cryptography_benchmark.cpp). Each check prints PASS or FAIL to the debug
 // output ("network_sockets: PASS ..."); checks that need the PC print SKIP without it. Runs: with xemu's nat network
 // and host_servers.py (everything), with no network or no DHCP server (the failed start and its retry). After the full
 // run the title launches itself, leaving the network running as a title that does not stop it does, and the second run
@@ -15,12 +16,15 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <system_error>
 #include <unistd.h>
 #include <xodk.hpp>
+#include <xodk/network/tls.h>
 
 #include "checks.hpp"
 #include "test_status.hpp"
@@ -225,8 +229,17 @@ int main()
 {
     bool secondRun = IsSecondRun();
     std::printf("network_sockets: starting (%s run)\n", secondRun ? "second" : "first");
-    status::Start("network_sockets", secondRun ? 1 : 7);
+    status::Start("network_sockets", secondRun ? 1 : 8);
     bool relaunch = false;
+    if (!secondRun) {
+        // The generator reads the path when it seeds, which the first name lookup or TLS use does. A title started from
+        // a disc has no E: until it mounts one (the default seed file's folder would have).
+        static_cast<void>(xodk::console::storage::MountHardDiskDrives());
+        std::error_code error;
+        std::filesystem::create_directories(RANDOM_SEED_FOLDER, error);
+        std::remove(RANDOM_SEED_PATH);
+        xodk_tls_set_random_seed_file(RANDOM_SEED_PATH);
+    }
     if (secondRun) {
         TestStartAfterNetworkTitle();
     } else if (!TestStart()) {
@@ -242,6 +255,8 @@ int main()
         TestWinsock();
         status::Begin("TLS");
         TestTls();
+        status::Begin("RSA");
+        TestRSA();
         status::Begin("cryptography speed");
         BenchmarkCryptography();
         relaunch = true;

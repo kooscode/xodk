@@ -71,6 +71,10 @@ void TestRandom()
     tls::RandomInfo info = tls::GetRandomInfo();
     Check(generated && info.seeded && std::memcmp(first, second, sizeof(first)) != 0, "random generator seeded",
           std::format("{} ms, seed file read {}, written {}", info.seedingMilliseconds, info.seedFileRead, info.seedFileWritten));
+    std::error_code error;
+    uintmax_t seedBytes = std::filesystem::file_size(RANDOM_SEED_PATH, error);
+    Check(!error && seedBytes == 64 && info.seedFileWritten, "C: the seed file where xodk_tls_set_random_seed_file put it",
+          error ? error.message() : std::format("{} bytes", seedBytes));
 }
 
 void TestAuthorities()

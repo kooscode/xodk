@@ -418,6 +418,11 @@ extern "C" xodk_tls_result xodk_tls_secure(int socket, const char *host_name, co
     return static_cast<xodk_tls_result>(result);
 }
 
+extern "C" void xodk_tls_set_random_seed_file(const char *path)
+{
+    tls::SetRandomSeedFile(path);
+}
+
 extern "C" bool xodk_tls_generate_random(void *buffer, size_t size)
 {
     return tls::GenerateRandom(std::span(static_cast<std::byte *>(buffer), size)) == tls::Result::SUCCESS;
