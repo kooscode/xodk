@@ -35,19 +35,29 @@ static_assert(static_cast<int>(KeyboardLayout::IPV4) == static_cast<int>(layouts
 static_assert(static_cast<int>(KeyboardLayout::URL) == static_cast<int>(layouts::LayoutKind::URL));
 static_assert(static_cast<int>(KeyboardLayout::ACCENTS) == static_cast<int>(layouts::LayoutKind::ACCENTS));
 static_assert(static_cast<int>(KeyboardLayout::LATIN1_ACCENTS) == static_cast<int>(layouts::LayoutKind::LATIN1_ACCENTS));
+static_assert(static_cast<int>(KeyboardLayout::ALPHANUMERIC) == static_cast<int>(layouts::LayoutKind::ALPHANUMERIC));
 
 const layouts::Layout &LayoutOf(const KeyboardState &keyboard)
 {
     return layouts::GetLayout(static_cast<layouts::LayoutKind>(keyboard.layout));
 }
 
-// What a key shows: its label, else what it types (with shift, when the keyboard is shifted).
-std::string_view LabelOf(const layouts::Key &key, bool shifted)
+// The word for entering the text: the keyboard's own (KeyboardState::enterLabel) or ENTER, through the translator.
+std::string_view EnterWordOf(const KeyboardState &keyboard)
 {
-    // A key's own label (SHIFT, SPACE, DEL, ENTER) is a word, through the translator; what a key types is not.
+    bool own = keyboard.enterLabel != nullptr && keyboard.enterLabel[0] != '\0';
+    return Translate(own ? std::string_view(keyboard.enterLabel) : std::string_view("ENTER"));
+}
+
+// What a key shows: its label, else what it types (with shift, when the keyboard is shifted).
+std::string_view LabelOf(const layouts::Key &key, const KeyboardState &keyboard)
+{
+    if (key.action == layouts::KeyAction::ENTER)
+        return EnterWordOf(keyboard);
+    // A key's own label (SHIFT, SPACE, DEL) is a word, through the translator; what a key types is not.
     if (!key.label.empty())
         return Translate(key.label);
-    return shifted ? key.shiftedText : key.text;
+    return keyboard.shifted ? key.shiftedText : key.text;
 }
 
 // hints in rows of at most width each (a hint wider than width on a row of its own).
@@ -240,7 +250,7 @@ void GetKeyboardHints(const KeyboardState &keyboard, std::vector<Hint> &hints)
         shown[count++] = {Button::X, Translate(keys.spaceText == " " ? "SPACE" : "DOT")};
     if (keys.shifts)
         shown[count++] = {Button::Y, Translate("SHIFT")};
-    shown[count++] = {Button::START, Translate("ENTER")};
+    shown[count++] = {Button::START, EnterWordOf(keyboard)};
     shown[count++] = {Button::BACK, Translate("CANCEL")};
     hints.resize(count);
     for (size_t index = 0; index < count; index++)
@@ -264,13 +274,16 @@ const std::vector<std::vector<Hint>> &FindHintRows(const KeyboardState &keyboard
     static int madeLayout = -1;
     static float madeWidth = -1;
     static std::string madeWord;
+    static std::string madeEnterWord;
     int layout = static_cast<int>(keyboard.layout);
     const std::string &word = Translate("TYPE");
-    if (layout != madeLayout || width != madeWidth || word != madeWord) {
+    std::string_view enterWord = EnterWordOf(keyboard);
+    if (layout != madeLayout || width != madeWidth || word != madeWord || enterWord != madeEnterWord) {
         rows = WrapHints(GetKeyboardHints(keyboard), width);
         madeLayout = layout;
         madeWidth = width;
         madeWord = word;
+        madeEnterWord.assign(enterWord);
     }
     return rows;
 }
@@ -306,10 +319,17 @@ void DrawKeyboard(const Rect &area, const KeyboardState &keyboard, bool hints)
             bool lit = key.action == layouts::KeyAction::SHIFT && keyboard.shifted;
             // The label in a buffer kept between keys and frames, ended by a NUL for the canvas.
             static std::string label;
-            label.assign(LabelOf(key, keyboard.shifted));
+            label.assign(LabelOf(key, keyboard));
             // Measured as drawn: a key's label is never put in the theme's capitals.
             float labelWidth = graphics::canvas::MeasureText(label.c_str(), theme.font);
             float scale = labelWidth * 2 <= rect.w - 6 && GetTextHeight(2) <= rect.h - 4 ? 2.0f : 1.0f;
+            // A title's own enter word may be wider than the key at the font's size: it is shortened to the key.
+            if (scale == 1 && labelWidth > rect.w - 6) {
+                static std::string shortened;
+                AsWrittenScope asWritten;
+                label.assign(ShortenInto(label, rect.w - 6, 1, shortened));
+                labelWidth = graphics::canvas::MeasureText(label.c_str(), theme.font);
+            }
             float labelX = rect.x + (rect.w - labelWidth * scale) / 2;
             float labelY = rect.y + (rect.h - GetTextHeight(scale)) / 2;
             if (isSelected) {

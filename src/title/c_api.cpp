@@ -82,6 +82,11 @@ extern "C" bool xodk_title_launch(const char *path, const void *data)
     return title::LaunchTitle(path, data);
 }
 
+extern "C" bool xodk_title_launch_with_page(const char *xbe_path, uint32_t launch_data_type, uint32_t title_id, const void *launch_data, size_t size)
+{
+    return title::LaunchTitle(xbe_path, title::LaunchPage{launch_data_type, title_id, launch_data, size});
+}
+
 extern "C" void xodk_title_launch_dashboard(xodk_title_dashboard_page page)
 {
     title::LaunchDashboard(static_cast<title::DashboardPage>(page));

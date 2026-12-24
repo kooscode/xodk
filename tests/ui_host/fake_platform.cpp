@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // What XODK UI calls outside itself (the canvas, the gamepad events, the video encoder, debug output, the profiler),
-// faked for tests/ui_host on the build machine: nothing is drawn, text is 8 units a character and 8 tall, the logical
-// screen is 854 x 480, no controller is plugged in, and nothing is recording.
+// faked for tests/ui_host on the build machine: nothing is drawn, text is 8 units a character and 8 tall in the
+// built-in fonts and 16 by 16 in any other font (a loaded one), the logical screen is 854 x 480, no controller is
+// plugged in, and nothing is recording.
 
 #include <cstdarg>
 #include <cstdio>
@@ -28,6 +29,11 @@ int logicalHeight = 480;
 }  // namespace
 
 bool Open()
+{
+    return true;
+}
+
+bool Open(const OpenSettings &)
 {
     return true;
 }
@@ -116,18 +122,28 @@ void DrawTexture(const Texture *, const Rect &, Colour, Blend)
 {
 }
 
+int GetTextureWidth(const Texture *)
+{
+    return 64;
+}
+
+int GetTextureHeight(const Texture *)
+{
+    return 64;
+}
+
 void DrawText(float, float, Colour, const char *, Font)
 {
 }
 
-float GetFontHeight(Font)
+float GetFontHeight(Font font)
 {
-    return 8;
+    return static_cast<int>(font) >= FONT_COUNT ? 16 : 8;
 }
 
-float MeasureText(const char *text, Font)
+float MeasureText(const char *text, Font font)
 {
-    return 8.0f * static_cast<float>(ui::CountCharacters(text));
+    return GetFontHeight(font) * static_cast<float>(ui::CountCharacters(text));
 }
 
 FrameStatistics GetFrameStatistics()

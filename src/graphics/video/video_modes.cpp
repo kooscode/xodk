@@ -276,6 +276,12 @@ size_t FindMode(size_t first, uint32_t settings, int refreshHz)
     return MODE_COUNT;
 }
 
+// Whether avMode at height lines is progressive: the HD modes but 1080i.
+bool IsProgressiveMode(uint32_t avMode, int height)
+{
+    return (avMode & AV_MODE_HD) != 0 && height != 1080;
+}
+
 ULONG FormatOf(int bitsPerPixel)
 {
     switch (bitsPerPixel) {
@@ -419,7 +425,7 @@ void StartMode(uint32_t avMode, int width, int height, int bitsPerPixel, StartPi
     // The flicker filter blends each line with its neighbours, which only helps interlaced output (480i, 576i, 1080i);
     // on progressive modes (480p, 720p) it only blurs.
     // The kernel may have set the filters itself, so they are sent again.
-    bool progressive = (avMode & AV_MODE_HD) != 0 && height != 1080;
+    bool progressive = IsProgressiveMode(avMode, height);
     flickerSet = false;
     softenSet = false;
     SetFlickerFilter(progressive ? 0 : 5);
@@ -584,6 +590,18 @@ bool SetMode(int width, int height, int bitsPerPixel, int refreshHz, StartPictur
     }
     std::lock_guard locked(releaseLock);
     currentMode = VideoMode{};
+    return false;
+}
+
+bool IsProgressive(const VideoMode &mode)
+{
+    // The first mode of that size in the list, as SetMode takes it.
+    ModeListPosition position;
+    VideoMode listed;
+    while (NextMode(position, mode.bitsPerPixel, mode.refreshHz, &listed)) {
+        if (listed.width == mode.width && listed.height == mode.height)
+            return IsProgressiveMode(MODES[position.next - 1].avMode, listed.height);
+    }
     return false;
 }
 

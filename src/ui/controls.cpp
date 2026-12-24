@@ -179,12 +179,15 @@ float DrawChoices(float x, float y, std::initializer_list<std::string_view> labe
 
 void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const BoxButtonOptions &options)
 {
+    // The room a symbol takes before the label.
+    constexpr float SYMBOL_ROOM = 28;
     const Theme &theme = GetTheme();
     RoleFontScope font(theme.ownButtonFont, theme.buttonFont);
     // The label as large as asked, smaller where the button is too narrow for it, shortened past scale 1 (FitText).
     // A menu button (shine) leaves room for its chevron on both sides, so a label is the same size lit or not.
     bool chevron = (options.shine && !theme.hideMenuChevron) || options.chevron;
-    float room = button.w - 16 - (chevron ? 36 : 0);
+    bool symbol = options.symbol != ButtonShape::LETTER;
+    float room = button.w - 16 - (chevron ? 36 : 0) - (symbol ? SYMBOL_ROOM : 0);
     float wanted = options.textScale > 0 ? options.textScale : 2.0f;
     float scale = FitScale(label, room, wanted, 1);
     static std::string shortened;
@@ -194,6 +197,12 @@ void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const B
     float labelY = button.y + (button.h - GetTextHeight(scale)) / 2;
     float radius = theme.buttonRadius + 2;
     float size = GetTextHeight(scale);
+    // The symbol before the label, as tall as its capitals: the two are centred together.
+    auto drawSymbol = [&](Colour colour) {
+        DrawButtonShape(options.symbol, labelX - SYMBOL_ROOM / 2 - 2, labelY + size / 2, std::min(size * 0.8f, SYMBOL_ROOM - 8), colour);
+    };
+    if (symbol)
+        labelX += SYMBOL_ROOM / 2;
     // The chevron before the label: always with chevron, while lit with shine.
     auto drawChevron = [&](Colour colour) {
         FillPolygon({{labelX - 30, labelY + 1}, {labelX - 12, labelY + size / 2}, {labelX - 30, labelY + size - 1}}, colour, colour);
@@ -208,6 +217,8 @@ void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const B
             drawChevron(theme.accentLight);
         }
         Colour text = theme.buttonText.a > 0 ? theme.buttonText : theme.accentLight;
+        if (symbol)
+            drawSymbol(text);
         DrawGlowingText(labelX, labelY, shown, text, FadeColour(theme.accent, 0.15f), scale);
         return;
     }
@@ -227,7 +238,10 @@ void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const B
     }
     if (chevron)
         drawChevron(theme.accentDeep);
-    DrawText(labelX, labelY, shown, theme.litButtonText.a > 0 ? theme.litButtonText : theme.textOnAccent, scale);
+    Colour litText = theme.litButtonText.a > 0 ? theme.litButtonText : theme.textOnAccent;
+    if (symbol)
+        drawSymbol(litText);
+    DrawText(labelX, labelY, shown, litText, scale);
 }
 
 void DrawProgressBar(const Rect &bar, float fraction, bool warning)
@@ -242,6 +256,19 @@ void DrawProgressBar(const Rect &bar, float fraction, bool warning)
         Colour bottom = warning ? MixColours(theme.warning, MakeColour(0x000000), 0.35f) : theme.accentDark;
         FillRounded(Rect{bar.x, bar.y, filled, bar.h}, radius, top, bottom);
     }
+}
+
+void DrawSweepBar(const Rect &bar)
+{
+    const Theme &theme = GetTheme();
+    DrawProgressBar(bar, 0);
+    // A band a quarter of the bar wide crossing it on the frame's time, cut at the bar's ends.
+    float band = bar.w / 4;
+    float position = std::fmod(GetTime() * 0.8f, 1.0f) * (bar.w + band) - band;
+    float left = std::max(bar.x, bar.x + position);
+    float right = std::min(bar.x + bar.w, bar.x + position + band);
+    if (right - left >= bar.h)
+        FillRounded(Rect{left, bar.y, right - left, bar.h}, bar.h / 2, theme.accentLight, theme.accentDark);
 }
 
 float MeasureBadge(std::string_view text)

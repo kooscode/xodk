@@ -36,6 +36,7 @@ static_assert(sizeof(xodk_ui_surface) == sizeof(ui::Surface) && sizeof(xodk_ui_s
 static_assert(sizeof(xodk_ui_rect) == sizeof(ui::Rect));
 static_assert(XODK_UI_BACKGROUND_PICTURE == static_cast<int>(ui::Background::PICTURE));
 static_assert(XODK_UI_ANSWER_CANCEL == static_cast<int>(ui::DialogAnswer::CANCEL));
+static_assert(XODK_UI_ANSWER_ALTERNATIVE == static_cast<int>(ui::DialogAnswer::ALTERNATIVE));
 static_assert(sizeof(xodk_ui_panel) == sizeof(ui::Panel) && offsetof(xodk_ui_panel, bottom) == offsetof(ui::Panel, bottom));
 static_assert(sizeof(xodk_ui_tabs_state) == sizeof(ui::TabsState));
 static_assert(sizeof(xodk_ui_form_state) == sizeof(ui::FormState) && offsetof(xodk_ui_form_state, list) == offsetof(ui::FormState, list));
@@ -51,9 +52,13 @@ static_assert(XODK_UI_DIRECTION_RIGHT == static_cast<int>(ui::Direction::RIGHT) 
 static_assert(XODK_UI_SHAPE_CROSS == static_cast<int>(ui::ButtonShape::CROSS));
 static_assert(XODK_UI_SHAPE_LEFT == static_cast<int>(ui::ButtonShape::LEFT));
 static_assert(XODK_UI_SHAPE_UP_DOWN == static_cast<int>(ui::ButtonShape::UP_DOWN));
+static_assert(XODK_UI_SHAPE_PLAY == static_cast<int>(ui::ButtonShape::PLAY));
+static_assert(XODK_UI_SHAPE_REPEAT == static_cast<int>(ui::ButtonShape::REPEAT));
 static_assert(XODK_UI_TREE_ICON_FILE == static_cast<int>(ui::TreeIcon::FILE));
 static_assert(XODK_UI_LAMP_FAILED == static_cast<int>(ui::Lamp::FAILED));
 static_assert(sizeof(xodk_ui_keyboard_state) == sizeof(ui::KeyboardState) && offsetof(xodk_ui_keyboard_state, shifted) == offsetof(ui::KeyboardState, shifted));
+static_assert(offsetof(xodk_ui_keyboard_state, enter_label) == offsetof(ui::KeyboardState, enterLabel));
+static_assert(XODK_UI_KEYBOARD_ALPHANUMERIC == static_cast<int>(ui::KeyboardLayout::ALPHANUMERIC));
 static_assert(XODK_UI_KEYBOARD_IPV4 == static_cast<int>(ui::KeyboardLayout::IPV4) && XODK_UI_KEYBOARD_CANCEL == static_cast<int>(ui::KeyboardResult::CANCEL));
 static_assert(XODK_UI_DIALOG_WARNING == static_cast<int>(ui::DialogKind::WARNING));
 static_assert(XODK_UI_HEADING_HEIGHT == ui::HEADING_HEIGHT && XODK_UI_TAB_HEIGHT == ui::TAB_HEIGHT && XODK_UI_TREE_ROW_HEIGHT == ui::TREE_ROW_HEIGHT);
@@ -189,6 +194,12 @@ extern "C" bool xodk_ui_open_waiting(const xodk_ui_theme *theme, bool wait_for_p
     return ui::Open(theme != nullptr ? *reinterpret_cast<const ui::Theme *>(theme) : ui::PlainTheme(), wait_for_pads);
 }
 
+extern "C" bool xodk_ui_open_with_settings(const xodk_ui_theme *theme, bool wait_for_pads, const xodk_canvas_open_settings *settings)
+{
+    return ui::Open(theme != nullptr ? *reinterpret_cast<const ui::Theme *>(theme) : ui::PlainTheme(), wait_for_pads,
+                    *reinterpret_cast<const graphics::canvas::OpenSettings *>(settings));
+}
+
 extern "C" void xodk_ui_close(void)
 {
     ui::Close();
@@ -315,6 +326,19 @@ extern "C" void xodk_ui_fill_rounded_top(xodk_ui_rect rect, float radius, xodk_u
     ui::FillRoundedTop(ToRect(rect), radius, ToColour(top), ToColour(bottom), ToBlend(blend));
 }
 
+extern "C" void xodk_ui_draw_rounded_texture(const xodk_canvas_texture *texture, xodk_ui_rect rect, float radius, xodk_ui_colour colour,
+                                             xodk_canvas_blend blend)
+{
+    ui::DrawRoundedTexture(reinterpret_cast<const graphics::canvas::Texture *>(texture), ToRect(rect), radius, ToColour(colour), ToBlend(blend));
+}
+
+extern "C" void xodk_ui_draw_rounded_texture_region(const xodk_canvas_texture *texture, xodk_ui_rect rect, float radius, xodk_ui_rect source,
+                                                    xodk_ui_colour colour, xodk_canvas_blend blend)
+{
+    ui::DrawRoundedTexture(reinterpret_cast<const graphics::canvas::Texture *>(texture), ToRect(rect), radius, ToRect(source), ToColour(colour),
+                           ToBlend(blend));
+}
+
 extern "C" void xodk_ui_draw_glow(xodk_ui_rect rect, float radius, xodk_ui_colour colour, float spread)
 {
     ui::DrawGlow(ToRect(rect), radius, ToColour(colour), spread);
@@ -328,6 +352,16 @@ extern "C" void xodk_ui_fill_circle(float centre_x, float centre_y, float radius
 extern "C" void xodk_ui_stroke_circle(float centre_x, float centre_y, float radius, float width, xodk_ui_colour colour, xodk_canvas_blend blend)
 {
     ui::StrokeCircle(centre_x, centre_y, radius, width, ToColour(colour), ToBlend(blend));
+}
+
+extern "C" void xodk_ui_draw_star(float centre_x, float centre_y, float outer_radius, float inner_radius, xodk_ui_colour colour, xodk_canvas_blend blend)
+{
+    ui::DrawStar(centre_x, centre_y, outer_radius, inner_radius, ToColour(colour), ToBlend(blend));
+}
+
+extern "C" void xodk_ui_draw_spinner(float centre_x, float centre_y, float radius, xodk_ui_colour colour)
+{
+    ui::DrawSpinner(centre_x, centre_y, radius, ToColour(colour));
 }
 
 // --- Text
@@ -417,6 +451,16 @@ extern "C" xodk_ui_button_glyph xodk_ui_arrow_glyph(xodk_ui_button_shape arrows)
     return FromGlyph(ui::ArrowGlyph(static_cast<ui::ButtonShape>(arrows)), nullptr);
 }
 
+extern "C" xodk_ui_button_glyph xodk_ui_media_glyph(xodk_ui_button_shape media)
+{
+    return FromGlyph(ui::MediaGlyph(static_cast<ui::ButtonShape>(media)), nullptr);
+}
+
+extern "C" void xodk_ui_draw_button_shape(xodk_ui_button_shape shape, float centre_x, float centre_y, float size, xodk_ui_colour colour)
+{
+    ui::DrawButtonShape(static_cast<ui::ButtonShape>(shape), centre_x, centre_y, size, ToColour(colour));
+}
+
 extern "C" xodk_ui_button_glyph xodk_ui_gamepad_glyph(xodk_gamepad_button button)
 {
     auto gamepadButton = static_cast<input::gamepad::Button>(button);
@@ -495,6 +539,13 @@ extern "C" float xodk_ui_draw_fitted_text(float x, float y, float width, const c
                                           int max_lines)
 {
     return ui::DrawFittedText(x, y, ui::FitText(ToString(text), width, largest, smallest, max_lines), ToColour(colour));
+}
+
+extern "C" float xodk_ui_draw_fitted_text_in_font(float x, float y, float width, const char *text, xodk_ui_colour colour, float largest, float smallest,
+                                                  int max_lines, xodk_canvas_font font)
+{
+    auto textFont = static_cast<ui::Font>(font);
+    return ui::DrawFittedText(x, y, ui::FitText(ToString(text), width, largest, smallest, max_lines, textFont), ToColour(colour), 2, textFont);
 }
 
 extern "C" xodk_ui_panel xodk_ui_draw_panel(xodk_ui_rect rect, float padding)
@@ -708,7 +759,7 @@ extern "C" void xodk_ui_draw_box_button(xodk_ui_rect button, const char *label, 
 {
     ui::BoxButtonOptions converted;
     if (options != nullptr)
-        converted = ui::BoxButtonOptions{options->text_scale, options->shine, options->chevron};
+        converted = ui::BoxButtonOptions{options->text_scale, options->shine, options->chevron, static_cast<ui::ButtonShape>(options->symbol)};
     ui::DrawBoxButton(ToRect(button), ToString(label), lit, converted);
 }
 
@@ -753,6 +804,11 @@ extern "C" float xodk_ui_get_switch_height(void)
 extern "C" void xodk_ui_draw_progress_bar(xodk_ui_rect bar, float fraction, bool warning)
 {
     ui::DrawProgressBar(ToRect(bar), fraction, warning);
+}
+
+extern "C" void xodk_ui_draw_sweep_bar(xodk_ui_rect bar)
+{
+    ui::DrawSweepBar(ToRect(bar));
 }
 
 extern "C" void xodk_ui_draw_warning_sign(float x, float y, float width, xodk_ui_colour colour)
@@ -801,6 +857,8 @@ ui::Dialog ToDialog(const xodk_ui_dialog &dialog)
     converted.showCountdown = dialog.show_countdown;
     converted.closeWithB = !dialog.notice_ignores_b;
     converted.cancellable = dialog.cancellable;
+    converted.alternative = ToString(dialog.alternative);
+    converted.alternativeButton = static_cast<input::gamepad::Button>(dialog.alternative_button);
     if (dialog.has_legend)
         converted.legend = ui::Point{dialog.legend_x, dialog.legend_y};
     for (int index = 0; dialog.close_buttons != nullptr && index < dialog.close_button_count; index++)
@@ -858,6 +916,11 @@ std::optional<ui::Rect> ToArea(const xodk_ui_rect *area)
 extern "C" bool xodk_ui_ask(const xodk_ui_dialog *dialog, xodk_ui_draw_behind behind, void *context, const xodk_ui_rect *area)
 {
     return ui::Ask(ToDialog(*dialog), ToDrawBehind(behind, context), ToArea(area));
+}
+
+extern "C" xodk_ui_dialog_answer xodk_ui_ask_for_answer(const xodk_ui_dialog *dialog, xodk_ui_draw_behind behind, void *context, const xodk_ui_rect *area)
+{
+    return static_cast<xodk_ui_dialog_answer>(ui::AskForAnswer(ToDialog(*dialog), ToDrawBehind(behind, context), ToArea(area)));
 }
 
 extern "C" void xodk_ui_notify(const xodk_ui_dialog *dialog, xodk_ui_draw_behind behind, void *context, const xodk_ui_rect *area)

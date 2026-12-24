@@ -76,6 +76,23 @@ struct Section {
 // no file is there.
 [[nodiscard]] bool LaunchTitle(const char *path, const void *data);
 
+// What LaunchTitle writes into the launch data page for the title it starts, for a dashboard or a launcher that must
+// start a title as another program would have: the two header fields the title started reads back (GetLaunchData gives
+// the type, CopyLaunchPage the whole page with the type in its first four bytes and the title ID in the next four) and
+// the data.
+struct LaunchPage {
+    uint32_t launchDataType;  // the kernel's launch data type: LaunchKind's values, or another the title started knows
+    uint32_t titleId;         // the title ID the page names as the one that launched it
+    const void *data;         // size bytes for the start of the page's data area, the rest of it zero; null for none
+    size_t size;              // at most LAUNCH_DATA_BYTES
+};
+
+// Starts the title at path as LaunchTitle(path, data) does (the same paths, exit steps and quick reboot), with page's
+// launch type and title ID in the launch data page in place of BY_TITLE and the running title's ID. Returns false,
+// with the title still running, when page.size is more than LAUNCH_DATA_BYTES, the path's drive is not mapped or no
+// file is there.
+[[nodiscard]] bool LaunchTitle(const char *path, const LaunchPage &page);
+
 // The same, with a way back: the running title's own path goes with the launch (in the launch data page's spare
 // room, not in data), so the title started can come back to it with ReturnToCaller. For a menu that starts tools.
 [[nodiscard]] bool LaunchTitleAndReturn(const char *path, const void *data);

@@ -96,6 +96,12 @@ enum class StartPicture : uint8_t {
 // the console's); false when there are no more.
 [[nodiscard]] bool NextMode(ModeListPosition &position, int bitsPerPixel, int refreshHz, VideoMode *mode);
 
+// Whether mode (one NextMode listed, or GetMode's) is shown progressively on this console's AV pack and settings: 720p,
+// the VGA modes, and the 480-line modes on the high definition AV pack of an NTSC console with 480p on. False for the
+// interlaced ones (480 lines on every other AV pack, on a PAL console or with 480p off; 1080i) and for a mode the
+// console does not offer.
+[[nodiscard]] bool IsProgressive(const VideoMode &mode);
+
 // The TV encoder's settings word (ENCODER_...).
 [[nodiscard]] uint32_t GetEncoderSettings();
 

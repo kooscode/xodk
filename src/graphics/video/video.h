@@ -65,6 +65,8 @@ bool xodk_video_set_mode(int width, int height, int bits_per_pixel, int refresh_
 bool xodk_video_set_mode_keeping_picture(int width, int height, int bits_per_pixel, int refresh_hz);
 xodk_video_mode xodk_video_get_mode(void);
 bool xodk_video_next_mode(xodk_video_mode_list_position *position, int bits_per_pixel, int refresh_hz, xodk_video_mode *mode);
+// Whether mode is shown progressively on this console's AV pack and settings (video.hpp, IsProgressive).
+bool xodk_video_is_progressive(const xodk_video_mode *mode);
 uint32_t xodk_video_get_encoder_settings(void);
 uint32_t xodk_video_get_av_mode(void);
 uint8_t *xodk_video_get_framebuffer(void);

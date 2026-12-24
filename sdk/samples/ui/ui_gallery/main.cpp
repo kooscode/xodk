@@ -209,7 +209,11 @@ void DrawWidgetsTab(Gallery &gallery, ui::Panel panel)
     x += ui::DrawButtonGlyph(x, panel.y, ui::ShapeGlyph(ui::ButtonShape::TRIANGLE, ui::MakeColour(0x2FB59A))) + 8;
     x += ui::DrawButtonGlyph(x, panel.y, ui::ShapeGlyph(ui::ButtonShape::CIRCLE, ui::MakeColour(0xE5484D))) + 8;
     x += ui::DrawButtonGlyph(x, panel.y, ui::ShapeGlyph(ui::ButtonShape::CROSS, ui::MakeColour(0x5B8DEF))) + 8;
-    ui::DrawButtonGlyph(x, panel.y, ui::ShapeGlyph(ui::ButtonShape::SQUARE, ui::MakeColour(0xD77FC6)));
+    x += ui::DrawButtonGlyph(x, panel.y, ui::ShapeGlyph(ui::ButtonShape::SQUARE, ui::MakeColour(0xD77FC6))) + 24;
+    // A player's transport controls, as pills.
+    for (ui::ButtonShape media : {ui::ButtonShape::PREVIOUS, ui::ButtonShape::REWIND, ui::ButtonShape::PLAY, ui::ButtonShape::PAUSE, ui::ButtonShape::STOP,
+                                  ui::ButtonShape::FAST_FORWARD, ui::ButtonShape::NEXT, ui::ButtonShape::REPEAT})
+        x += ui::DrawButtonGlyph(x, panel.y, ui::MediaGlyph(media)) + 6;
     panel.y += 30;
     ui::DrawPanelSection(panel, "PILLS, SWITCHES AND SELECTORS");
     x = panel.x;
@@ -249,6 +253,9 @@ void DrawWidgetsTab(Gallery &gallery, ui::Panel panel)
     std::array<char, 32> copying{};
     std::snprintf(copying.data(), copying.size(), "COPYING SAVE %d%%", static_cast<int>(progress * 100));
     ui::DrawText(panel.x, panel.y + 16, copying.data(), theme.dimText);
+    ui::DrawSweepBar(ui::Rect{panel.x + 180, panel.y + 17, panel.width - 290, 6});
+    ui::DrawSpinner(panel.x + panel.width - 80, panel.y + 20, 5, theme.accentLight);
+    ui::DrawText(panel.x + panel.width - 68, panel.y + 16, "WORKING", theme.dimText);
     panel.y += 34;
     ui::DrawPanelSection(panel, "SLIDERS");
     target(WidgetFocus::SLIDER) = ui::Rect{panel.x, panel.y, panel.width - 60, 12};

@@ -6,7 +6,7 @@ controllers as **gamepad button events**, so a title that uses them needs neithe
 
 | Layer | Header | What it is |
 |---|---|---|
-| canvas | `<xodk/graphics/canvas.hpp>`, namespace `xodk::graphics::canvas` | triangles, rectangles, lines, textures, text in the Modern DOS 8 x 8 and 8 x 16 fonts, a clip rectangle, a logical size stretched over 480p or 720p |
+| canvas | `<xodk/graphics/canvas.hpp>`, namespace `xodk::graphics::canvas` | triangles, rectangles, lines, textures, text in the Modern DOS 8 x 8 and 8 x 16 fonts, a clip rectangle, a logical size stretched over 480i, 480p or 720p |
 | gamepad events | `<xodk/input/gamepad.hpp>`, namespace `xodk::input::gamepad` | each press and release of any controller's buttons, oldest first |
 | widgets | `<xodk/ui/ui.hpp>`, namespace `xodk::ui` | a theme, shapes and text, buttons and hints, panels, tabs, lists, trees, controls, dialogs, text boxes, the on-screen keyboard and toasts |
 
@@ -102,6 +102,57 @@ int main()
 The order every frame: take the events, `ui::BeginFrame()`, draw back to front, `ui::EndFrame()`. EndFrame waits for the
 vertical blank, so the loop runs at the TV's rate (60 Hz) without a timer. `ui::GetScreenArea()` is the whole screen in
 logical units (854 or 640 wide, 480 tall): lay out from it, never from the output's size.
+
+## The video mode
+
+`ui::Open()` and `canvas::Open()` take 1280 x 720 when the console offers it, else 640 x 480. A title that wants
+another choice (a dashboard with a video settings page) names the modes it prefers, in order; the first one the console
+offers is set, and when none is, the default choice applies:
+
+```cpp
+namespace canvas = xodk::graphics::canvas;
+
+ui::Open(theme, true, {.preferredModes = {canvas::OutputMode::MODE_480P, canvas::OutputMode::MODE_720P}});
+// the canvas alone: canvas::Open(canvas::OpenSettings{.preferredModes = {canvas::OutputMode::MODE_480P}});
+```
+
+| Mode | Output | The console offers it | `ui::GetScreenArea()` | The canvas's logical size until `SetLogicalSize` |
+|---|---|---|---|---|
+| `MODE_720P` | 1280 x 720, progressive | high definition AV pack, 720p on in the console's settings | 854 x 480 | 1280 x 720 |
+| `MODE_480P` | 640 x 480, progressive | high definition AV pack on an NTSC console with 480p on; the VGA pack | 640 x 480; 854 x 480 with widescreen on | 640 x 480 |
+| `MODE_480I` | 640 x 480, interlaced | every other AV pack, and the high definition one with 480p off | 640 x 480; 854 x 480 with widescreen on | 640 x 480 |
+
+- A console offers its 640 x 480 mode either progressive or interlaced, never both: the AV pack and the console's
+  settings decide, so a list names both to mean "480 lines". `video::NextMode` lists what the console offers, and
+  after opening `video::GetMode()` and `video::IsProgressive(video::GetMode())` tell what was set.
+- The console's widescreen setting changes no mode. With it on, the TV stretches the 640 x 480 picture to 16:9, so the
+  widgets lay out 854 x 480 units squeezed into the 640 pixels and come out with the right shapes. The canvas alone
+  keeps the mode's size as its logical size; a title drawing with it does the same with `canvas::SetLogicalSize(854, 480)`
+  when `video::GetEncoderSettings()` has `video::ENCODER_WIDESCREEN`.
+- To change the mode while the title runs: `ui::Close()` (or `canvas::Close()`), then open again with the new list.
+  Fonts and textures made on the canvas are freed by the close; load them again.
+
+## Overscan
+
+A TV may cut off the picture's edges. `canvas::SetOutputInsets(left, top, right, bottom)` keeps everything the canvas
+and the widgets draw inside the output minus those pixels at each edge; the rest of the output is black:
+
+```cpp
+ui::Open(theme);
+if (!canvas::SetOutputInsets(40, 30, 40, 30))    // output pixels: of 1280 x 720 at 720p, of 640 x 480 at 480 lines
+    ...                                          // refused: negative, or no area left
+```
+
+- The logical size does not change (`ui::GetScreenArea()` is still 854 or 640 x 480 units), so a layout needs no
+  change: a unit is just fewer pixels. Clip rectangles, the offset and scroll views follow.
+- It can change from frame to frame, so a settings page adjusts it while it shows: call it before the frame's first
+  draw (before `ui::BeginFrame`). `canvas::GetOutputInsets()` reads it back; `ui::Open` starts with none.
+- The built-in fonts are drawn again at the new size of a unit. A loaded font keeps the pixels it was loaded at and
+  is scaled, slightly softer: set the insets before loading fonts, or load them again once the user has chosen.
+- The insets are in the pixels of the mode that is set: scale them when the mode changes (40 pixels at 720p are 20 at
+  640 x 480).
+- The black outside costs one draw of 16 vertices a frame. In an overlay (`ui::OpenOverlay`) the widgets keep inside
+  the insets and the outside is the title's own frame.
 
 ## Over an OpenGL or SDL frame
 
@@ -275,6 +326,7 @@ Lay a screen out from its area, not from coordinates, so it fits 854 and 640 uni
 | `ui::CentreIn(row, height)` | the top that centres something `height` tall in the row: `ui::GetTextHeight()`, `ui::GetSwitchHeight()`, `ui::GetSelectorHeight()` |
 | `ui::Inset(rect, by)` | the rectangle with `by` off each side |
 | `ui::FitText(text, width, largest, smallest, maxLines)`, `ui::DrawFittedText`, `ui::DrawFittedTextCentred`, `ui::MeasureFittedHeight` | text fitted to a width the way every widget fits its labels: on one line at the largest whole scale that fits, else wrapped at `smallest` into `maxLines`, the last line shortened with ".." |
+| `ui::FitText(text, width, largest, smallest, maxLines, font)`, `ui::FitScale`, `ui::DrawFittedText`, `ui::DrawFittedTextCentred`, `ui::MeasureFittedHeight`, `ui::ShortenToWidth`, `ui::WrapToWidth` and `ui::GetTextHeight` with a `font` last | the same in a font other than the theme's (a caption or a heading in another loaded size): measured, wrapped and shortened by that font's widths; draw a fitted text in the font it was fitted in |
 
 ```cpp
 ui::Stack rows(ui::Inset(panel.rect, 16), 0);
@@ -380,6 +432,7 @@ A `ui::ButtonGlyph` is a button as a legend shows it:
 | `ui::PillGlyph("LT RT")` | a grey pill with any name |
 | `ui::RoundGlyph("1", colour)` | a round button in any colour with a letter or digit |
 | `ui::ShapeGlyph(ui::ButtonShape::TRIANGLE, colour)` | a round button with a shape: `TRIANGLE`, `CIRCLE`, `SQUARE`, `CROSS`, or an arrow |
+| `ui::MediaGlyph(ui::ButtonShape::PLAY)` | a grey pill with a player's transport control: `PLAY`, `PAUSE`, `STOP`, `PREVIOUS`, `NEXT`, `REWIND`, `FAST_FORWARD`, `REPEAT`; `ui::ShapeGlyph` draws them on a round button, `ui::DrawButtonShape(shape, centreX, centreY, size, colour)` alone, and a box button takes one before its label (`ui::DrawBoxButton(rect, "PLAY", lit, {.symbol = ui::ButtonShape::PLAY})`) |
 | `ui::ArrowGlyph(ui::ButtonShape::LEFT_RIGHT)` | a grey pill with the D-pad's arrows: `LEFT`, `RIGHT`, `UP`, `DOWN`, `LEFT_RIGHT`, `UP_DOWN` (a "<> TRAINER" hint) |
 
 `ui::DrawButtonGlyph(x, y, glyph, size)` draws one (18 units tall unless `size` says otherwise) and returns its width. A
@@ -440,8 +493,10 @@ ui::DrawMenu(ui::Rect{0, 180, screen.w, 240}, {"START", "OPTIONS", "QUIT"}, menu
 Pass `event.repeat` as `PressMenu`'s last argument: a held direction then stops at the first and last items, and only a
 fresh press wraps round. A menu's labels share one size, the largest that fits the widest in its button.
 
-`gamepad::GetButtonKind(button)` tells a digital button from a trigger or a stick direction (a resting stick that drifts
-should not skip a video). `gamepad::Start(false)` returns at once and the pads arrive as they are found; `ui::Open`
+`gamepad::IsHeld(button)` and `gamepad::GetHeldButtons()` (a bit a button, `gamepad::MakeButtonMask`; both also
+take a controller port) say what is held now, from the pads' newest reports: for chords, and for a button held while
+the title starts, before any event was read. `gamepad::GetButtonKind(button)` tells a digital button from a trigger
+or a stick direction (a resting stick that drifts should not skip a video). `gamepad::Start(false)` returns at once and the pads arrive as they are found; `ui::Open`
 waits for them (1.8 s to the first frame on a 1.6 with a pad), and `ui::Open(theme, false)` does not: the first frame
 comes after 0.1 s, and the frames that set up the pads stall about 0.4 s each, so a launcher opens that way behind a
 splash that can take it.
@@ -508,6 +563,10 @@ and passed by. `samples/ui/ui_settings` is four forms under tabs.
 | `ui::DrawSlider(track, fraction, highlighted, usable)` | a slider: a groove filled in the accent up to fraction (0 to 1) and a knob there, ringed when highlighted |
 | `ui::DrawSelector(x, y, text, previous, next, colour)` | a value between arrows ("< 2 OF 8 >"), each arrow lit while there is a value that way; in `colour` when given (a warning in amber), else the accent; returns its width; `ui::MeasureSelector(text)` and `ui::GetSelectorHeight()` give its size first |
 | `ui::DrawProgressBar(rect, fraction, warning)` | a progress bar or a meter, amber when `warning` |
+| `ui::DrawRoundedTexture(texture, rect, radius, colour, blend)`, `ui::DrawRoundedTexture(texture, rect, radius, source, colour, blend)` | a picture with its corners cut as a rounded panel's: cover art, avatars; one draw. With `source` (texels), only that part of the picture, so a cover is cropped to fill a box of another shape |
+| `ui::DrawStar(centreX, centreY, outerRadius, innerRadius, colour)` | a star of five points, one up, for ratings and favourites; an inner radius of 0.4 of the outer is the usual star; one draw |
+| `ui::DrawSweepBar(rect)` | a progress bar for work of unknown length: the band a WAIT dialog's `sweep` shows, sweeping across the bar; no state |
+| `ui::DrawSpinner(centreX, centreY, radius, colour)` | a busy spinner for work of unknown length: an arc turning once a second on the frame's time, one draw, no state |
 | `ui::DrawWarningSign(x, y, width, colour)` | a triangle with a "!" |
 | `ui::DrawBadge(x, y, text, colour)` | a tag on a small plate (DEFAULT, ACTIVE, NEW); returns its width; `ui::MeasureBadge(text)` gives it first, to place a badge by its right end |
 | `ui::DrawCheckBox(x, y, label, checked, highlighted, usable, labelColour)` | a check box and its label (in labelColour when given); returns the x after it |
@@ -529,12 +588,17 @@ A title shown is never cut: a long one is drawn smaller, down to scale 1, then o
 what it holds. "\n" in the detail starts a new line. `detailRuns` (text runs, below) takes the detail's place where words need styles of their own (a save's
 name in the accent).
 
+**A third answer:** a QUESTION or WARNING with `dialog.alternative = "DON'T SAVE"` shows a third hint between the
+other two and answers `DialogAnswer::ALTERNATIVE` on X (`dialog.alternativeButton = Button::Y` for Y); B still
+cancels. Its label is translated as the other dialog words are.
+
 **Answering:** in a title's own loop, `ui::PressDialog(dialog, button)` gives the answer a press makes (`CONFIRM`,
-`CANCEL` or `NONE`), so every dialog takes the same buttons. Or let the dialog own the frames until it is answered:
+`CANCEL`, `ALTERNATIVE` or `NONE`), so every dialog takes the same buttons. Or let the dialog own the frames until it is answered:
 
 | Call | Shows | Returns |
 |---|---|---|
 | `ui::Ask(dialog, behind)` | a QUESTION or WARNING | true when confirmed |
+| `ui::AskForAnswer(dialog, behind)` | the same | the answer: `CONFIRM`, `CANCEL` or `ALTERNATIVE` |
 | `ui::Notify(dialog, behind)` | a NOTICE | when it is closed |
 | `ui::Wait(dialog, step, behind)` | a WAIT, until `step(dialog)` returns true; `step` runs once a frame and may set `dialog.progress` or `dialog.body` | when the work is done |
 
@@ -567,10 +631,12 @@ the same keys with SDL or with the widgets:
 | `URL` | : / . - beside the letters, "https://" and ".com" |
 | `NUMBER` | a keypad of digits |
 | `IPV4` | a keypad of digits with a dot |
+| `ALPHANUMERIC` | letters and digits only, capitals with shift: no punctuation and no space, on the keys or on X (codes, account names) |
 
 While the keyboard is open, give it every button press: the D-pad or the left stick moves over the keys, A presses the
 selected key, B deletes, X types a space (a dot on the address layouts), Y shifts, START enters, BACK cancels, the
-triggers move the caret.
+triggers move the caret. `keyboard.enterLabel = "SIGN IN"` puts the title's own word on the enter key and in START's
+hint in place of ENTER (translated as the keyboard's other words are; the key keeps its width, so keep it short).
 
 ```cpp
 ui::TextBoxState name{"", 0, 24};          // at most 24 bytes
@@ -612,10 +678,17 @@ when something happens, `ui::DrawToast(toast, centreX, y)` every frame (it draws
 ### Shapes and text
 
 For a title's own pieces in the same style: `FillDown`, `FillAcross`, `FillCorners`, `FillPolygon` (convex), `FillBand`
-(an outline of any shape), `FillRounded`, `FillRoundedTop`, `StrokeRounded`, `FillCircle`, `StrokeCircle`, `DrawGlow`;
+(an outline of any shape), `FillRounded`, `FillRoundedTop`, `StrokeRounded`, `FillCircle`, `StrokeCircle`, `DrawStar`, `DrawGlow`;
 `DrawText`, `DrawTextInFont`, `DrawShadowedText`, `DrawGlowingText`, `DrawSlantedText`, `MeasureText`, `GetTextHeight`,
 `ShortenText`, `WrapText`, `UpperCase`; `MakeColour`, `FadeColour`, `MixColours`, `SmoothStep`, `Approach`. Textures
-(a logo) are the canvas's: `canvas::CreateTexture` from 0xAARRGGBB pixels, `canvas::DrawTexture`. Pictures kept as DDS
+(a logo) are the canvas's: `canvas::CreateTexture` from 0xAARRGGBB pixels, `canvas::DrawTexture`, or
+`canvas::DrawTextureRegion` for a part of one (a source rectangle in texels; `canvas::GetTextureWidth` and
+`GetTextureHeight` give its size). A grid of small squares that must stay sharp and even (a QR code) is filled with
+`canvas::FillRectsSnapped`, which puts each rectangle on whole output pixels, at a pitch of whole pixels taken from
+`canvas::GetPixelsPerLogicalUnit()`: at 854 units over 640 pixels a unit is 0.75 pixel, and plain fills of equal
+squares come out 3 and 4 pixels wide in turn. `canvas::ReadFrame(pixels, width, height)` copies the frame on screen
+(the one the last `Present` or `ui::EndFrame` showed) as 0xAARRGGBB for a screenshot; the read is slow, so not every
+frame. Pictures kept as DDS
 files stay compressed on the GPU with `canvas::CreateCompressedTexture` (from `image::LoadDDS`; sides that are powers of
 two): a 256 x 256 DXT1 picture takes 32 KB against 256 KB as pixels, and draws like any other canvas texture. A compressed
 texture repeats past its edges after `canvas::SetTextureWrap(texture, canvas::Wrap::REPEAT)`, so a noise picture rolls
@@ -633,7 +706,9 @@ ui::DrawRuns(x, y, {{"SLOT 1", theme.accentPale}, {", 49 BYTES", theme.dimText}}
 
 `ui::PlayLaunch("STARTING " + name)` plays XODK Dash's launch animation (a flash, the line, a fade to black) and
 returns; then `xodk::title::LaunchTitle` starts the title from the black frame it left. `ui::PlayLaunch(text, detail)`
-adds smaller lines under the text that stand with it to the end ("THE SETTINGS COULD NOT BE SAVED").
+adds smaller lines under the text that stand with it to the end ("THE SETTINGS COULD NOT BE SAVED"). A dashboard
+that sets the launch type and the launching title's ID itself passes a `title::LaunchPage` in place of the data
+([`system.md`](system.md), "Starting a title with a way back").
 
 A title started in place of another (a menu shown before a title starts) hands that title's launch on unchanged:
 `xodk::title::CopyLaunchPage()` at its start, `xodk::title::RelaunchWithPage(page)` when it is done

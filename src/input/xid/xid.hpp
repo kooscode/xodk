@@ -137,6 +137,10 @@ void RegisterDriver();
 // The controller port (1 to 4) the device is plugged into, through any hubs; 0 when it cannot be told.
 [[nodiscard]] int GetPort(const Device *device);
 
+// A game controller is asked for its input report when it is found, so the first report is there at once and shows
+// what the pad holds then (a button held since before the title started); the reports after it come as the pad sends
+// them.
+//
 // Copies the device's newest input report into buffer (size bytes at most) if one came since the last call, and keeps a
 // read of the next report running. Returns the report's length, or 0 when no new report came.
 [[nodiscard]] size_t TakeReport(Device *device, void *buffer, size_t size);

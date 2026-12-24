@@ -20,7 +20,10 @@ Each was learned on a console or in a screenshot.
 1. **Pick the mode.** A screen of its own (a tool, a launcher, a start screen): `ui::Open(theme)`, input from the
    gamepad events (`gamepad::NextButtonEvent`); it waits up to 2 s for the pads plugged in, and `ui::Open(theme, false)`
    shows the first frame at once, the pads set up during the next frames (stalls of about 0.4 s a pad, PERFORMANCE.md
-   section 3). Menus, options, a pause screen or a HUD over a 3D scene:
+   section 3). It opens at 720p when the console offers it, else 640 x 480; a title that must choose passes its
+   preferred modes, `ui::Open(theme, true, {.preferredModes = {canvas::OutputMode::MODE_480P}})` (`docs/ui.md`, "The
+   video mode"), and `canvas::SetOutputInsets` keeps the whole screen inside a TV's visible area ("Overscan").
+   Menus, options, a pause screen or a HUD over a 3D scene:
    `ui::OpenOverlay(theme)` after the window; the title keeps SDL's input, draws its whole scene first, then
    `ui::BeginFrame()`, the widgets, `ui::EndFrame()`, then its own swap (SDL's renderer: `SDL_FlushRenderer` before
    `BeginFrame`). Over a multisampled window it works the same. `ui::Ask`, `Notify`, `Wait` and `Screen` run frames of

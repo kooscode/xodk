@@ -164,6 +164,33 @@ int main()
     xodk_canvas_texture *fromC = xodk_canvas_create_compressed_texture(&view);
     Report(fromC != nullptr, "the C interface creates the texture", "");
     xodk_canvas_destroy_texture(fromC);
+
+    // A texture of pixels takes new pixels, whole or in an area, also in the middle of a frame that drew with the old
+    // ones; a compressed texture and an area past the edge are refused.
+    if (plain != nullptr) {
+        float scale = static_cast<float>(gpu::GetFramebufferHeight()) / canvas::GetLogicalHeight();
+        std::vector<uint32_t> blue(40 * 40, BLUE);
+        std::vector<uint32_t> green(16 * 16, GREEN);
+        Report(canvas::UpdateTexture(plain, blue.data()), "a texture of pixels takes new pixels", "");
+        BeginPicture();
+        canvas::DrawTexture(plain, canvas::Rect{100, 100, 40, 40}, WHITE, canvas::Blend::NONE);
+        ShowAndCheck(static_cast<int>(110 * scale), static_cast<int>(110 * scale), BLUE, "the new pixels are drawn");
+        BeginPicture();
+        canvas::DrawTexture(plain, canvas::Rect{100, 100, 40, 40}, WHITE, canvas::Blend::NONE);
+        Report(canvas::UpdateTextureArea(plain, 20, 20, 16, 16, green.data()), "an area takes new pixels in the middle of a frame", "");
+        canvas::DrawTexture(plain, canvas::Rect{200, 100, 40, 40}, WHITE, canvas::Blend::NONE);
+        canvas::Present();
+        gpu::WaitForIdle();
+        BeginPicture();
+        canvas::DrawTexture(plain, canvas::Rect{100, 100, 40, 40}, WHITE, canvas::Blend::NONE);
+        ShowAndCheck(static_cast<int>(128 * scale), static_cast<int>(128 * scale), GREEN, "the area's pixels are drawn");
+        BeginPicture();
+        canvas::DrawTexture(plain, canvas::Rect{100, 100, 40, 40}, WHITE, canvas::Blend::NONE);
+        ShowAndCheck(static_cast<int>(110 * scale), static_cast<int>(110 * scale), BLUE, "the pixels outside the area stay");
+        Report(!canvas::UpdateTextureArea(plain, 30, 30, 16, 16, green.data()), "an area past the edge is refused", "");
+        Report(texture == nullptr || !canvas::UpdateTexture(texture, blue.data()), "a compressed texture is refused", "");
+        Report(xodk_canvas_update_texture(reinterpret_cast<xodk_canvas_texture *>(plain), blue.data()), "the C interface updates a texture", "");
+    }
     canvas::DestroyTexture(texture);
     canvas::DestroyTexture(plain);
 

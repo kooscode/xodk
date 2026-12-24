@@ -6,9 +6,10 @@ ui_gallery
 Every one of XODK's widgets (`<xodk/ui/ui.hpp>`, [`docs/ui.md`](../../../docs/ui.md)) on one screen, in the plain theme,
 drawn on the canvas and read with gamepad button events: no SDL and no OpenGL.
 - **Left:** a panel with a heading, four status lamps (on, waiting, failed, off), a divider, a section and two meters.
-- **WIDGETS tab:** round buttons with letters (the controller's A, B, X, Y, BLACK, WHITE) and with shapes, a larger one,
-  pills, arrow pills, switches, a selector, radio buttons, choices, box buttons, a progress bar and a slider, in a scroll
-  view (`ui::BeginScroll`) that keeps the focused control in view. The D-pad moves the focus to the nearest control
+- **WIDGETS tab:** round buttons with letters (the controller's A, B, X, Y, BLACK, WHITE) and with shapes, a player's
+  transport controls as pills, a larger one,
+  pills, arrow pills, switches, a selector, radio buttons, choices, box buttons, a progress bar, a sweeping bar and a
+  busy spinner for work of unknown length, and a slider, in a scroll view (`ui::BeginScroll`) that keeps the focused control in view. The D-pad moves the focus to the nearest control
   that way (`ui::PressFocus`); the selector shows it with `ui::DrawFocusRing`.
 - **TREE tab:** a tree of folders and files that open and close, with notes and sizes.
 - **DIALOGS tab:** the four dialog kinds: a question, a notice, a wait and a destructive question.

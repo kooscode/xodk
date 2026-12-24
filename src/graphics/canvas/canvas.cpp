@@ -152,6 +152,11 @@ struct State {
     bool frameResolved = false;  // an overlay's frame: the other client's frame put into the back buffer (gpu::ResolveFrame)
     int outputWidth = 0;
     int outputHeight = 0;
+    // The logical size (the output's until SetLogicalSize), the output pixels left out at each edge (SetOutputInsets),
+    // and the pixels a logical unit takes in the rectangle between them, which the logical size is stretched over.
+    float logicalWidth = 0;
+    float logicalHeight = 0;
+    OutputInsets insets{};
     float logicalScaleX = 1.0f;
     float logicalScaleY = 1.0f;
     float renderScale = 1.0f;
@@ -395,15 +400,18 @@ void PushScissor(int x, int y, int width, int height)
         .Method(NV097_SET_WINDOW_CLIP_VERTICAL, (static_cast<uint32_t>(y + height - 1) << 16) | static_cast<uint32_t>(y));
 }
 
-// The screen cut by the clip rectangle. The hardware has no empty scissor, so draws are skipped while it is empty.
+// The output inside the insets, cut by the clip rectangle. The hardware has no empty scissor, so draws are skipped
+// while it is empty.
 void PushCurrentScissor()
 {
-    ClipRect rectangle{0, 0, state.outputWidth, state.outputHeight};
+    ClipRect area{state.insets.left, state.insets.top, state.outputWidth - state.insets.left - state.insets.right,
+                  state.outputHeight - state.insets.top - state.insets.bottom};
+    ClipRect rectangle = area;
     if (state.clipEnabled) {
-        int left = std::max(0, state.pixelClip.x);
-        int top = std::max(0, state.pixelClip.y);
-        int right = std::min(state.outputWidth, state.pixelClip.x + state.pixelClip.w);
-        int bottom = std::min(state.outputHeight, state.pixelClip.y + state.pixelClip.h);
+        int left = std::max(area.x, state.pixelClip.x);
+        int top = std::max(area.y, state.pixelClip.y);
+        int right = std::min(area.x + area.w, state.pixelClip.x + state.pixelClip.w);
+        int bottom = std::min(area.y + area.h, state.pixelClip.y + state.pixelClip.h);
         rectangle = ClipRect{left, top, std::max(0, right - left), std::max(0, bottom - top)};
         if (state.pixelClip.w <= 0 || state.pixelClip.h <= 0)
             rectangle = ClipRect{0, 0, 0, 0};
@@ -413,13 +421,13 @@ void PushCurrentScissor()
         PushScissor(rectangle.x, rectangle.y, rectangle.w, rectangle.h);
 }
 
-// The clip rectangle in pixels, as SDL's UpdatePixelClipRect takes it.
+// The clip rectangle in output pixels: scaled as SDL's UpdatePixelClipRect scales it, then moved by the insets.
 void UpdatePixelClip()
 {
     float scaleX = state.renderScale * state.logicalScaleX;
     float scaleY = state.renderScale * state.logicalScaleY;
-    state.pixelClip.x = static_cast<int>(std::floor(static_cast<float>(state.clip.x) * scaleX));
-    state.pixelClip.y = static_cast<int>(std::floor(static_cast<float>(state.clip.y) * scaleY));
+    state.pixelClip.x = static_cast<int>(std::floor(static_cast<float>(state.clip.x) * scaleX)) + state.insets.left;
+    state.pixelClip.y = static_cast<int>(std::floor(static_cast<float>(state.clip.y) * scaleY)) + state.insets.top;
     state.pixelClip.w = static_cast<int>(std::ceil(static_cast<float>(state.clip.w) * scaleX));
     state.pixelClip.h = static_cast<int>(std::ceil(static_cast<float>(state.clip.h) * scaleY));
 }
@@ -885,6 +893,7 @@ bool IsQuadAt(const int *indexes, int position, int vertex)
 
 // Writes the geometry into the arena as SDL's renderer queues it (positions times scaleX and scaleY, colours as bytes,
 // texture coordinates in texels; quad batches as hardware quads), then draws it. colourStride 0: one colour for all.
+// The one place output positions are made: the offset and the insets' corner are added here, once a draw.
 void QueueAndDraw(const Texture *texture, const float *positions, int positionStride, const Colour *colours, int colourStride,
                   const float *textureCoordinates, int coordinateStride, int vertexCount, const int *indexes, int indexCount, float scaleX,
                   float scaleY, Blend blend)
@@ -905,9 +914,10 @@ void QueueAndDraw(const Texture *texture, const float *positions, int positionSt
         return;
     const Colour *lastColour = colours;
     uint32_t packed = PackColor(*colours);
-    // The offset in pixels (it is in units at render scale 1, whatever the scale now), added after the positions are scaled.
-    float moveX = state.offset.x * state.logicalScaleX;
-    float moveY = state.offset.y * state.logicalScaleY;
+    // The offset in pixels (it is in units at render scale 1, whatever the scale now) and the corner of the insets'
+    // rectangle, added after the positions are scaled.
+    float moveX = state.offset.x * state.logicalScaleX + static_cast<float>(state.insets.left);
+    float moveY = state.offset.y * state.logicalScaleY + static_cast<float>(state.insets.top);
     for (int index = 0; index < count; index++) {
         int vertex = indexed ? indexes[index] : index;
         auto *position = reinterpret_cast<const float *>(reinterpret_cast<const char *>(positions) + vertex * positionStride);
@@ -1100,26 +1110,6 @@ uint32_t StepUTF8(const char **text)
     return character;
 }
 
-// Draws the region source of texture into destination, as SDL_RenderTexture does.
-void DrawTextureRegion(const Texture *texture, const Rect &source, const Rect &destination, Colour colour, Blend blend)
-{
-    float width = static_cast<float>(texture->width);
-    float height = static_cast<float>(texture->height);
-    float minimumU = source.x / width;
-    float minimumV = source.y / height;
-    float maximumU = (source.x + source.w) / width;
-    float maximumV = (source.y + source.h) / height;
-    float minimumX = destination.x;
-    float minimumY = destination.y;
-    float maximumX = destination.x + destination.w;
-    float maximumY = destination.y + destination.h;
-    const float positions[8] = {minimumX, minimumY, maximumX, minimumY, maximumX, maximumY, minimumX, maximumY};
-    const float coordinates[8] = {minimumU, minimumV, maximumU, minimumV, maximumU, maximumV, minimumU, maximumV};
-    static constexpr int INDEXES[6] = {0, 1, 2, 0, 2, 3};
-    QueueAndDraw(texture, positions, 2 * sizeof(float), &colour, 0, coordinates, 2 * sizeof(float), 4, INDEXES, 6, state.renderScale * state.logicalScaleX,
-                 state.renderScale * state.logicalScaleY, blend);
-}
-
 // A string's glyphs as one draw: their quads gathered (AddGlyph), then written and drawn together (DrawGlyphs), so a
 // string costs one pass over its characters instead of one draw's work for each.
 struct GlyphBatch {
@@ -1158,6 +1148,52 @@ void DrawGlyphs(const Texture *texture, Colour colour)
     glyphBatch.indexes.clear();
 }
 
+// The pixels a logical unit takes: the logical size stretched over the output inside the insets. The clip rectangle
+// follows.
+void UpdateLogicalScale()
+{
+    state.logicalScaleX = static_cast<float>(state.outputWidth - state.insets.left - state.insets.right) / state.logicalWidth;
+    state.logicalScaleY = static_cast<float>(state.outputHeight - state.insets.top - state.insets.bottom) / state.logicalHeight;
+    UpdatePixelClip();
+}
+
+// Fills the output outside the insets black, at the end of a frame: the scissor keeps every other draw inside them,
+// and a buffer may still hold a frame drawn with smaller insets, or what was on screen before the canvas opened. It
+// leaves the scissor on the whole output: Present sends the frame's scissor again after the swap.
+void FillOutsideInsets()
+{
+    const OutputInsets insets = state.insets;
+    if (insets.left == 0 && insets.top == 0 && insets.right == 0 && insets.bottom == 0)
+        return;
+    auto width = static_cast<float>(state.outputWidth);
+    auto height = static_cast<float>(state.outputHeight);
+    auto top = static_cast<float>(insets.top);
+    float bottom = height - static_cast<float>(insets.bottom);
+    float right = width - static_cast<float>(insets.right);
+    // The bars above and below over the whole width, those at the sides between them.
+    const Rect bars[4] = {{0, 0, width, top}, {0, bottom, width, height - bottom}, {0, top, static_cast<float>(insets.left), bottom - top},
+                          {right, top, width - right, bottom - top}};
+    float positions[4 * 8];
+    for (int bar = 0; bar < 4; bar++) {
+        float x2 = bars[bar].x + bars[bar].w;
+        float y2 = bars[bar].y + bars[bar].h;
+        const float corners[8] = {bars[bar].x, bars[bar].y, x2, bars[bar].y, x2, y2, bars[bar].x, y2};
+        std::memcpy(positions + bar * 8, corners, sizeof(corners));
+    }
+    static constexpr int INDEXES[4 * 6] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15};
+    BeginDraw();
+    PushScissor(0, 0, state.outputWidth, state.outputHeight);
+    // The bars are in output pixels: written with no offset, no insets and no empty clip rectangle in the way.
+    Point offset = std::exchange(state.offset, Point{});
+    state.insets = OutputInsets{};
+    bool scissorEmpty = std::exchange(state.scissorEmpty, false);
+    Colour black{0, 0, 0, 1};
+    QueueAndDraw(nullptr, positions, 2 * sizeof(float), &black, 0, nullptr, 0, 16, INDEXES, 24, 1.0f, 1.0f, Blend::NONE);
+    state.offset = offset;
+    state.insets = insets;
+    state.scissorEmpty = scissorEmpty;
+}
+
 // The canvas's state once the GPU runs: the output's size, all state sent, the built-in fonts.
 void Start(bool overlay)
 {
@@ -1166,10 +1202,25 @@ void Start(bool overlay)
     state.overlay = overlay;
     state.outputWidth = static_cast<int>(gpu::GetFramebufferWidth());
     state.outputHeight = static_cast<int>(gpu::GetFramebufferHeight());
+    state.logicalWidth = static_cast<float>(state.outputWidth);
+    state.logicalHeight = static_cast<float>(state.outputHeight);
     static_cast<void>(gpu::ClaimState(STATE_OWNER));
     SendAllState();
     state.fontAtlases[static_cast<int>(Font::MODERN_DOS_8X8)] = MakeFontAtlas(MODERN_DOS_8X8, MODERN_DOS_8X8_GLYPHS, MODERN_DOS_8X8_HEIGHT);
     state.fontAtlases[static_cast<int>(Font::MODERN_DOS_8X16)] = MakeFontAtlas(MODERN_DOS_8X16, MODERN_DOS_8X16_GLYPHS, MODERN_DOS_8X16_HEIGHT);
+}
+
+// Whether the console offers a width x height mode at the console's refresh and 32 bits a pixel that is progressive
+// or interlaced as asked.
+bool IsOffered(int width, int height, bool progressive)
+{
+    video::ModeListPosition position;
+    video::VideoMode mode;
+    while (video::NextMode(position, 32, video::DEFAULT_REFRESH_HZ, &mode)) {
+        if (mode.width == width && mode.height == height)
+            return video::IsProgressive(mode) == progressive;
+    }
+    return false;
 }
 
 }  // namespace
@@ -1178,25 +1229,32 @@ void Start(bool overlay)
 
 bool Open()
 {
+    return Open(OpenSettings{});
+}
+
+bool Open(const OpenSettings &settings)
+{
     if (state.open)
         return true;
-    int width = 640;
-    int height = 480;
-    video::ModeListPosition position;
-    video::VideoMode mode;
-    while (video::NextMode(position, 32, video::DEFAULT_REFRESH_HZ, &mode)) {
-        if (mode.width == 1280 && mode.height == 720) {
-            width = 1280;
-            height = 720;
+    bool set = false;
+    for (OutputMode mode : settings.preferredModes) {
+        if (mode == OutputMode::AUTOMATIC)
+            break;
+        int width = mode == OutputMode::MODE_720P ? 1280 : 640;
+        int height = mode == OutputMode::MODE_720P ? 720 : 480;
+        if (IsOffered(width, height, mode != OutputMode::MODE_480I) && video::SetMode(width, height, 32, video::DEFAULT_REFRESH_HZ)) {
+            set = true;
+            break;
         }
     }
-    if (!video::SetMode(width, height, 32, video::DEFAULT_REFRESH_HZ)) {
-        width = 640;
-        height = 480;
-        if (!video::SetMode(width, height, 32, video::DEFAULT_REFRESH_HZ)) {
-            debug::output::Print("canvas: no video mode\n");
-            return false;
-        }
+    // None of the list: 1280 x 720 when the console offers it, else 640 x 480.
+    if (!set && IsOffered(1280, 720, true))
+        set = video::SetMode(1280, 720, 32, video::DEFAULT_REFRESH_HZ);
+    if (!set)
+        set = video::SetMode(640, 480, 32, video::DEFAULT_REFRESH_HZ);
+    if (!set) {
+        debug::output::Print("canvas: no video mode\n");
+        return false;
     }
     gpu::SetColorFormat(NV097_SET_SURFACE_FORMAT_COLOR_LE_A8R8G8B8);
     static_cast<void>(gpu::SetFramebufferCount(FRAMEBUFFERS));
@@ -1274,19 +1332,37 @@ int GetOutputHeight()
 
 void SetLogicalSize(int width, int height)
 {
-    state.logicalScaleX = static_cast<float>(state.outputWidth) / static_cast<float>(width);
-    state.logicalScaleY = static_cast<float>(state.outputHeight) / static_cast<float>(height);
-    UpdatePixelClip();
+    state.logicalWidth = static_cast<float>(width);
+    state.logicalHeight = static_cast<float>(height);
+    UpdateLogicalScale();
 }
 
 float GetLogicalWidth()
 {
-    return static_cast<float>(state.outputWidth) / state.logicalScaleX;
+    return state.logicalWidth;
 }
 
 float GetLogicalHeight()
 {
-    return static_cast<float>(state.outputHeight) / state.logicalScaleY;
+    return state.logicalHeight;
+}
+
+bool SetOutputInsets(int left, int top, int right, int bottom)
+{
+    bool leavesArea = left >= 0 && top >= 0 && right >= 0 && bottom >= 0 && left + right < state.outputWidth && top + bottom < state.outputHeight;
+    if (!state.open || !leavesArea)
+        return false;
+    state.insets = OutputInsets{left, top, right, bottom};
+    UpdateLogicalScale();
+    // Draws already made keep their place: the scissor is sent after them.
+    BeginDraw();
+    PushCurrentScissor();
+    return true;
+}
+
+OutputInsets GetOutputInsets()
+{
+    return state.insets;
 }
 
 void SetScale(float scale)
@@ -1335,26 +1411,55 @@ void DrawGeometry(const Texture *texture, const Vertex *vertices, int vertexCoun
                  vertexCount, indexes, indexCount, state.renderScale * state.logicalScaleX, state.renderScale * state.logicalScaleY, blend);
 }
 
-void FillRects(const Rect *rects, int count, Colour colour, Blend blend)
+namespace {
+
+// FillRects and FillRectsSnapped: the rectangles as quads, scaled as SDL_RenderFillRects scales them (the rectangle
+// first, then its corners), and with snapped on whole output pixels.
+void FillScaledRects(const Rect *rects, int count, Colour colour, Blend blend, bool snapped)
 {
     float scaleX = state.renderScale * state.logicalScaleX;
     float scaleY = state.renderScale * state.logicalScaleY;
+    // The part of the offset that is not whole pixels, which QueueAndDraw adds after this (the insets are whole).
+    float moveX = state.offset.x * state.logicalScaleX;
+    float moveY = state.offset.y * state.logicalScaleY;
     // Reused from call to call, so filling rectangles allocates nothing once they have grown.
     static std::vector<float> positions;
     static std::vector<int> indexes;
     positions.clear();
     indexes.clear();
     for (int index = 0; index < count; index++) {
-        // As SDL_RenderFillRects: the rectangle scaled first, then its corners.
         float x = rects[index].x * scaleX;
         float y = rects[index].y * scaleY;
         float w = rects[index].w * scaleX;
         float h = rects[index].h * scaleY;
+        if (snapped) {
+            x = std::round(x + moveX) - moveX;
+            y = std::round(y + moveY) - moveY;
+            w = w > 0 ? std::max(1.0f, std::round(w)) : 0;
+            h = h > 0 ? std::max(1.0f, std::round(h)) : 0;
+        }
         positions.insert(positions.end(), {x, y, x + w, y, x + w, y + h, x, y + h});
         int first = index * 4;
         indexes.insert(indexes.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
     }
     QueueAndDraw(nullptr, positions.data(), 2 * sizeof(float), &colour, 0, nullptr, 0, count * 4, indexes.data(), count * 6, 1.0f, 1.0f, blend);
+}
+
+}  // namespace
+
+void FillRects(const Rect *rects, int count, Colour colour, Blend blend)
+{
+    FillScaledRects(rects, count, colour, blend, false);
+}
+
+void FillRectsSnapped(const Rect *rects, int count, Colour colour, Blend blend)
+{
+    FillScaledRects(rects, count, colour, blend, true);
+}
+
+Point GetPixelsPerLogicalUnit()
+{
+    return Point{state.logicalScaleX, state.logicalScaleY};
 }
 
 void DrawLine(float x1, float y1, float x2, float y2, Colour colour, Blend blend)
@@ -1476,6 +1581,25 @@ bool SetTextureWrap(Texture *texture, Wrap wrap)
     return true;
 }
 
+bool UpdateTextureArea(Texture *texture, int x, int y, int width, int height, const uint32_t *pixels)
+{
+    bool inside = texture != nullptr && pixels != nullptr && x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= texture->width &&
+                  y + height <= texture->height;
+    if (!inside || texture->format != gpu::TextureFormat::A8R8G8B8)
+        return false;
+    // Draws already sent read the texture when the GPU reaches them.
+    FlushPendingDraw();
+    ClosePush();
+    static_cast<void>(gpu::WaitForFence(gpu::InsertFence(), FENCE_WAIT_MILLISECONDS));
+    WriteTexels(texture, x, y, width, height, pixels);
+    return true;
+}
+
+bool UpdateTexture(Texture *texture, const uint32_t *pixels)
+{
+    return texture != nullptr && UpdateTextureArea(texture, 0, 0, texture->width, texture->height, pixels);
+}
+
 void DestroyTexture(Texture *texture)
 {
     if (texture == nullptr)
@@ -1486,6 +1610,40 @@ void DestroyTexture(Texture *texture)
     }
     FreeBlock(&texture->texels);
     delete texture;
+}
+
+int GetTextureWidth(const Texture *texture)
+{
+    return texture != nullptr ? texture->width : 0;
+}
+
+int GetTextureHeight(const Texture *texture)
+{
+    return texture != nullptr ? texture->height : 0;
+}
+
+void DrawTextureRegion(const Texture *texture, const Rect &source, const Rect &destination, Colour colour, Blend blend)
+{
+    if (texture == nullptr)
+        return;
+    // The part of source inside the texture, as SDL_RenderTexture draws a source rectangle.
+    auto width = static_cast<float>(texture->width);
+    auto height = static_cast<float>(texture->height);
+    float left = std::clamp(source.x, 0.0f, width);
+    float top = std::clamp(source.y, 0.0f, height);
+    float right = std::clamp(source.x + source.w, 0.0f, width);
+    float bottom = std::clamp(source.y + source.h, 0.0f, height);
+    if (right <= left || bottom <= top)
+        return;
+    float minimumX = destination.x;
+    float minimumY = destination.y;
+    float maximumX = destination.x + destination.w;
+    float maximumY = destination.y + destination.h;
+    const float positions[8] = {minimumX, minimumY, maximumX, minimumY, maximumX, maximumY, minimumX, maximumY};
+    const float coordinates[8] = {left / width, top / height, right / width, top / height, right / width, bottom / height, left / width, bottom / height};
+    static constexpr int INDEXES[6] = {0, 1, 2, 0, 2, 3};
+    QueueAndDraw(texture, positions, 2 * sizeof(float), &colour, 0, coordinates, 2 * sizeof(float), 4, INDEXES, 6, state.renderScale * state.logicalScaleX,
+                 state.renderScale * state.logicalScaleY, blend);
 }
 
 void DrawTexture(const Texture *texture, const Rect &destination, Colour colour, Blend blend)
@@ -1667,6 +1825,9 @@ void Present()
 {
     if (!state.open)
         return;
+    // An overlay leaves the output outside the insets to the title's own frame.
+    if (!state.overlay)
+        FillOutsideInsets();
     ClosePush();
     FenceFrame();
     for (Texture *retired : state.retiredTextures)
@@ -1707,6 +1868,27 @@ void Present()
     push.SetViewportOffset(0.0f, 0.0f, 0.0f, 0.0f);
     PushCurrentScissor();
     ClosePush();
+}
+
+bool ReadFrame(uint32_t *pixels, int width, int height)
+{
+    if (!state.open || state.overlay || pixels == nullptr || width != state.outputWidth || height != state.outputHeight || state.frames == 0)
+        return false;
+    // The frame shown was drawn by methods the GPU may still be working through.
+    ClosePush();
+    gpu::WaitForIdle();
+    const uint32_t *front = gpu::GetFrontBuffer();
+    if (front == nullptr)
+        return false;
+    size_t pitch = gpu::GetFramebufferPitch() / sizeof(uint32_t);
+    for (int row = 0; row < height; row++) {
+        // A line at a time out of the write-combined view, then its alpha set: the buffer's own is not a picture's.
+        uint32_t *line = pixels + static_cast<size_t>(row) * static_cast<size_t>(width);
+        std::memcpy(line, front + static_cast<size_t>(row) * pitch, static_cast<size_t>(width) * sizeof(uint32_t));
+        for (int column = 0; column < width; column++)
+            line[column] |= 0xFF000000;
+    }
+    return true;
 }
 
 }  // namespace xodk::graphics::canvas

@@ -67,6 +67,10 @@ bool xodk_title_get_image_path(char *path, size_t size);
 bool xodk_title_find_section(const char *name, xodk_title_section *section);
 xodk_title_launch_kind xodk_title_get_launch_data(const uint8_t **data);
 bool xodk_title_launch(const char *path, const void *data);
+// LaunchTitle with a LaunchPage: the launch with launch_data_type and title_id in the launch data page's header and size
+// bytes of launch_data (null for none) at the start of its data area; false, with the title still running, when size is
+// more than XODK_TITLE_LAUNCH_DATA_BYTES or no file is at xbe_path.
+bool xodk_title_launch_with_page(const char *xbe_path, uint32_t launch_data_type, uint32_t title_id, const void *launch_data, size_t size);
 __attribute__((noreturn)) void xodk_title_launch_dashboard(xodk_title_dashboard_page page);
 const char *xodk_title_describe_disc_image_result(xodk_title_disc_image_result result);
 xodk_title_disc_image_result xodk_title_mount_disc_image(const char *path);

@@ -81,6 +81,8 @@ std::string_view InShownCase(std::string_view text)
 constexpr int STEPS = 5;
 constexpr int CORNER_POINTS = STEPS + 1;
 constexpr int CIRCLE_POINTS = 24;
+// A star's five points and the five corners between them, in turn.
+constexpr int STAR_POINTS = 10;
 
 // The most points an outline has: four rounded corners.
 constexpr size_t OUTLINE_POINTS = 4 * CORNER_POINTS;
@@ -96,10 +98,12 @@ struct Outline {
     }
 };
 
-// Unit vectors: each corner's points clockwise from the top right corner's top, and the circle's from angle 0.
+// Unit vectors: each corner's points clockwise from the top right corner's top, the circle's from angle 0, and the
+// star's clockwise from straight up.
 struct UnitTables {
     std::array<Point, 4 * CORNER_POINTS> corners;
     std::array<Point, CIRCLE_POINTS> circle;
+    std::array<Point, STAR_POINTS> star;
 };
 
 const UnitTables &GetUnitTables()
@@ -116,6 +120,10 @@ const UnitTables &GetUnitTables()
             float angle = static_cast<float>(step) * 2 * std::numbers::pi_v<float> / CIRCLE_POINTS;
             made.circle[static_cast<size_t>(step)] = {std::cos(angle), std::sin(angle)};
         }
+        for (int step = 0; step < STAR_POINTS; step++) {
+            float angle = (static_cast<float>(step) / STAR_POINTS - 0.25f) * 2 * std::numbers::pi_v<float>;
+            made.star[static_cast<size_t>(step)] = {std::cos(angle), std::sin(angle)};
+        }
         return made;
     }();
     return tables;
@@ -125,9 +133,10 @@ const UnitTables &GetUnitTables()
 std::vector<canvas::Vertex> scratchVertices;
 std::vector<int> scratchIndexes;
 
-void DrawScratch(Blend blend)
+// Draws the scratch geometry, with texture when one is given, and empties it.
+void DrawScratch(Blend blend, const canvas::Texture *texture = nullptr)
 {
-    canvas::DrawGeometry(nullptr, scratchVertices.data(), static_cast<int>(scratchVertices.size()), scratchIndexes.data(),
+    canvas::DrawGeometry(texture, scratchVertices.data(), static_cast<int>(scratchVertices.size()), scratchIndexes.data(),
                          static_cast<int>(scratchIndexes.size()), blend);
     scratchVertices.clear();
     scratchIndexes.clear();
@@ -362,6 +371,36 @@ void FillRoundedTop(const Rect &rect, float radius, Colour top, Colour bottom, B
     FillPoints(MakeRoundedOutline(rect, radius, true).View(), top, bottom, blend);
 }
 
+void DrawRoundedTexture(const canvas::Texture *texture, const Rect &rect, float radius, Colour colour, Blend blend)
+{
+    Rect whole{0, 0, static_cast<float>(canvas::GetTextureWidth(texture)), static_cast<float>(canvas::GetTextureHeight(texture))};
+    DrawRoundedTexture(texture, rect, radius, whole, colour, blend);
+}
+
+void DrawRoundedTexture(const canvas::Texture *texture, const Rect &rect, float radius, const Rect &source, Colour colour, Blend blend)
+{
+    if (texture == nullptr || rect.w <= 0 || rect.h <= 0)
+        return;
+    // The part of source inside the texture, as shares of the texture.
+    auto width = static_cast<float>(canvas::GetTextureWidth(texture));
+    auto height = static_cast<float>(canvas::GetTextureHeight(texture));
+    float left = std::clamp(source.x, 0.0f, width) / width;
+    float top = std::clamp(source.y, 0.0f, height) / height;
+    float right = std::clamp(source.x + source.w, 0.0f, width) / width;
+    float bottom = std::clamp(source.y + source.h, 0.0f, height) / height;
+    if (right <= left || bottom <= top)
+        return;
+    // A fan over the outline, each point taking the place in the part that it has in rect.
+    Outline outline = MakeRoundedOutline(rect, radius);
+    for (const Point &point : outline.View()) {
+        Point share{(point.x - rect.x) / rect.w, (point.y - rect.y) / rect.h};
+        scratchVertices.push_back({point, colour, {left + share.x * (right - left), top + share.y * (bottom - top)}});
+    }
+    for (int index = 1; index + 1 < static_cast<int>(outline.count); index++)
+        scratchIndexes.insert(scratchIndexes.end(), {0, index, index + 1});
+    DrawScratch(blend, texture);
+}
+
 void DrawGlow(const Rect &rect, float radius, Colour colour, float spread)
 {
     constexpr int RINGS = 6;
@@ -392,6 +431,54 @@ void StrokeCircle(float centreX, float centreY, float radius, float width, Colou
 {
     AddBand(MakeCircle(centreX, centreY, radius + width / 2).View(), MakeCircle(centreX, centreY, radius - width / 2).View(), colour);
     DrawScratch(blend);
+}
+
+void DrawStar(float centreX, float centreY, float outerRadius, float innerRadius, Colour colour, Blend blend)
+{
+    // The centre, then the ten points round it: a triangle from the centre between each point and the next.
+    const UnitTables &unit = GetUnitTables();
+    int first = static_cast<int>(scratchVertices.size());
+    scratchVertices.push_back({{centreX, centreY}, colour, {}});
+    for (int point = 0; point < STAR_POINTS; point++) {
+        float radius = point % 2 == 0 ? outerRadius : innerRadius;
+        const Point &direction = unit.star[static_cast<size_t>(point)];
+        scratchVertices.push_back({{centreX + radius * direction.x, centreY + radius * direction.y}, colour, {}});
+    }
+    for (int point = 0; point < STAR_POINTS; point++)
+        scratchIndexes.insert(scratchIndexes.end(), {first, first + 1 + point, first + 1 + (point + 1) % STAR_POINTS});
+    DrawScratch(blend);
+}
+
+void DrawSpinner(float centreX, float centreY, float radius, Colour colour)
+{
+    // How faint the ring under the arc is, and how much of the turn the arc's tail covers.
+    constexpr float RING_ALPHA = 0.15f;
+    constexpr float TAIL_POINTS = CIRCLE_POINTS * 0.7f;
+    float width = std::max(2.0f, radius / 4);
+    const UnitTables &unit = GetUnitTables();
+    // The ring's points stay where they are: the arc turns by the colour each point takes, from full at its head to
+    // the ring's own faint colour at the end of its tail, so a turn costs no trigonometry.
+    float turn = GetTime() - std::floor(GetTime());
+    float head = turn * CIRCLE_POINTS;
+    int first = static_cast<int>(scratchVertices.size());
+    for (int point = 0; point < CIRCLE_POINTS; point++) {
+        float behind = head - static_cast<float>(point);
+        if (behind < 0)
+            behind += CIRCLE_POINTS;
+        float alpha = std::max(RING_ALPHA, 1.0f - behind / TAIL_POINTS);
+        Colour shade = FadeColour(colour, alpha);
+        const Point &direction = unit.circle[static_cast<size_t>(point)];
+        float outer = radius + width / 2;
+        float inner = radius - width / 2;
+        scratchVertices.push_back({{centreX + outer * direction.x, centreY + outer * direction.y}, shade, {}});
+        scratchVertices.push_back({{centreX + inner * direction.x, centreY + inner * direction.y}, shade, {}});
+    }
+    for (int point = 0; point < CIRCLE_POINTS; point++) {
+        int here = first + 2 * point;
+        int next = first + 2 * ((point + 1) % CIRCLE_POINTS);
+        scratchIndexes.insert(scratchIndexes.end(), {here, here + 1, next, next, here + 1, next + 1});
+    }
+    DrawScratch(Blend::BLEND);
 }
 
 // --- Clipping
@@ -457,6 +544,11 @@ float MeasureText(std::string_view text, float scale, Font font)
 float GetTextHeight(float scale)
 {
     return canvas::GetFontHeight(theme.font) * scale;
+}
+
+float GetTextHeight(float scale, Font font)
+{
+    return canvas::GetFontHeight(font) * scale;
 }
 
 void DrawTextInFont(float x, float y, std::string_view text, Colour colour, float scale, Font font)
@@ -622,6 +714,18 @@ std::vector<std::string> WrapToWidth(std::string_view text, float width, float s
     if (!rest.empty())
         lines.emplace_back(rest);
     return lines;
+}
+
+std::string ShortenToWidth(std::string_view text, float width, float scale, Font font)
+{
+    RoleFontScope measured(true, font);
+    return ShortenToWidth(text, width, scale);
+}
+
+std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale, Font font)
+{
+    RoleFontScope measured(true, font);
+    return WrapToWidth(text, width, scale);
 }
 
 namespace {

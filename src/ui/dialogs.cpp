@@ -171,6 +171,17 @@ void SetHint(Hint &hint, const Dialog &dialog, Button button, const std::string 
     }
 }
 
+// Whether dialog has a third answer, and the button that gives it: Y when asked for, else X.
+bool HasAlternative(const Dialog &dialog)
+{
+    return dialog.kind != DialogKind::WAIT && dialog.kind != DialogKind::NOTICE && !dialog.alternative.empty();
+}
+
+Button AlternativeButtonOf(const Dialog &dialog)
+{
+    return dialog.alternativeButton == Button::Y ? Button::Y : Button::X;
+}
+
 }  // namespace
 
 namespace {
@@ -181,10 +192,13 @@ void FindDialogHints(const Dialog &dialog, std::vector<Hint> &hints)
 {
     bool confirm = dialog.kind == DialogKind::NOTICE || (dialog.kind != DialogKind::WAIT && dialog.canConfirm);
     bool cancel = dialog.kind == DialogKind::WAIT ? dialog.cancellable : dialog.kind != DialogKind::NOTICE;
-    hints.resize((confirm ? 1 : 0) + (cancel ? 1 : 0));
+    bool alternative = HasAlternative(dialog);
+    hints.resize((confirm ? 1 : 0) + (alternative ? 1 : 0) + (cancel ? 1 : 0));
     size_t next = 0;
     if (confirm)
         SetHint(hints[next++], dialog, Button::A, dialog.kind == DialogKind::NOTICE ? dialog.ok : dialog.confirm, DialogAnswer::CONFIRM);
+    if (alternative)
+        SetHint(hints[next++], dialog, AlternativeButtonOf(dialog), dialog.alternative, DialogAnswer::ALTERNATIVE);
     if (cancel)
         SetHint(hints[next], dialog, Button::B, dialog.cancel, DialogAnswer::CANCEL);
 }
@@ -317,14 +331,7 @@ void DrawDialog(const Rect &area, const Dialog &dialog)
         if (dialog.progress >= 0) {
             DrawProgressBar(bar, dialog.progress);
         } else if (dialog.sweep) {
-            // Work of unknown length: a band sweeping across the bar.
-            DrawProgressBar(bar, 0);
-            float band = bar.w / 4;
-            float position = std::fmod(GetTime() * 0.8f, 1.0f) * (bar.w + band) - band;
-            float left = std::max(bar.x, bar.x + position);
-            float right = std::min(bar.x + bar.w, bar.x + position + band);
-            if (right - left >= bar.h)
-                FillRounded(Rect{left, bar.y, right - left, bar.h}, bar.h / 2, theme.accentLight, theme.accentDark);
+            DrawSweepBar(bar);
         }
         return;
     }
@@ -345,15 +352,21 @@ DialogAnswer PressDialog(const Dialog &dialog, Button button)
     }
     if (button == Button::A && dialog.canConfirm)
         return DialogAnswer::CONFIRM;
+    if (HasAlternative(dialog) && button == AlternativeButtonOf(dialog))
+        return DialogAnswer::ALTERNATIVE;
     return button == Button::B ? DialogAnswer::CANCEL : DialogAnswer::NONE;
+}
+
+DialogAnswer AskForAnswer(const Dialog &dialog, const DrawBehind &behind, std::optional<Rect> area)
+{
+    return RunDialog(dialog, behind, area, [](Dialog &, DialogAnswer taken) {
+        return taken != DialogAnswer::NONE;
+    });
 }
 
 bool Ask(const Dialog &dialog, const DrawBehind &behind, std::optional<Rect> area)
 {
-    DialogAnswer answer = RunDialog(dialog, behind, area, [](Dialog &, DialogAnswer taken) {
-        return taken != DialogAnswer::NONE;
-    });
-    return answer == DialogAnswer::CONFIRM;
+    return AskForAnswer(dialog, behind, area) == DialogAnswer::CONFIRM;
 }
 
 void Notify(const Dialog &dialog, const DrawBehind &behind, std::optional<Rect> area)

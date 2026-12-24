@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // XODK UI's logic on the build machine (src/ui on the fake platform in fake_platform.cpp, where text is 8 units a
-// character): UTF-8 stepping (src/ui/utf8.h), FitScale and FitText, SplitColumns and Inset, FindFocus, PressForm,
-// Transition and Approach, and the translator. Each check prints "ui_host: PASS name" or "ui_host: FAIL name" with
+// character): UTF-8 stepping (src/ui/utf8.h), FitScale and FitText (in the theme's font and a given one), SplitColumns and Inset, FindFocus, PressForm,
+// Transition and Approach, a dialog's answers, and the translator. Each check prints "ui_host: PASS name" or "ui_host: FAIL name" with
 // what it got; the exit status is the number of failures.
 
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -94,6 +95,38 @@ void TestFitText()
     Check("shorten to width", ui::ShortenToWidth("ABCDEFGHIJ", 48) == "ABCD.." && ui::ShortenToWidth("ABC", 48) == "ABC",
           ui::ShortenToWidth("ABCDEFGHIJ", 48));
     Check("shorten to width never cuts a character", ui::ShortenToWidth("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", 24) == "\xC3\xA9..");
+}
+
+// Fitting in a given font: the fake canvas measures a loaded font 16 units a character and 16 tall, twice the theme's.
+void TestFitTextInFont()
+{
+    const ui::Font wide = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT);
+    CheckNumber("text height in a font", ui::GetTextHeight(2, wide), 32);
+    Check("shorten to width in a font", ui::ShortenToWidth("ABCDEFGHIJ", 96, 1, wide) == "ABCD.." && ui::ShortenToWidth("ABCDEFGHIJ", 96) == "ABCDEFGHIJ",
+          ui::ShortenToWidth("ABCDEFGHIJ", 96, 1, wide));
+    Check("shorten to width in a font never cuts a character", ui::ShortenToWidth("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", 48, 1, wide) == "\xC3\xA9..");
+    std::vector<std::string> wrapped = ui::WrapToWidth("ONE TWO THREE FOUR", 144, 1, wide);
+    Check("wrap to width in a font", wrapped.size() == 3 && wrapped[0] == "ONE TWO" && wrapped[1] == "THREE" && wrapped[2] == "FOUR",
+          std::to_string(wrapped.size()) + " lines");
+    Check("wrap to width in the theme's font is unchanged", ui::WrapToWidth("ONE TWO THREE FOUR", 144).size() == 1);
+    std::vector<std::string> accents = ui::WrapToWidth("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", 32, 1, wide);
+    Check("wrap to width in a font never cuts a character", accents.size() == 3 && accents[0] == "\xC3\xA9\xC3\xA9" && accents[2] == "\xC3\xA9",
+          std::to_string(accents.size()) + " lines");
+    CheckNumber("fit scale in a font", ui::FitScale("HELLO", 100, 2, 1, wide), 1);
+    CheckNumber("fit scale in the theme's font is unchanged", ui::FitScale("HELLO", 100, 2, 1), 2);
+    CheckNumber("fit scale in a font that fits at none", ui::FitScale("HELLO", 60, 2, 1, wide), 0);
+    const ui::FittedText &inTheme = ui::FitText("ONE TWO THREE FOUR", 144, 1, 1, 2);
+    const ui::FittedText &inFont = ui::FitText("ONE TWO THREE FOUR", 144, 1, 1, 2, wide);
+    Check("fit text in a font wraps by that font's widths", inTheme.lines.size() == 1 && inFont.lines.size() == 2 && inFont.lines[0] == "ONE TWO",
+          std::to_string(inFont.lines.size()) + " lines");
+    Check("fit text in a font shortens the last line kept", inFont.lines.size() == 2 && inFont.lines[1] == "THREE F..",
+          inFont.lines.size() == 2 ? inFont.lines[1] : "");
+    Check("fit text keeps the fonts' results apart", &inFont != &inTheme && &inFont == &ui::FitText("ONE TWO THREE FOUR", 144, 1, 1, 2, wide));
+    CheckNumber("fitted height in a font", ui::MeasureFittedHeight(inFont, 2, wide), 2 * 16 + 2);
+    CheckNumber("fitted height in the theme's font", ui::MeasureFittedHeight(inFont, 2), 2 * 8 + 2);
+    CheckNumber("drawing fitted text in a font returns its height", ui::DrawFittedText(0, 0, inFont, ui::GetTheme().text, 2, wide), 2 * 16 + 2);
+    CheckNumber("drawing it centred returns the same", ui::DrawFittedTextCentred(100, 0, inFont, ui::GetTheme().text, 2, wide), 2 * 16 + 2);
+    CheckNumber("the theme's font is back afterwards", ui::MeasureText("AB"), 16);
 }
 
 // --- Layout
@@ -295,6 +328,21 @@ void TestWords()
         static_cast<void>(ui::Translate("WORD " + std::to_string(word)));
     const std::string &passing = ui::Translate("ONE MORE WORD");
     Check("words past the kept ones still translate", passing == "ONE MORE WORD" && ui::Translate("YES") == "YES");
+    // The transport controls: a pill glyph of each is as wide as a single arrow's, and a hint with one measures as it
+    // draws.
+    bool pills = true;
+    for (int shape = static_cast<int>(ui::ButtonShape::PLAY); shape <= static_cast<int>(ui::ButtonShape::REPEAT); shape++) {
+        ui::ButtonGlyph media = ui::MediaGlyph(static_cast<ui::ButtonShape>(shape));
+        pills = pills && !media.round && media.shape == static_cast<ui::ButtonShape>(shape) && ui::DrawButtonGlyph(0, 0, media) == 16;
+    }
+    Check("media glyphs are pills as wide as an arrow's", pills && ui::DrawButtonGlyph(0, 0, ui::ArrowGlyph(ui::ButtonShape::LEFT)) == 16);
+    Check("a pair of arrows keeps its wider pill", ui::DrawButtonGlyph(0, 0, ui::ArrowGlyph(ui::ButtonShape::LEFT_RIGHT)) == 26);
+    ui::ButtonGlyph roundPause = ui::ShapeGlyph(ui::ButtonShape::PAUSE, ui::GetTheme().accent);
+    CheckNumber("a round media glyph is as wide as its size", ui::DrawButtonGlyph(0, 0, roundPause, 24), 24);
+    std::vector<ui::Hint> mediaHints{{ui::MediaGlyph(ui::ButtonShape::PLAY), "RESUME"}, {ui::MediaGlyph(ui::ButtonShape::NEXT), "SKIP"}};
+    CheckNumber("hints with media glyphs measure as they draw", ui::DrawHints(10, 0, mediaHints) - 10, ui::MeasureHints(mediaHints) + 18);
+    Check("the media shapes follow the arrows", static_cast<int>(ui::ButtonShape::PLAY) == static_cast<int>(ui::ButtonShape::UP_DOWN) + 1
+                                                    && static_cast<int>(ui::ButtonShape::REPEAT) == static_cast<int>(ui::ButtonShape::PLAY) + 7);
     // A braced list draws as the vector does.
     std::vector<ui::Hint> hints{{ui::GamepadGlyph(Button::A), "SELECT"}, {ui::PillGlyph("LT RT"), "TABS"}};
     CheckNumber("hints from a braced list measure as from a vector",
@@ -324,6 +372,132 @@ void TestWords()
     dialog.showCountdown = false;
     ui::GetDialogHints(dialog, kept);
     Check("dialog hints shrink with the dialog", kept.size() == 1 && kept[0].label == "OK" && ui::GetDialogHints(dialog).size() == 1);
+}
+
+// --- The keyboard's letters-and-digits layout and its enter word
+
+void TestKeyboardLayouts()
+{
+    ui::KeyboardState keyboard;
+    ui::OpenKeyboard(keyboard, ui::KeyboardLayout::ALPHANUMERIC, true);
+    Check("the alphanumeric keyboard opens on its letters, shifted", keyboard.row == 1 && keyboard.column == 0 && keyboard.shifted);
+    ui::TextBoxState box;
+    // Every key pressed, with and without shift: whatever is typed is a letter or a digit.
+    int enters = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int row = 0; row < 5; row++) {
+            for (int column = 0; column < 10; column++) {
+                keyboard.row = row;
+                keyboard.column = column;
+                bool shifted = keyboard.shifted;
+                if (ui::PressKeyboard(keyboard, box, Button::A) == ui::KeyboardResult::ENTER)
+                    enters++;
+                keyboard.shifted = shifted;
+            }
+        }
+        keyboard.shifted = !keyboard.shifted;
+    }
+    bool onlyLettersAndDigits = !box.text.empty();
+    for (char character : box.text)
+        onlyLettersAndDigits = onlyLettersAndDigits && std::isalnum(static_cast<unsigned char>(character)) != 0;
+    Check("its keys type letters and digits only", onlyLettersAndDigits, box.text);
+    Check("its letters follow shift and its digits do not", box.text.find('A') != std::string::npos && box.text.find('a') != std::string::npos
+                                                               && box.text.find('!') == std::string::npos);
+    Check("its enter key spans half the bottom row", enters == 2 * 5, std::to_string(enters));
+    std::string before = box.text;
+    static_cast<void>(ui::PressKeyboard(keyboard, box, Button::X));
+    Check("X types nothing on it", box.text == before);
+    static_cast<void>(ui::PressKeyboard(keyboard, box, Button::B));
+    Check("B still deletes", ui::CountCharacters(box.text) + 1 == ui::CountCharacters(before));
+    std::vector<ui::Hint> hints = ui::GetKeyboardHints(keyboard);
+    bool noSpaceHint = hints.size() == 5;
+    for (const ui::Hint &hint : hints)
+        noSpaceHint = noSpaceHint && hint.label != "SPACE" && hint.label != "DOT";
+    Check("its hints name no space", noSpaceHint, std::to_string(hints.size()) + " hints");
+    Check("START enters and BACK cancels on it", ui::PressKeyboard(keyboard, box, Button::START) == ui::KeyboardResult::ENTER
+                                                     && ui::PressKeyboard(keyboard, box, Button::BACK) == ui::KeyboardResult::CANCEL);
+    ui::Rect placed = ui::PlaceKeyboard(keyboard, ui::Rect{0, 0, 854, 480}, 100);
+    CheckNumber("it is as wide as the letters' layouts", placed.w, 620);
+
+    // The enter word: on START's hint, translated, kept when the keyboard is opened again, ENTER when there is none.
+    ui::KeyboardState text;
+    ui::OpenKeyboard(text, ui::KeyboardLayout::TEXT);
+    Check("the enter word is ENTER by itself", ui::GetKeyboardHints(text)[4].label == "ENTER", ui::GetKeyboardHints(text)[4].label);
+    text.enterLabel = "SIGN IN";
+    Check("a keyboard's own enter word is on START's hint", ui::GetKeyboardHints(text)[4].label == "SIGN IN", ui::GetKeyboardHints(text)[4].label);
+    ui::OpenKeyboard(text, ui::KeyboardLayout::EMAIL);
+    Check("opening another layout keeps the enter word", ui::GetKeyboardHints(text)[4].label == "SIGN IN");
+    ui::SetTranslator([](std::string_view english) {
+        return std::string(english == "SIGN IN" ? "ANMELDEN" : english);
+    });
+    Check("the enter word is translated", ui::GetKeyboardHints(text)[4].label == "ANMELDEN", ui::GetKeyboardHints(text)[4].label);
+    ui::SetTranslator({});
+    text.enterLabel = "";
+    Check("an empty enter word is ENTER", ui::GetKeyboardHints(text)[4].label == "ENTER");
+    // Drawn with a word wider than its key: the keyboard still places and draws.
+    text.enterLabel = "A VERY LONG WORD FOR THE ENTER KEY";
+    ui::BeginFrame();
+    ui::DrawKeyboard(ui::PlaceKeyboard(text, ui::Rect{0, 0, 300, 480}, 100), text);
+    ui::EndFrame();
+    Check("the enter key still enters with its own word", ui::PressKeyboard(text, box, Button::START) == ui::KeyboardResult::ENTER);
+}
+
+// --- A dialog's answers
+
+// Each pad button's answer on dialog, as "A B X Y START" answers in a row of digits (DialogAnswer's values).
+std::string AnswersOf(const ui::Dialog &dialog)
+{
+    std::string answers;
+    for (Button button : {Button::A, Button::B, Button::X, Button::Y, Button::START})
+        answers += static_cast<char>('0' + static_cast<int>(ui::PressDialog(dialog, button)));
+    return answers;
+}
+
+void TestDialogAnswers()
+{
+    ui::Dialog question;
+    question.title = "SAVE CHANGES?";
+    Check("a question answers A and B only", AnswersOf(question) == "12000", AnswersOf(question));
+    Check("a question without an alternative has two hints", ui::GetDialogHints(question).size() == 2);
+
+    question.alternative = "DON'T SAVE";
+    Check("an alternative answers on X", AnswersOf(question) == "12300", AnswersOf(question));
+    std::vector<ui::Hint> hints = ui::GetDialogHints(question);
+    Check("its hint stands between confirm and cancel",
+          hints.size() == 3 && hints[0].label == "YES" && hints[1].label == "DON'T SAVE" && hints[1].glyph.label == "X" && hints[2].label == "NO",
+          hints.size() == 3 ? hints[1].label : "");
+    question.alternativeButton = Button::Y;
+    Check("an alternative on Y answers on Y and no longer on X", AnswersOf(question) == "12030", AnswersOf(question));
+    Check("its hint shows Y", ui::GetDialogHints(question)[1].glyph.label == "Y");
+    question.alternativeButton = Button::START;
+    Check("a button other than X or Y gives the alternative X", AnswersOf(question) == "12300", AnswersOf(question));
+
+    question.alternativeButton = Button::X;
+    question.canConfirm = false;
+    Check("without confirm the alternative and cancel remain", AnswersOf(question) == "02300" && ui::GetDialogHints(question).size() == 2,
+          AnswersOf(question));
+    question.canConfirm = true;
+    question.kind = ui::DialogKind::WARNING;
+    Check("a warning takes an alternative too", AnswersOf(question) == "12300", AnswersOf(question));
+    question.kind = ui::DialogKind::NOTICE;
+    Check("a notice has no alternative", AnswersOf(question) == "12000" && ui::GetDialogHints(question).size() == 1, AnswersOf(question));
+    question.kind = ui::DialogKind::WAIT;
+    question.cancellable = true;
+    Check("a wait has no alternative", AnswersOf(question) == "02000" && ui::GetDialogHints(question).size() == 1, AnswersOf(question));
+
+    // The alternative's label is a word of the title's, translated as the others are; the countdown stands beside
+    // the answer the time runs to.
+    ui::SetTranslator([](std::string_view english) {
+        return std::string(english == "DON'T SAVE" ? "NE PAS ENREGISTRER" : english);
+    });
+    question.kind = ui::DialogKind::QUESTION;
+    question.timeoutAnswer = ui::DialogAnswer::ALTERNATIVE;
+    question.showCountdown = true;
+    question.secondsLeft = 2.5f;
+    hints = ui::GetDialogHints(question);
+    Check("the alternative's label is translated and counts down", hints.size() == 3 && hints[1].label == "NE PAS ENREGISTRER 3",
+          hints.size() == 3 ? hints[1].label : "");
+    ui::SetTranslator({});
 }
 
 // --- The title's own surfaces
@@ -392,6 +566,9 @@ int main()
     TestFocus();
     TestForms();
     TestMotion();
+    TestFitTextInFont();
+    TestDialogAnswers();
+    TestKeyboardLayouts();
     TestAccents();
     TestWords();
     TestSurfaces();

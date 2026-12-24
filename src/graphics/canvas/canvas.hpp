@@ -9,7 +9,8 @@
 // both. The canvas owns the GPU while it is open: a title draws with the canvas, SDL's renderer or OpenGL, not two at
 // once. The C API is <xodk/graphics/canvas.h>.
 //
-//     canvas::Open();                          // 1280 x 720 when the console offers it, else 640 x 480
+//     canvas::Open();                          // 1280 x 720 when the console offers it, else 640 x 480 (or the
+//                                              // modes a title prefers: OpenSettings)
 //     canvas::SetLogicalSize(854, 480);        // draw in 854 x 480 units, stretched over the screen
 //     for (;;) {
 //         canvas::FillRects(&box, 1, canvas::Colour{0, 0.4f, 0, 1}, canvas::Blend::NONE);
@@ -99,6 +100,35 @@ struct Texture;
 // mode can be set or the GPU does not start (the reason is on the debug output).
 [[nodiscard]] bool Open();
 
+// A video mode to open the canvas in. The AV pack and the console's video settings decide which ones a console offers
+// (video::NextMode lists them): 720p needs the high definition AV pack and 720p on in the settings, and the same
+// console offers its 640 x 480 mode either progressive (that pack on an NTSC console with 480p on, or the VGA pack)
+// or interlaced (every other case), never both.
+enum class OutputMode : uint8_t {
+    AUTOMATIC,  // as Open() chooses: 1280 x 720 when the console offers it, else 640 x 480
+    MODE_720P,  // 1280 x 720, progressive
+    MODE_480P,  // 640 x 480, progressive
+    MODE_480I,  // 640 x 480, interlaced
+};
+
+inline constexpr int PREFERRED_OUTPUT_MODES = 3;
+
+// How Open opens the canvas.
+struct OpenSettings {
+    // The modes to try, in order: the first one the console offers and that can be set is taken. AUTOMATIC ends the
+    // list, and is what is tried when none of the list could be set.
+    OutputMode preferredModes[PREFERRED_OUTPUT_MODES] = {};
+};
+
+// As Open(), in the first of settings' modes the console offers:
+//     canvas::Open(canvas::OpenSettings{.preferredModes = {canvas::OutputMode::MODE_480P, canvas::OutputMode::MODE_720P}});
+// The logical size starts as the mode's size, 1280 x 720 or 640 x 480 units (SetLogicalSize changes it). The console's
+// widescreen setting changes neither the mode nor the logical size: a TV set to widescreen stretches the 640 x 480
+// picture to 16:9, so a title that wants round circles there draws in a wider logical size (854 x 480) when
+// video::GetEncoderSettings() has ENCODER_WIDESCREEN, as XODK UI does. video::GetMode() and video::IsProgressive
+// tell which mode was set.
+[[nodiscard]] bool Open(const OpenSettings &settings);
+
 // Opens the canvas over OpenGL or SDL's renderer, which started the GPU and keep the video mode, the screen and the
 // frames: the canvas draws into the same back buffer, after the title's own drawing, and Present only ends its part of
 // the frame (the title's swap shows it). For menus and HUDs over a 3D scene. False when nothing started the GPU yet.
@@ -121,6 +151,30 @@ void SetLogicalSize(int width, int height);
 [[nodiscard]] float GetLogicalWidth();
 [[nodiscard]] float GetLogicalHeight();
 
+// Output pixels left out at each edge of the screen (SetOutputInsets).
+struct OutputInsets {
+    int left;
+    int top;
+    int right;
+    int bottom;
+};
+
+// Keeps the picture inside a TV's visible area (overscan): the whole logical area is stretched over the output inside
+// the insets, given in output pixels (GetOutputWidth x GetOutputHeight), and everything drawn from then on lands
+// there: shapes, textures, text, clip rectangles, the offset, XODK UI's widgets. The logical size stays as it is, so a
+// layout needs no change. Nothing is drawn outside the insets: Present fills the output there black (one draw of 16
+// vertices a frame while there are insets), and an overlay (OpenOverlay) leaves it to the title's own frame. It may
+// change from frame to frame (a settings page that adjusts it while it shows); call it between Present and the next
+// frame's first draw, as what the frame drew before the call keeps its place. Open starts with none: set them after
+// Open or ui::Open. False, with the insets unchanged, for a negative inset, for insets that leave no area, or while
+// the canvas is closed.
+//
+// Text: the built-in fonts are drawn again for the new size of a unit, on whole pixels. A loaded font's glyphs (LoadFont,
+// LoadFontFile, a fallback font's) keep the pixels they were made at and are scaled with linear filtering, a few percent
+// smaller and softer for typical insets: set the insets before loading fonts, or load them again, for one texel a pixel.
+[[nodiscard]] bool SetOutputInsets(int left, int top, int right, int bottom);
+[[nodiscard]] OutputInsets GetOutputInsets();
+
 // The render scale: what is drawn after it is that many times as large. The clip rectangle set before stays where it
 // was set in the coordinates of its own scale (as SDL's does), and is taken at the new scale.
 void SetScale(float scale);
@@ -141,10 +195,31 @@ void DrawGeometry(const Texture *texture, const Vertex *vertices, int vertexCoun
 
 void FillRects(const Rect *rects, int count, Colour colour, Blend blend);
 
+// FillRects on whole output pixels, for a grid of small squares that must stay sharp and even where a unit is not a
+// whole number of pixels (a QR code's modules at 854 units over 640 pixels): each rectangle's top left corner goes to
+// the nearest pixel, and its width and height are rounded to whole pixels (one at least), so rectangles of one size
+// are drawn at one size. FillRects itself fills the pixels whose centres a rectangle covers, which makes equal
+// squares come out a pixel wider or narrower from one to the next. Squares at a pitch of whole pixels neither overlap
+// nor leave gaps: GetPixelsPerLogicalUnit gives the pitch (a module of 3 pixels is 3 / GetPixelsPerLogicalUnit().x
+// units wide). The same batching and cost as FillRects.
+void FillRectsSnapped(const Rect *rects, int count, Colour colour, Blend blend);
+
+// The output pixels a logical unit takes along x and along y at render scale 1: the output inside the insets over
+// the logical size.
+[[nodiscard]] Point GetPixelsPerLogicalUnit();
+
 void DrawLine(float x1, float y1, float x2, float y2, Colour colour, Blend blend);
 
 // A texture from width x height pixels of 0xAARRGGBB, or nullptr without memory for it.
 [[nodiscard]] Texture *CreateTexture(int width, int height, const uint32_t *pixels, Filter filter);
+
+// Replaces the pixels of a texture made with CreateTexture: all of them (pixels is the texture's width x height), or
+// the width x height area at (x, y) with UpdateTextureArea. For a picture that changes while it is shown: a video's
+// frame, a generated picture. The GPU may still be drawing with the old pixels, so the call first waits until it has
+// finished what was sent (nothing, right after Present): update before the frame's draws, not between them. False
+// for a compressed texture or an area outside the texture.
+[[nodiscard]] bool UpdateTexture(Texture *texture, const uint32_t *pixels);
+[[nodiscard]] bool UpdateTextureArea(Texture *texture, int x, int y, int width, int height, const uint32_t *pixels);
 
 // A texture from a compressed image (a DDS file read with image::LoadDDS, or image::Compress's result): its DXT blocks
 // are copied as they are, mipmap levels included, so a 256 x 256 DXT1 picture takes 32 KB of GPU memory against 256 KB
@@ -166,6 +241,17 @@ void DestroyTexture(Texture *texture);
 
 // Draws the whole texture into destination, its colour times colour.
 void DrawTexture(const Texture *texture, const Rect &destination, Colour colour, Blend blend);
+
+// Draws the part source of texture, in texels from its top left, stretched over destination: one picture of a sheet,
+// a cover cropped to its box. A source that reaches past the texture is cut to the part inside it, which then fills
+// destination; one wholly outside draws nothing. For a texture of pixels and a compressed one alike. A neighbouring
+// texel blends in along the part's edges where it is drawn larger (linear filtering): leave a texel of margin between
+// the pictures of a sheet. A repeating texture is scrolled with DrawGeometry's coordinates, not with a source here.
+void DrawTextureRegion(const Texture *texture, const Rect &source, const Rect &destination, Colour colour, Blend blend);
+
+// A texture's size in texels (0 for null).
+[[nodiscard]] int GetTextureWidth(const Texture *texture);
+[[nodiscard]] int GetTextureHeight(const Texture *texture);
 
 // A font's line height in canvas units (8 or 16 for the built-in ones; a loaded font's ascent and descent).
 [[nodiscard]] float GetFontHeight(Font font);
@@ -245,5 +331,13 @@ struct FrameStatistics {
 // the canvas's drawing for the frame, without waiting: call it before the title's swap (SDL_GL_SwapWindow,
 // SDL_RenderPresent).
 void Present();
+
+// Copies the frame on screen, the one the last Present showed, into pixels as width x height of 0xAARRGGBB in line
+// order, alpha 0xFF: for a screenshot. width and height are the output's (GetOutputWidth, GetOutputHeight). What was
+// drawn since that Present is not in it. It waits until the GPU has finished what was sent, and reads the buffer
+// through the GPU's linear view of it (gpu::LinearViewOf), which is slow to read: for a screenshot now and then,
+// never every frame. False for another size, a null pixels, before the first Present has shown a frame, or in an
+// overlay, where the screen is the title's own (OpenGL's glReadPixels or SDL_RenderReadPixels read it there).
+[[nodiscard]] bool ReadFrame(uint32_t *pixels, int width, int height);
 
 }  // namespace xodk::graphics::canvas

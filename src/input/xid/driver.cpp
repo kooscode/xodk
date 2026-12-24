@@ -25,6 +25,10 @@ constexpr uint8_t XID_INTERFACE_SUBCLASS = 0x42;
 constexpr uint8_t GET_DESCRIPTOR_REQUEST_TYPE = 0xC1;
 constexpr uint8_t GET_DESCRIPTOR_REQUEST = 0x06;
 constexpr uint16_t XID_DESCRIPTOR_VALUE = 0x4200;
+// The class request for the device's input report as it is now (xboxdevwiki.net, "Xbox Input Devices": GET_REPORT).
+constexpr uint8_t GET_REPORT_REQUEST_TYPE = 0xA1;
+constexpr uint8_t GET_REPORT_REQUEST = 0x01;
+constexpr uint16_t INPUT_REPORT_VALUE = 0x0100;
 constexpr uint32_t CONTROL_TIMEOUT_TICKS = 100;
 // The library's endpoint attributes: an interrupt endpoint.
 constexpr uint8_t INTERRUPT_ENDPOINT = EP_ATTR_TT_INT;
@@ -95,6 +99,25 @@ void FreeTransfer(UTR_T *transfer)
     free_utr(transfer);
 }
 
+// Asks a game controller for its input report as it is now, so what it holds is known before its first interrupt
+// report (a pad sends those when something changes: a button held since before the title started would not show). A
+// device that does not answer keeps no report until its first interrupt report.
+void RequestFirstReport(Device *device, IFACE_T *interface)
+{
+    auto *report = static_cast<uint8_t *>(usbh_alloc_mem(MAX_REPORT_BYTES));
+    if (report == nullptr)
+        return;
+    uint32_t transferred = 0;
+    int32_t result = usbh_ctrl_xfer(interface->udev, GET_REPORT_REQUEST_TYPE, GET_REPORT_REQUEST, INPUT_REPORT_VALUE, interface->if_num,
+                                    sizeof(GamepadReport), report, &transferred, CONTROL_TIMEOUT_TICKS);
+    if (result == USBH_OK && transferred >= sizeof(GamepadReport)) {
+        memcpy(device->report, report, sizeof(GamepadReport));
+        device->reportLength = sizeof(GamepadReport);
+        device->newReport = true;
+    }
+    usbh_free_mem(report, MAX_REPORT_BYTES);
+}
+
 // The library's probe: claims XID interfaces.
 int Probe(IFACE_T *interface)
 {
@@ -122,6 +145,8 @@ int Probe(IFACE_T *interface)
     device->vendorId = interface->udev->descriptor.idVendor;
     device->productId = interface->udev->descriptor.idProduct;
     interface->context = device;
+    if (ClassOf(*device) == DeviceClass::GAME_CONTROLLER)
+        RequestFirstReport(device, interface);
     connectionEvents.Push(ConnectionEvent{device->uniqueId, ClassOf(*device), true});
     return USBH_OK;
 }

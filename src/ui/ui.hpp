@@ -155,7 +155,7 @@ void SetTheme(const Theme &theme);
 // --- The screen and its frames
 
 // Opens the screen for the widgets: the canvas (1280 x 720 when the console offers it, else 640 x 480), a logical size
-// of 854 x 480 units on a wide screen (720p, 1080i, or 480p with the console set to widescreen) and 640 x 480 on a 4:3
+// of 854 x 480 units on a wide screen (720p, or 480 lines with the console set to widescreen) and 640 x 480 on a 4:3
 // one, theme, and the gamepad button events. False when the screen cannot be shown (the debug output says why); the
 // gamepad events run even then, so BACK can still restart. A held D-pad or stick direction repeats (gamepad::SetRepeat
 // 400, 60). Launching a title or rebooting stops the gamepads by itself (xodk::title::AddExitStep); the last frame
@@ -164,6 +164,12 @@ void SetTheme(const Theme &theme);
 // splash) straight away, but the pads are then set up during the next frames' gamepad events, stalling about 0.3 to
 // 0.5 s for each pad and hub (PERFORMANCE.md section 3).
 [[nodiscard]] bool Open(const Theme &theme = PlainTheme(), bool waitForPads = true);
+
+// As Open, with the canvas opened in the first of screen's modes the console offers (canvas::OpenSettings):
+//     ui::Open(theme, true, {.preferredModes = {graphics::canvas::OutputMode::MODE_480P}});
+// The logical size follows the mode set and the console's widescreen setting: 854 x 480 units at 720p; at 480p and
+// 480i 640 x 480, or 854 x 480 (squeezed into the 640 pixels, which the TV stretches to 16:9) with widescreen on.
+[[nodiscard]] bool Open(const Theme &theme, bool waitForPads, const graphics::canvas::OpenSettings &screen);
 
 // Opens the widgets over an OpenGL or SDL frame (canvas::OpenOverlay), for a 3D title's menus and HUD: after the
 // window, with the same logical size and theme as Open. The title keeps its screen, its frames and its input (SDL's
@@ -239,6 +245,17 @@ void StrokeRounded(const Rect &rect, float radius, float width, Colour colour, B
 // The same with only the top corners rounded, as a tab's.
 void FillRoundedTop(const Rect &rect, float radius, Colour top, Colour bottom, Blend blend = Blend::BLEND);
 
+// A texture (canvas::CreateTexture, CreateCompressedTexture) drawn over rect with its corners cut as FillRounded cuts
+// them, its colour times colour: cover art and avatars on rounded panels. The picture is stretched over rect as
+// canvas::DrawTexture stretches it, so it keeps its shape when rect has the texture's proportions. One draw.
+void DrawRoundedTexture(const graphics::canvas::Texture *texture, const Rect &rect, float radius, Colour colour = Colour{1, 1, 1, 1},
+                        Blend blend = Blend::BLEND);
+
+// The same with only the part source of the texture, in texels from its top left (cut to the part inside the texture,
+// as canvas::DrawTextureRegion cuts it), stretched over rect: a cover cropped to fill a box of another shape.
+void DrawRoundedTexture(const graphics::canvas::Texture *texture, const Rect &rect, float radius, const Rect &source,
+                        Colour colour = Colour{1, 1, 1, 1}, Blend blend = Blend::BLEND);
+
 // A soft light around a rounded rectangle, spread units wide, added to what is there.
 void DrawGlow(const Rect &rect, float radius, Colour colour, float spread);
 
@@ -246,6 +263,15 @@ void FillCircle(float centreX, float centreY, float radius, Colour colour, Blend
 
 // A ring radius across its middle, width thick.
 void StrokeCircle(float centreX, float centreY, float radius, float width, Colour colour, Blend blend = Blend::BLEND);
+
+// A star of five points centred at centreX, centreY, one point up: its points outerRadius from the centre, the
+// corners between them innerRadius (0.4 of outerRadius is the usual star). For ratings and favourites. One draw.
+void DrawStar(float centreX, float centreY, float outerRadius, float innerRadius, Colour colour, Blend blend = Blend::BLEND);
+
+// A busy spinner for work of unknown length: a faint ring radius across its middle with an arc of colour that fades
+// along its tail and turns once a second on the frame's time (GetTime), so it needs no state. Its ring is a quarter of
+// the radius thick (at least 2 units). One draw.
+void DrawSpinner(float centreX, float centreY, float radius, Colour colour);
 
 // --- Clipping
 
@@ -302,6 +328,7 @@ private:
 [[nodiscard]] float MeasureText(std::string_view text, float scale = 1);
 [[nodiscard]] float MeasureText(std::string_view text, float scale, Font font);
 [[nodiscard]] float GetTextHeight(float scale = 1);
+[[nodiscard]] float GetTextHeight(float scale, Font font);
 
 // Text from x, y (its top left) at scale (whole scales stay sharp; 1.5 is fine for titles), in the theme's font.
 void DrawText(float x, float y, std::string_view text, Colour colour, float scale = 1);
@@ -347,6 +374,10 @@ void DrawSlantedText(float x, float y, std::string_view text, Colour colour);
 
 // Text broken into lines at most width units wide at scale, as WrapText breaks it.
 [[nodiscard]] std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale = 1);
+
+// The same two measured in font in place of the theme's, for text in another of the title's loaded fonts or sizes.
+[[nodiscard]] std::string ShortenToWidth(std::string_view text, float width, float scale, Font font);
+[[nodiscard]] std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale, Font font);
 
 // text with its small letters made capitals (ASCII, Latin-1, Latin Extended-A, Greek and Cyrillic).
 [[nodiscard]] std::string UpperCase(std::string text);
@@ -442,6 +473,17 @@ float DrawFittedText(float x, float y, const FittedText &text, Colour colour, fl
 float DrawFittedTextCentred(float centreX, float y, const FittedText &text, Colour colour, float lineGap = 2);
 [[nodiscard]] float MeasureFittedHeight(const FittedText &text, float lineGap = 2);
 
+// The same in font in place of the theme's: text in another of the title's loaded fonts or sizes (a caption, a
+// heading) is measured, wrapped and shortened by that font's widths, and drawn in it. Draw and measure a fitted text
+// with the font it was fitted in.
+//     const ui::FittedText &caption = ui::FitText(name, box.w, 1, 1, 2, captionFont);
+//     ui::DrawFittedText(box.x, box.y, caption, theme.text, 2, captionFont);
+[[nodiscard]] const FittedText &FitText(std::string_view text, float width, float largest, float smallest, int maxLines, Font font);
+[[nodiscard]] float FitScale(std::string_view text, float width, float largest, float smallest, Font font);
+float DrawFittedText(float x, float y, const FittedText &text, Colour colour, float lineGap, Font font);
+float DrawFittedTextCentred(float centreX, float y, const FittedText &text, Colour colour, float lineGap, Font font);
+[[nodiscard]] float MeasureFittedHeight(const FittedText &text, float lineGap, Font font);
+
 // How far text extra units too wide for its room is scrolled, since seconds after it was selected: it waits, scrolls to
 // its end, waits and scrolls back (a marquee for a long selected name).
 [[nodiscard]] float FindMarqueeOffset(float extra, float since);
@@ -461,6 +503,14 @@ enum class ButtonShape : uint8_t {
     DOWN,
     LEFT_RIGHT,  // a pair of arrows (left and right move a value)
     UP_DOWN,
+    PLAY,        // a player's transport controls, from here on
+    PAUSE,
+    STOP,
+    PREVIOUS,    // to the track before: a bar and an arrow
+    NEXT,
+    REWIND,      // a pair of arrows
+    FAST_FORWARD,
+    REPEAT,      // a ring with an arrow head
 };
 
 // A button as a legend shows it: a grey pill with its name (LT, START, BACK), or a round button in a colour with a
@@ -480,12 +530,20 @@ struct ButtonGlyph {
 // "<> TRAINER".
 [[nodiscard]] ButtonGlyph ArrowGlyph(ButtonShape arrows);
 
+// A grey pill with a transport control on it (PLAY to REPEAT), for a hint such as "[play] RESUME"; ShapeGlyph draws the
+// same shapes on a round button.
+[[nodiscard]] ButtonGlyph MediaGlyph(ButtonShape media);
+
 // The glyph of a controller's button: A, B, X, Y, BLACK and WHITE round in their colours on the controller, the rest
 // pills with their names (START, BACK, LT, RT).
 [[nodiscard]] ButtonGlyph GamepadGlyph(input::gamepad::Button button);
 
 // Draws glyph with its top left at x, y, size units tall (18 is the legend's size). Returns its width.
 float DrawButtonGlyph(float x, float y, const ButtonGlyph &glyph, float size = 18);
+
+// The shape alone (any but LETTER), centred at centreX, centreY and size across, in colour: for a title's own controls
+// (a player's transport bar).
+void DrawButtonShape(ButtonShape shape, float centreX, float centreY, float size, Colour colour);
 
 // One hint: a button and what it does.
 struct Hint {
@@ -781,6 +839,7 @@ struct BoxButtonOptions {
     float textScale = 0;   // 0: 2 when the label fits, else 1
     bool shine = false;    // when lit: a sweeping shine and a chevron before the label (a large menu button)
     bool chevron = false;  // the chevron before the label lit or not (a play button), not only with shine
+    ButtonShape symbol = ButtonShape::LETTER;  // a shape before the label in its colour (PLAY, PAUSE, an arrow); LETTER: none
 };
 
 // A button in a box: lit and pulsing while highlighted, else an edge in the accent. The label always fits: drawn
@@ -789,6 +848,10 @@ void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const B
 
 // A progress bar or a meter: fraction (0 to 1) of it filled in the accent, or in the warning colour.
 void DrawProgressBar(const Rect &bar, float fraction, bool warning = false);
+
+// A progress bar for work of unknown length: a band sweeping across the empty bar on the frame's time (GetTime), as a
+// WAIT dialog's sweep draws it. It needs no state.
+void DrawSweepBar(const Rect &bar);
 
 // A badge: text on a small rounded plate in colour (DEFAULT, ACTIVE, NEW), its top left at x, y; returns its width.
 float DrawBadge(float x, float y, std::string_view text, Colour colour);
@@ -904,6 +967,7 @@ enum class DialogAnswer : uint8_t {
     NONE,     // not answered (yet)
     CONFIRM,  // A: yes, or ok
     CANCEL,   // B: no, or closed
+    ALTERNATIVE,  // X or Y: the third answer of a QUESTION or WARNING that has one (Dialog::alternative)
 };
 
 // A dialog. The box grows to what it holds: a title too wide for the box is drawn smaller, down to scale 1, then over
@@ -933,12 +997,15 @@ struct Dialog {
     std::vector<input::gamepad::Button> closeButtons;  // NOTICE: more buttons that close it as A does (START, say)
     float appear = 1;        // how far it has come in (0 to 1): the veil darkens and the box rises into place; Ask,
                              // Notify and Wait bring it in by themselves
+    std::string alternative;  // QUESTION and WARNING: the label of a third answer ("DON'T SAVE"), ALTERNATIVE; empty: none
+    input::gamepad::Button alternativeButton = input::gamepad::Button::X;  // the button that gives it: X or Y
 };
 
 // A dialog box centred in area, which is dimmed under it.
 void DrawDialog(const Rect &area, const Dialog &dialog);
 
-// The answer a button press gives dialog: A confirms (a QUESTION or WARNING only while canConfirm), B cancels; on a
+// The answer a button press gives dialog: A confirms (a QUESTION or WARNING only while canConfirm), B cancels, and
+// alternativeButton gives ALTERNATIVE on a QUESTION or WARNING with an alternative; on a
 // NOTICE A and its closeButtons close it, and B too while closeWithB; a WAIT takes B only while cancellable.
 [[nodiscard]] DialogAnswer PressDialog(const Dialog &dialog, input::gamepad::Button button);
 
@@ -953,6 +1020,10 @@ void GetDialogHints(const Dialog &dialog, std::vector<Hint> &hints);
 // (a tab's panel, say; the whole screen when not given). Owns the frames meanwhile: BeginFrame, behind, the dialog,
 // EndFrame. Needs Open.
 [[nodiscard]] bool Ask(const Dialog &dialog, const DrawBehind &behind = {}, std::optional<Rect> area = std::nullopt);
+
+// The same, returning the answer itself, for a dialog with a third answer (Dialog::alternative): CONFIRM, CANCEL or
+// ALTERNATIVE. Ask returns false for ALTERNATIVE as for CANCEL.
+[[nodiscard]] DialogAnswer AskForAnswer(const Dialog &dialog, const DrawBehind &behind = {}, std::optional<Rect> area = std::nullopt);
 
 // The same for a NOTICE: returns once it is closed (or its time runs out).
 void Notify(const Dialog &dialog, const DrawBehind &behind = {}, std::optional<Rect> area = std::nullopt);
@@ -1039,6 +1110,7 @@ enum class KeyboardLayout : uint8_t {
     IPV4,    // a keypad of digits with a dot
     ACCENTS, // TEXT's page of accented letters, Latin-1 and Central European (its page key shows it with a loaded font)
     LATIN1_ACCENTS,  // the same with Latin-1's only (its page key shows it with the built-in fonts, which have no others)
+    ALPHANUMERIC,    // letters and digits only: no punctuation and no space, on the keys or on X
 };
 
 // The keyboard's layout, its selected key and its shift.
@@ -1047,6 +1119,10 @@ struct KeyboardState {
     int row = 0;
     int column = 0;
     bool shifted = false;
+    // The word on the enter key and in START's hint in place of ENTER ("SEND", "SIGN IN"), through the translator;
+    // null for ENTER. It must stay valid while the keyboard is used. The key keeps its width: the word is drawn at
+    // twice the size where it fits the key, else at the font's own size, and shortened past that.
+    const char *enterLabel = nullptr;
 };
 
 // Opens the keyboard on layout: the layout's first key selected, shifted when capitals is true (on the layouts with

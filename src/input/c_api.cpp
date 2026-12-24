@@ -202,6 +202,26 @@ extern "C" const char *xodk_gamepad_describe_button(xodk_gamepad_button button)
     return gamepad::DescribeButton(static_cast<gamepad::Button>(button));
 }
 
+extern "C" uint32_t xodk_gamepad_get_held_buttons(void)
+{
+    return gamepad::GetHeldButtons();
+}
+
+extern "C" uint32_t xodk_gamepad_get_held_buttons_on_port(int port)
+{
+    return gamepad::GetHeldButtons(port);
+}
+
+extern "C" bool xodk_gamepad_is_held(xodk_gamepad_button button)
+{
+    return gamepad::IsHeld(static_cast<gamepad::Button>(button));
+}
+
+extern "C" bool xodk_gamepad_is_held_on_port(xodk_gamepad_button button, int port)
+{
+    return gamepad::IsHeld(static_cast<gamepad::Button>(button), port);
+}
+
 extern "C" int xodk_gamepad_count_controllers(void)
 {
     return gamepad::CountControllers();

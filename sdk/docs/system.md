@@ -42,6 +42,19 @@ was meant to be started: `title::CopyLaunchPage()` at its start keeps the launch
 type, the title ID that wrote it, the path and the data, `LAUNCH_PAGE_BYTES`), and `title::RelaunchWithPage(page)` puts
 it back unchanged and quick-reboots into it.
 
+A dashboard or a launcher that must start a title as another program would have names the launch type and the
+launching title's ID itself: `title::LaunchTitle(path, title::LaunchPage{type, titleId, data, size})` writes them into
+the launch data page's header, with `size` bytes of data (at most `LAUNCH_DATA_BYTES`), in place of `BY_TITLE` and the
+running title's own ID. The title started reads the type with `title::GetLaunchData` and the whole page, the title ID
+in its bytes 4 to 7, with `title::CopyLaunchPage()`.
+
+```cpp
+// The title started finds LaunchKind::BY_DASHBOARD and this title's ID in its launch data page, and no data.
+xodk::title::LaunchPage page{static_cast<uint32_t>(xodk::title::LaunchKind::BY_DASHBOARD), xodk::title::GetTitleId(), nullptr, 0};
+if (!xodk::title::LaunchTitle("E:\\Apps\\Player\\default.xbe", page))
+    ...                                          // still running: no file there, or the drive is not mapped
+```
+
 ## The last frame, from one title to the next
 
 When an XODK title that draws with the GPU (OpenGL, SDL's renderer, `xodk::graphics::gpu`) starts another title or

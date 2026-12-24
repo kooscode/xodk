@@ -44,8 +44,8 @@ Clock::time_point frameBegan;
 FrameStatistics lastFrame{};
 bool opened = false;
 
-// The logical width: 854 on a wide screen (720p, 1080i, 720 x 480, or 480 lines with the console set to widescreen,
-// which the TV stretches to 16:9), else 640.
+// The logical width: 854 on a wide screen (an output wider than 640 pixels: 720p, or an overlay over a 720 x 480 or
+// 1080i window; or 480 lines with the console set to widescreen, which the TV stretches to 16:9), else 640.
 float ChooseScreenWidth()
 {
     bool wideOutput = canvas::GetOutputWidth() > static_cast<int>(NARROW_SCREEN_WIDTH);
@@ -149,9 +149,14 @@ void DrawOverlay()
 
 bool Open(const Theme &theme, bool waitForPads)
 {
+    return Open(theme, waitForPads, canvas::OpenSettings{});
+}
+
+bool Open(const Theme &theme, bool waitForPads, const canvas::OpenSettings &screen)
+{
     if (opened)
         return true;
-    if (!canvas::Open()) {
+    if (!canvas::Open(screen)) {
         // The controllers still run, so the title can still be left (BACK, a reboot).
         debug::output::Print("ui: the screen did not open\n");
         input::gamepad::Start(waitForPads);
