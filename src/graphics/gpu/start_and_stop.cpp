@@ -11,6 +11,7 @@
 // engine's default state) and giving it back to the kernel's state.
 
 #include "graphics/gpu/driver.h"
+#include "graphics/gpu/engine_stop.h"
 #include "graphics/gpu/nv20_shader.h"
 
 #include <cassert>
@@ -208,7 +209,16 @@ void SetDisplayEngineDefaults()
     }
 }
 
-// PGRAPH's reset and debug settings, the tiles, and no graphics context loaded.
+// Resets PGRAPH through the master enable, with its FIFO access off: whatever method the kernel or the title before
+// left it in, a flip stall or an interrupt nobody serves, ends here.
+void ResetGraphicsEngine()
+{
+    Register32(NV_PGRAPH_FIFO) = NV_PGRAPH_FIFO_ACCESS_DISABLE;
+    Register32(NV_PMC_ENABLE) = Register32(NV_PMC_ENABLE) & NV_PMC_ENABLE_PGRAPH_DISABLED;
+    Register32(NV_PMC_ENABLE) = Register32(NV_PMC_ENABLE) | NV_PMC_ENABLE_PGRAPH_ENABLED;
+}
+
+// PGRAPH's debug settings after its reset (ResetGraphicsEngine), the tiles, and no graphics context loaded.
 void StartGraphicsEngine()
 {
     uint32_t agpCommand = Register32(NV_PBUS_PCI_NV_19);
@@ -216,9 +226,6 @@ void StartGraphicsEngine()
     Register32(NV_PBUS_PCI_NV_19) = agpCommand;
     Register32(PCRTC_INTR) = PCRTC_INTR_VBLANK_RESET;
     Register32(PCRTC_INTR_EN) = PCRTC_INTR_EN_VBLANK_ENABLED;
-    Register32(NV_PGRAPH_FIFO) = NV_PGRAPH_FIFO_ACCESS_DISABLE;
-    Register32(NV_PMC_ENABLE) = Register32(NV_PMC_ENABLE) & NV_PMC_ENABLE_PGRAPH_DISABLED;
-    Register32(NV_PMC_ENABLE) = Register32(NV_PMC_ENABLE) | NV_PMC_ENABLE_PGRAPH_ENABLED;
 
     Register32(NV_PGRAPH_DEBUG_0) = NV_PGRAPH_DEBUG_0_NO_RESET;
     Register32(NV_PGRAPH_DEBUG_1) = NV_PGRAPH_DEBUG_1_VTX_PTE_ENABLED | NV_PGRAPH_DEBUG_1_VTX_CACHE_ENABLED | NV_PGRAPH_DEBUG_1_VTX_FILE_ENABLED
@@ -253,19 +260,13 @@ void StartGraphicsEngine()
     Register32(NV_PGRAPH_INTR_EN) = NV_PGRAPH_INTR_EN_ALL_ENABLE;
 }
 
-// The FIFO's caches off, channel 1 (PIO) current, its interrupts on.
+// The FIFO, which Initialize stopped (StopFifo) before anything else: channel 1 (PIO) current, its interrupts on.
 void StartFifo()
 {
     Register32(NV_PFIFO_CACHE1_DMA_FETCH) =
         NV_PFIFO_CACHE1_DMA_FETCH_TRIG_128_BYTES | NV_PFIFO_CACHE1_DMA_FETCH_SIZE_32_BYTES | NV_PFIFO_CACHE1_DMA_FETCH_MAX_REQS_15;
     Register32(NV_PFIFO_DMA_TIMESLICE) = NV_PFIFO_DMA_TIMESLICE_SELECT_128K | NV_PFIFO_DMA_TIMESLICE_TIMEOUT_ENABLED;
     Register32(NV_PFIFO_DELAY_0) = 255 & NV_PFIFO_DELAY_0_WAIT_RETRY;
-    Register32(NV_PFIFO_CACHES) = NV_PFIFO_CACHES_ALL_DISABLE;
-    Register32(NV_PFIFO_CACHE0_PUSH0) = NV_PFIFO_CACHE0_PUSH0_ACCESS_DISABLE;
-    Register32(NV_PFIFO_CACHE0_PULL0) = NV_PFIFO_CACHE0_PULL0_ACCESS_DISABLE;
-    Register32(NV_PFIFO_CACHE1_PUSH0) = NV_PFIFO_CACHE1_PUSH0_ACCESS_DISABLE;
-    Register32(NV_PFIFO_CACHE1_PULL0) = NV_PFIFO_CACHE1_PULL0_ACCESS_DISABLE;
-    Register32(NV_PFIFO_CACHE1_DMA_PUSH) = NV_PFIFO_CACHE1_DMA_PUSH_ACCESS_DISABLE;
     SetFifoChannel(1);
     Register32(NV_PFIFO_CACHE1_PUT) = 0;
     Register32(NV_PFIFO_CACHE1_GET) = 0;
@@ -771,6 +772,17 @@ InitializeResult Initialize()
     driver.depthStencil = 0;
     driver.stateOwner = nullptr;
 
+    // Before the driver allocates anything or connects its interrupt, the FIFO stops and PGRAPH is reset: a title that
+    // left through a quick reboot hands the GPU over as it ran, its pusher reading a push buffer and its 3D engine
+    // drawing into buffers that are free memory now, and with interrupts pending that would reach a handler whose state
+    // is not set up yet. The FIFO's interrupts stay off until StartFifo. Its framebuffer tiles go too, before the push
+    // buffer is allocated where one of them may lie.
+    driver.savedMasterEnable = Register32(NV_PMC_ENABLE);
+    static_cast<void>(StopFifo());
+    Register32(NV_PFIFO_INTR_EN_0) = NV_PFIFO_INTR_EN_0_ALL_DISABLE;
+    ResetGraphicsEngine();
+    ReleaseInheritedTiles();
+
     // The fence word: the GPU writes it, the CPU reads it, so it is uncached. It starts at the last fence inserted
     // before (fences keep counting across restarts).
     driver.dmaBuffer8 = AllocateSmallBuffer(PAGE_READWRITE | PAGE_NOCACHE);
@@ -808,7 +820,6 @@ InitializeResult Initialize()
         return InitializeResult::INTERRUPT_TAKEN;
     }
 
-    driver.savedMasterEnable = Register32(NV_PMC_ENABLE);
     driver.savedFramebufferConfig0 = Register32(NV_PFB_CFG0);
     driver.savedFramebufferConfig1 = Register32(NV_PFB_CFG1);
     driver.savedScanoutStart = reinterpret_cast<uintptr_t>(video::GetFramebuffer()) & PHYSICAL_ADDRESS_MASK;

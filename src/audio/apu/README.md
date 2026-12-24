@@ -19,7 +19,8 @@ on Ryzee119's nxdk-audio, rewritten in C++23 for XODK.
   and `Shutdown` do.
 - **Stop and start order:** a stop turns voice processing off, halts the front end and turns the setup engine off before
   the DSPs go into reset, and every start begins with that stop; the stock audio library does the same
-  (`sdk/PERFORMANCE.md`, section 10).
+  (`sdk/PERFORMANCE.md`, section 10). A start then releases the front-end traps a title that left without stopping its
+  APU still holds; every wait for the voice processor is bounded, and a start that cannot finish returns `TIMED_OUT`.
 - **Shutdown:** when the title exits or launches another (a shutdown notification), the voice processor, the GP DSP and both
   AC97 bus masters stop, so nothing writes into the next title's memory.
 - **Memory the hardware reads by address** (voice arrays, page tables, the AC97 descriptor lists, the output buffer) is

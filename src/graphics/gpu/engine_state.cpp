@@ -368,6 +368,22 @@ void ReleaseTile(int index, bool clearZOffset)
     Register32(NV_PFIFO_CACHE1_DMA_PUSH) = savedDmaPush;
 }
 
+// The tiles outlive a quick reboot: a title that left without its exit steps hands them over valid. The GPU reads and
+// writes every address inside a valid tile in the tile's layout, whatever the memory holds now, so a push buffer
+// allocated inside the leaving title's colour tile was read as other words of that tile: the pusher stopped at its
+// first block with a protection error, or ran on with methods in another order and no object bound (debug kit,
+// 2026-12-24).
+void ReleaseInheritedTiles()
+{
+    for (uint32_t tile = 0; tile < static_cast<uint32_t>(TILE_COUNT); tile++) {
+        volatile uint32_t &address = Register32(NV_PFB_TILE + tile * 16);
+        for (int attempt = 0; attempt < TILE_WRITE_TRIES && address != 0; attempt++)
+            address = 0;
+        Register32(NV_PFB_ZCOMP + tile * 4) = 0;
+    }
+    Register32(NV_PFB_ZCOMP_OFFSET) = 0;
+}
+
 // --- Objects
 
 DmaObject CreateDmaObject(uint32_t handle, uint32_t objectClass, uint32_t base, uint32_t limit)

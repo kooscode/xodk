@@ -33,7 +33,7 @@ enum class Result : uint8_t {
     UNSUPPORTED,
     QUEUE_FULL,     // a stream already has two buffers queued
     CHAIN_FULL,     // an effect chain already has its four effects
-    TIMED_OUT,      // the DSP did not take a change in time
+    TIMED_OUT,      // the DSP or the voice processor did not take a change in time
 };
 
 [[nodiscard]] const char *DescribeResult(Result result);
@@ -165,7 +165,8 @@ struct Voice {
 // after it. Several clients may share the APU (SDL's audio, a title's own voices): each calls Acquire and Release, and
 // the APU stops when the last one has released it. Initialize and Shutdown are the same pair under the names a title
 // that owns the APU alone uses, and they count with Acquire and Release. A title need not release it before it exits or
-// launches another: the APU then stops itself.
+// launches another: the APU then stops itself. A start returns OUT_OF_MEMORY without the contiguous memory it needs,
+// and TIMED_OUT when the voice processor takes no methods; the APU is then stopped and the debug output says why.
 [[nodiscard]] Result Acquire();
 void Release();
 

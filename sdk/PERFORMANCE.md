@@ -573,6 +573,24 @@ must too. Each was found on a console; xemu checks none.
     and window depth is z / w in single precision: equal bounds (glDepthRange(n, n), a far-plane sky) discard nearly
     every fragment (0 of 307,200 pixels on a 1.4 for n = 1, 0.99999 and 0.5). XODK widens a depth range narrower than
     1/32768 of the buffer's range to a margin either side (`WindowDepthRange` in the OpenGL engine; `tests/gl_depth_culling`).
+19. The tiles outlive a quick reboot, and the GPU reads and writes every address inside a valid tile in the tile's
+    layout, whatever the memory holds now. A title that left without its exit steps handed its colour tile over valid
+    (0x034AC000 to 0x03BB3FFF, pitch 0x1400); the next title's push buffer was allocated inside it and the pusher read
+    other words of the tile: it stopped at its first block with a protection error (DMA state 0xC0000000, get
+    0x26ED8E44), or ran the methods out of order with no object bound, and the title showed 51 frames in 306 vertical
+    blanks (debug kit, 2026-12-24, `tests/inherited_hardware`). `gpu::Initialize` makes every tile invalid before it
+    allocates; a driver of a title's own must do the same before the GPU reads any new memory.
+20. The RAMDAC's palette (the gamma ramp) works on the pixel clock, which the TV encoder supplies: a palette write
+    with the encoder in reset never completes, and the console stops with no interrupt delivered and no bug check. A
+    mode change starts with that reset, and the kernel records its mode word only when the change ends, across quick
+    reboots too. A title that quick-rebooted inside a change from 1280 x 720 to 640 x 480 left a Conexant encoder in
+    reset (raster position still, CRTC pixel depth 0) under a kernel still holding the 720p word; the next title asked
+    for 720p, got the kernel's short path for an unchanged word (pitch, format and framebuffer only) and stopped at
+    its second palette entry (debug kit, 2026-12-24, `tests/inherited_hardware`: 1 of 16 and 1 of 7 passes).
+    `video::SetMode` zeroes the kernel's word (encoder option 12) before the mode set unless the word is the mode asked
+    for, the CRTC's pixel depth is set and the raster position moves, and `video::SetGammaRamp` writes only once it
+    has seen the raster move. A title driving the display itself: check the same three before relying on the short
+    path, and never write the palette (0x6813C8, 0x6813C9) while NV_PCRTC_RASTER (0x600808) stands still.
 
 ## 10. Audio and video: free on the CPU when the hardware does them
 
@@ -590,6 +608,15 @@ must too. Each was found on a console; xemu checks none.
   end left free-running, a stop while delay-line effects ran locked the console up at the next start in the same title:
   a read of the GP DSP's memory never returned, which stops the processor with no bug check (46 of 168 runs of a test
   that restarts the APU five times, on a 1.6, a 1.4 and a debug kit; 0 of 108 with this order).
+- **A start releases the front-end traps the title before left.** A title that left by a quick reboot with a voice
+  playing (no stop of its APU) hands the voice processor's front end over waiting at an idle-voice trap, with no
+  interrupt routine left to release it. Halted and set running by the next start, it trapped again (three more times),
+  took no PIO method, and the start's wait for room in the FIFO never ended. `apu::Initialize` now releases those
+  traps before its first method (3 released, then the voice plays), every wait for PIO room ends after 50 ms, and a
+  start that cannot finish returns `TIMED_OUT` with the front end's state in the debug output: check its result. A
+  synchronise method sent through a front end released while its frames stand still never completes and holds every
+  method behind it, so a stop turns voice processing off only through a front end found running (debug kit,
+  2026-12-24, `tests/inherited_hardware`).
 - **The DSP writes the output buffer ahead of both outputs.** The PCM and the S/PDIF output read one 8 KB buffer, the
   S/PDIF one 16 frames behind the PCM one. The GP DSP's write position starts 384 frames ahead of them, the lead the
   stock audio library gives its writer. Started level with them, the DSP wrote the frame the S/PDIF output was reading:

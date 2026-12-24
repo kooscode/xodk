@@ -21,6 +21,7 @@
 #include <thread>
 #include <chrono>
 #include <mutex>
+#include <xodk/debug/output.hpp>
 #include <xodk/graphics/video.hpp>
 #include "graphics/video/video_private.h"
 #include "runtime/kernel/kernel.h"
@@ -40,6 +41,7 @@ constexpr uint32_t PCRTC_INTERRUPT_VERTICAL_BLANK_RESET = 1;
 constexpr uint32_t PCRTC_INTERRUPT_ENABLE = 0x00600140;
 constexpr uint32_t PCRTC_INTERRUPT_ENABLE_VERTICAL_BLANK = 1;
 constexpr uint32_t PCRTC_START = 0x00600800;
+constexpr uint32_t PCRTC_RASTER = 0x00600808;
 constexpr uint32_t DAC_WRITE_ADDRESS = 0x006813C8;
 constexpr uint32_t DAC_PALETTE_DATA = 0x006813C9;
 constexpr uint32_t CRTC_INDEX = 0x006013D4;
@@ -90,6 +92,8 @@ PVOID GpuRegisters()
 constexpr ULONG ENCODER_GET_SETTINGS = 6;
 constexpr ULONG ENCODER_VIDEO_DISABLE = 9;
 constexpr ULONG ENCODER_FLICKER_FILTER = 11;
+constexpr ULONG ENCODER_ZERO_MODE = 12;
+constexpr ULONG ENCODER_GET_MODE = 13;
 constexpr ULONG ENCODER_SOFTEN_FILTER = 14;
 
 // TV standards in the settings word.
@@ -197,6 +201,8 @@ bool flickerSet = false;
 bool softenEnabled = false;
 bool softenSet = false;
 GammaRampEntry gammaRamp[GAMMA_RAMP_ENTRIES];
+// Whether the pixel clock was seen running since the last mode set (PixelClockRuns).
+bool pixelClockSeen = false;
 
 // The vertical blank interrupt: its service routine queues a DPC that pulses the event the waiters wait on.
 KINTERRUPT verticalBlankInterrupt;
@@ -344,6 +350,45 @@ const uint8_t *FindShownPicture(int pitch, int bitsPerPixel, size_t bytes)
     return picture;
 }
 
+// --- A mode change a quick reboot cut short
+
+// How long the raster position may stand still before the pixel clock counts as stopped, in microseconds, checked
+// every PIXEL_CLOCK_WAIT_STEP: a line of the slowest mode (576i) takes 64.
+constexpr uint32_t PIXEL_CLOCK_TIMEOUT = 2'000;
+constexpr uint32_t PIXEL_CLOCK_WAIT_STEP = 10;
+
+// Whether the pixel clock runs. The TV encoder supplies it, and the CRTC counts its lines on it, through the vertical
+// blank too, so the raster position moves within a line's time. An encoder in reset supplies none: a mode change
+// starts with that reset, and a quick reboot can cut it there.
+bool PixelClockRuns()
+{
+    uint32_t position = Register32(PCRTC_RASTER);
+    for (uint32_t waited = 0; waited < PIXEL_CLOCK_TIMEOUT; waited += PIXEL_CLOCK_WAIT_STEP) {
+        if (Register32(PCRTC_RASTER) != position)
+            return true;
+        KeStallExecutionProcessor(PIXEL_CLOCK_WAIT_STEP);
+    }
+    return Register32(PCRTC_RASTER) != position;
+}
+
+// Whether the display runs avMode as the kernel left it after a whole mode change: the kernel's mode word is avMode,
+// the CRTC's pixel depth is set and the pixel clock runs. The kernel keeps its mode word across a quick reboot and
+// writes it at the end of a mode change, which begins with the display off (pixel depth 0) and the encoder in reset:
+// cut in between, the word still names the mode before, with the hardware part-way into another.
+bool DisplayRunsMode(uint32_t avMode)
+{
+    ULONG kernelMode = 0;
+    AvSendTVEncoderOption(GpuRegisters(), ENCODER_GET_MODE, 0, &kernelMode);
+    if (kernelMode != avMode)
+        return false;
+    uint8_t savedIndex = Register8(CRTC_INDEX);
+    Register8(CRTC_INDEX) = CRTC_LOCK;
+    Register8(CRTC_DATA) = CRTC_UNLOCK_VALUE;
+    uint8_t depth = ReadCrtc(CRTC_PIXEL_DEPTH) & CRTC_PIXEL_DEPTH_BITS;
+    Register8(CRTC_INDEX) = savedIndex;
+    return depth != 0 && PixelClockRuns();
+}
+
 // --- The picture a title leaves for the next one
 
 // The block the kernel keeps across the reboot into the next title (AvSetSavedDataAddress): a 64-byte surface header,
@@ -415,6 +460,15 @@ void StartMode(uint32_t avMode, int width, int height, int bitsPerPixel, StartPi
     framebufferMemory = made;
     framebufferReleased = false;
 
+    // For the mode word it holds, the kernel only switches the pitch, the pixel format and the framebuffer; any other
+    // word gets the whole change, encoder reset and timing included. Unless the display demonstrably runs avMode, the
+    // kernel's word is zeroed first, so that it makes the whole change: over a change that a quick reboot cut short it
+    // repairs the hardware (on a debug kit the short path left the Conexant encoder in reset, and the palette write
+    // below, with no pixel clock, stopped the console), and a change cut short from here on leaves no word that names
+    // a mode the hardware is not in.
+    if (!DisplayRunsMode(avMode))
+        AvSendTVEncoderOption(GpuRegisters(), ENCODER_ZERO_MODE, 0, nullptr);
+    pixelClockSeen = false;
     ULONG step = 0;
     do {
         step = AvSetDisplayMode(GpuRegisters(), step, avMode, FormatOf(bitsPerPixel), pitch,
@@ -703,11 +757,20 @@ void SetOutputEnabled(bool enabled)
 }
 
 // The DAC's palette takes the whole ramp from its first entry: changing the write address part-way sometimes garbles
-// the table, so the whole cached ramp is written each time.
+// the table, so the whole cached ramp is written each time. The palette works on the pixel clock: written without
+// one, the write never completes and the console stops with its interrupts undelivered (debug kit, 2026-12-24), so
+// the clock is seen running first, once a mode set.
 void SetGammaRamp(size_t first, std::span<const GammaRampEntry> entries)
 {
     assert(first + entries.size() <= GAMMA_RAMP_ENTRIES);
     memcpy(&gammaRamp[first], entries.data(), entries.size_bytes());
+    if (!pixelClockSeen) {
+        pixelClockSeen = PixelClockRuns();
+        if (!pixelClockSeen) {
+            debug::output::Print("video: no pixel clock from the TV encoder; the gamma ramp is not written\n");
+            return;
+        }
+    }
     Register8(DAC_WRITE_ADDRESS) = 0;
     for (const GammaRampEntry &entry : gammaRamp) {
         Register8(DAC_PALETTE_DATA) = entry.red;

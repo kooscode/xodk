@@ -32,11 +32,13 @@ inline constexpr uint32_t INTERRUPT_FRONT_END_TRAP = 1u << 4;
 inline constexpr uint32_t INTERRUPT_FRONT_END_NOTIFY = 1u << 5;
 inline constexpr uint32_t INTERRUPT_FRONT_END_VOICE = 1u << 6;
 
-// The front end, which takes the PIO methods: its method mode (free running or halted) and why it trapped.
+// The front end, which takes the PIO methods: its method mode and why it trapped. Trapped is the mode it reads while it
+// waits at a method for software to release it (halted, then free running); it takes no method until then.
 inline constexpr uint32_t FRONT_END_CONTROL = 0x1100;
 inline constexpr uint32_t FRONT_END_METHOD_MODE = 0x000000E0;
 inline constexpr uint32_t FRONT_END_METHOD_MODE_FREE_RUNNING = 0x00000000;
 inline constexpr uint32_t FRONT_END_METHOD_MODE_HALTED = 0x00000080;
+inline constexpr uint32_t FRONT_END_METHOD_MODE_TRAPPED = 0x000000E0;
 // The value FRONT_END_CONTROL holds while the front end is programmed: halted.
 inline constexpr uint32_t FRONT_END_SET_UP = 0x00000088;
 // The trap enables a running front end has on top of that.

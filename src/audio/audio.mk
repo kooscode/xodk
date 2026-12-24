@@ -8,6 +8,7 @@
 
 AUDIO_SOURCES := \
     src/audio/apu/engine.cpp \
+    src/audio/apu/hardware_stop.cpp \
     src/audio/apu/voices.cpp \
     src/audio/apu/buffers.cpp \
     src/audio/apu/hrtf.cpp \

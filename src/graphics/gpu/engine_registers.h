@@ -84,6 +84,7 @@
 #define NV_PMC_ENABLE						0x00000200
 #define NV_PMC_ENABLE_ALL_ENABLE			0xFFFFFFFF
 #define NV_PMC_ENABLE_ALL_DISABLE			0
+#define NV_PMC_ENABLE_PFIFO_ENABLED			0x00000100
 #define NV_PMC_ENABLE_PGRAPH_DISABLED			0xFFFFEFFF
 #define NV_PMC_ENABLE_PGRAPH_ENABLED			0x00001000
 
@@ -279,6 +280,15 @@
 #define NV_PVIDEO_INTR						0x00008100
 #define NV_PVIDEO_INTR_BUFFER_0_PENDING			0x00000001
 #define NV_PVIDEO_INTR_BUFFER_0_RESET			0x00000001
+
+// The overlay: a write of a USE bit shows that buffer's picture from the next vertical blank on, a write of STOP's
+// OVERLAY bit takes the overlay off the screen and clears both (the nouveau driver's NV10 overlay; xemu's PVIDEO).
+#define NV_PVIDEO_BUFFER					0x00008700
+#define NV_PVIDEO_BUFFER_0_USE				0x00000001
+#define NV_PVIDEO_BUFFER_1_USE				0x00000010
+
+#define NV_PVIDEO_STOP						0x00008704
+#define NV_PVIDEO_STOP_OVERLAY				0x00000001
 
 #define NV_PVIDEO_LUMINANCE_0					0x00008910
 #define NV_PVIDEO_LUMINANCE_1					0x00008914

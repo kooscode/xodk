@@ -113,12 +113,14 @@ Result QueueSegments(Voice &voice, const Buffer &buffer, uint32_t list)
     // Segments are set through a page of 64: the page, then the entry within it.
     for (uint32_t segment = 0; segment < count; segment++) {
         uint32_t absolute = firstSegment + segment;
-        WaitForPio(3);
+        if (!WaitForPio(3))
+            return Result::TIMED_OUT;
         WriteMethod(PIO_SET_CURRENT_SEGMENT_PAGE, Field(SEGMENT_PAGE, absolute / 64));
         WriteMethod(PIO_SET_SEGMENT_ADDRESS + (absolute % 64) * 8, segments[segment].physicalAddress);
         WriteMethod(PIO_SET_SEGMENT_LENGTH + (absolute % 64) * 8, segments[segment].lengthAndFormat);
     }
-    WaitForPio(2);
+    if (!WaitForPio(2))
+        return Result::TIMED_OUT;
     notifiers[NotifierOf(voice.index, list)].status = NOTIFICATION_IN_PROGRESS;
     WriteMethod(PIO_SET_CURRENT_VOICE, voice.index);
     WriteMethod(list == 0 ? PIO_SET_VOICE_SEGMENTS_A : PIO_SET_VOICE_SEGMENTS_B, Field(VOICE_SEGMENTS_BASE, firstSegment) | Field(VOICE_SEGMENTS_COUNT, count));
@@ -142,7 +144,11 @@ Result MapStaticBuffer(Voice &voice, const Buffer &buffer)
     voice.bufferEntryCount = pages;
     for (uint32_t page = 0; page < pages; page++) {
         PioSection section;
-        WaitForPio(2);
+        if (!WaitForPio(2)) {
+            FreeBufferEntries(voice.firstBufferEntry, voice.bufferEntryCount);
+            voice.bufferEntryCount = 0;
+            return Result::TIMED_OUT;
+        }
         WriteMethod(PIO_SET_CURRENT_INPUT_ENTRY, voice.firstBufferEntry + page);
         WriteMethod(PIO_SET_INPUT_ENTRY_ADDRESS, PhysicalAddressOf(address + page * PAGE_SIZE) & ~(PAGE_SIZE - 1));
     }

@@ -77,6 +77,22 @@ xodk::graphics::video::ReleasePreviousTitleFrame();
 
 `SetMode(..., StartPicture::KEEP)` copies it into the new framebuffer instead, for a start with no black in between.
 
+## Hardware the title before left running
+
+A quick reboot starts the next title without resetting the audio hardware or the GPU. A title that left with its
+audio playing, a video overlay showing or the GPU still drawing hands them over that way, and they go on using
+memory that is free for the new title. XODK's start-up stops them before the title's first allocation: the AC97 bus
+masters and the APU's processors, a video overlay, and the GPU's FIFO once it has finished what was already sent.
+The framebuffer on screen stays, so the last frame is still handed over. With nothing running it costs a few
+register reads.
+
+A title that must see the hardware as the kernel handed it over (a hardware test) turns the stop off by defining, in
+any one source file:
+
+```cpp
+extern "C" int xodk_stop_inherited_hardware = 0;
+```
+
 ## Saves
 
 Saves go where the dashboard looks, so its memory screen lists them under the title's name and can delete them

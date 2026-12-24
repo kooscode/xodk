@@ -3,7 +3,8 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // The MCPX's AC97 controller as the driver uses it: the codec's mixer registers and the bus master that plays the GP
-// DSP's output buffer to the analogue (PCM out) and digital (S/PDIF) outputs. From the AC97 2.1 specification
+// DSP's output buffer to the analogue (PCM out) and digital (S/PDIF) outputs, and the two input bus masters (PCM in,
+// microphone) only so that one left running can be stopped. From the AC97 2.1 specification
 // (https://web.archive.org/web/20260416043004/https://www.alsa-project.org/files/pub/datasheets/intel/ac97r21.pdf) and
 // AMD's 8111 data book (https://web.archive.org/web/20060322081039/http://www.amd.com/us-en/assets/content_type/
 // white_papers_and_tech_docs/24467.pdf).
@@ -42,7 +43,11 @@ struct [[gnu::packed]] Ac97Mixer {
 static_assert(sizeof(Ac97Mixer) == 0x28);
 
 struct [[gnu::packed]] Ac97BusMaster {
-    uint8_t reserved0[0x10];
+    uint8_t reserved0[0x06];
+    volatile uint8_t pcmInStatus;             // 0x06, low byte (AC97_STATUS_*)
+    uint8_t reserved6[0x04];
+    volatile uint8_t pcmInControl;            // 0x0B
+    uint8_t reserved7[0x04];
     volatile uint32_t pcmOutDescriptors;      // 0x10
     volatile uint8_t pcmOutCurrentIndex;      // 0x14
     volatile uint8_t pcmOutLastValidIndex;    // 0x15
@@ -51,7 +56,10 @@ struct [[gnu::packed]] Ac97BusMaster {
     volatile uint16_t pcmOutSamplesLeft;      // 0x18, the samples of the current descriptor still to play
     uint8_t reserved2;
     volatile uint8_t pcmOutControl;           // 0x1B
-    uint8_t reserved3[0x10];
+    uint8_t reserved3[0x0A];
+    volatile uint8_t microphoneStatus;        // 0x26, low byte (AC97_STATUS_*)
+    uint8_t reserved8[0x04];
+    volatile uint8_t microphoneControl;       // 0x2B
     volatile uint32_t globalControl;          // 0x2C
     volatile uint32_t globalStatus;           // 0x30
     volatile uint8_t codecAccess;             // 0x34, the codec access semaphore: reading it takes it (bit 0 was clear)
@@ -69,6 +77,8 @@ static_assert(sizeof(Ac97BusMaster) == 0x80);
 static_assert(offsetof(Ac97BusMaster, pcmOutStatus) == 0x16 && offsetof(Ac97BusMaster, pcmOutControl) == 0x1B);
 static_assert(offsetof(Ac97BusMaster, pcmOutSamplesLeft) == 0x18 && offsetof(Ac97BusMaster, globalControl) == 0x2C);
 static_assert(offsetof(Ac97BusMaster, codecAccess) == 0x34 && offsetof(Ac97BusMaster, spdifDescriptors) == 0x70);
+static_assert(offsetof(Ac97BusMaster, pcmInStatus) == 0x06 && offsetof(Ac97BusMaster, pcmInControl) == 0x0B);
+static_assert(offsetof(Ac97BusMaster, microphoneStatus) == 0x26 && offsetof(Ac97BusMaster, microphoneControl) == 0x2B);
 static_assert(offsetof(Ac97BusMaster, spdifStatus) == 0x76 && offsetof(Ac97BusMaster, spdifControl) == 0x7B);
 
 // The global control register: bit 1 releases the cold reset (the codec is held in reset while it is clear), bit 2

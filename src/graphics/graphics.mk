@@ -4,6 +4,7 @@
 GRAPHICS_SOURCES := \
     src/graphics/gpu/interrupts.cpp \
     src/graphics/gpu/engine_state.cpp \
+    src/graphics/gpu/engine_stop.cpp \
     src/graphics/gpu/push_buffer.cpp \
     src/graphics/gpu/framebuffers.cpp \
     src/graphics/gpu/start_and_stop.cpp \

@@ -41,8 +41,10 @@ inline void WriteMethod(uint32_t method, uint32_t value)
     return (value << __builtin_ctz(mask)) & mask;
 }
 
-// Waits until the PIO FIFO has room for count words (at most PIO_FIFO_WORDS).
-void WaitForPio(uint32_t count);
+// Waits until the PIO FIFO has room for count words (at most PIO_FIFO_WORDS). False when it has none after 50 ms: the
+// front end takes no methods (halted, or at a trap nobody releases), the debug output has its state, and the caller
+// writes nothing.
+[[nodiscard]] bool WaitForPio(uint32_t count);
 
 // Holds DISPATCH_LEVEL for a PIO sequence or a change to the driver's shared tables. A voice's methods go through a
 // "current voice" register and its lock, so a thread or the DPC writing between them would put one voice's settings on

@@ -279,6 +279,10 @@ void CopyTilesToGraphics();
 bool AssignTile(int index, uint32_t address, uint32_t bytes, uint32_t pitch, uint32_t zStartTag, uint32_t zOffset, uint32_t flags);
 void ReleaseTile(int index, bool clearZOffset);
 
+// Makes every framebuffer tile the title before left invalid, in PFB (CopyTilesToGraphics then carries that into
+// PGRAPH). For a driver start, with the FIFO stopped and PGRAPH reset.
+void ReleaseInheritedTiles();
+
 // A graphics object of objectClass with handle, in new instance memory.
 [[nodiscard]] DmaObject CreateGraphicsObject(uint32_t handle, uint32_t objectClass);
 

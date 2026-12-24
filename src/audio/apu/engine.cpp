@@ -13,6 +13,7 @@
 #include "audio/apu/ac97.h"
 #include "audio/apu/driver.h"
 #include "audio/apu/effects.hpp"
+#include "audio/apu/hardware_stop.h"
 
 #include <array>
 #include <cassert>
@@ -65,6 +66,14 @@ HAL_SHUTDOWN_REGISTRATION shutdownRegistration;
 bool shutdownRegistered = false;
 // The callers holding the APU (Acquire, Initialize); it runs while there is one.
 uint32_t users = 0;
+// How long WaitForPio gives the front end to take methods, in microseconds, and how often it looks. The front end
+// takes a method in microseconds; a FIFO still full after this long means it is halted or waits at a trap.
+constexpr uint32_t PIO_ROOM_TIMEOUT = 50'000;
+constexpr uint32_t PIO_ROOM_POLL = 2;
+// The waits for room that ran out since the last start, and how many of them are printed: a front end that stays stuck
+// fails every wait after the first.
+constexpr uint32_t MAX_STUCK_PIO_REPORTS = 4;
+uint32_t stuckPioReports = 0;
 // The PCM and S/PDIF outputs' descriptor lists, one after the other in a page of contiguous memory, every entry the
 // output buffer. The bus masters read them by physical address, and the kernel may move a page of the title's image
 // (a static array's) when it makes a contiguous allocation; contiguous memory never moves.
@@ -84,11 +93,6 @@ SLIST_HEADER idleVoices;
 Ac97Mixer &Mixer()
 {
     return *reinterpret_cast<Ac97Mixer *>(AC97_REGISTERS + AC97_MIXER);
-}
-
-Ac97BusMaster &BusMaster()
-{
-    return *reinterpret_cast<Ac97BusMaster *>(AC97_REGISTERS + AC97_BUS_MASTER);
 }
 
 uint32_t PhysicalAddressOf(const volatile void *pointer)
@@ -342,56 +346,10 @@ bool AllocateApuMemory()
            && Allocate(hrtfCurrents, MAX_3D_VOICES * HRTF_CURRENT_BYTES, 0x4000) && Allocate(descriptorLists, PAGE_SIZE, PAGE_SIZE);
 }
 
-// Waits until done() holds, checking every step microseconds for at most timeout; returns whether it held.
-template <typename Condition>
-bool WaitFor(Condition done, uint32_t timeout, uint32_t step)
-{
-    for (uint32_t waited = 0; waited < timeout; waited += step) {
-        if (done())
-            return true;
-        KeStallExecutionProcessor(step);
-    }
-    return done();
-}
-
 // The interrupts the driver takes, without the global enable.
 constexpr uint32_t INTERRUPT_SOURCES = INTERRUPT_FRONT_END_TRAP | INTERRUPT_FRONT_END_NOTIFY | INTERRUPT_FRONT_END_VOICE;
-// How long the voice processor gets to finish the frame it is in once its processing is turned off.
-constexpr uint32_t VOICE_PROCESSOR_IDLE_MICROSECONDS = 667;
 // How long the GP DSP gets after its release before anything reads its memory.
 constexpr uint32_t DSP_SETTLE_MICROSECONDS = 10'000;
-constexpr uint32_t PIO_ROOM_TIMEOUT = 10'000;
-
-// Takes the voice processor, the front end and both DSPs to the state every start begins from, in the order the stock
-// audio library stops them: voice processing off while the front end still runs, then the global interrupt enable, the
-// front end halted, the setup engine off, the voice lists empty, and only then the DSPs into reset. A front end left
-// free-running while the GP DSP went into reset with delay-line effects running locked consoles up at the next start: a
-// read of the GP's memory never returned, which stops the processor with no bug check (sdk/PERFORMANCE.md, section 10).
-// The interrupt's status is left alone: the handler is still connected and acknowledges what it reads.
-void ResetProcessors()
-{
-    bool frontEndRunning = (ReadRegister(FRONT_END_CONTROL) & FRONT_END_METHOD_MODE) == FRONT_END_METHOD_MODE_FREE_RUNNING;
-    if (frontEndRunning && (ReadRegister(SOUND_ENGINE_CONTROL) & SOUND_ENGINE_MODE) != 0) {
-        auto room = [] {
-            return ReadRegister(VOICE_PROCESSOR + PIO_FREE) >= 4;
-        };
-        static_cast<void>(WaitFor(room, PIO_ROOM_TIMEOUT, 1));
-        WriteMethod(PIO_SET_PROCESSING, 0);
-        WriteMethod(PIO_SYNCHRONISE, PIO_SYNCHRONISE_REQUEST);
-        KeStallExecutionProcessor(VOICE_PROCESSOR_IDLE_MICROSECONDS);
-    }
-    WriteRegister(INTERRUPT_ENABLE, ReadRegister(INTERRUPT_ENABLE) & ~INTERRUPT_GLOBAL);
-    // Writing the front end's registers needs this; it traps otherwise.
-    WriteRegister(0x1510, ReadRegister(0x1510) | 1);
-    WriteRegister(FRONT_END_CONTROL, (ReadRegister(FRONT_END_CONTROL) & ~FRONT_END_METHOD_MODE) | FRONT_END_METHOD_MODE_HALTED);
-    WriteRegister(SOUND_ENGINE_CONTROL, ReadRegister(SOUND_ENGINE_CONTROL) & ~SOUND_ENGINE_MODE);
-    for (uint32_t list : {TOP_VOICE_2D, TOP_VOICE_3D, TOP_VOICE_MULTIPASS, CURRENT_VOICE_2D, CURRENT_VOICE_3D, CURRENT_VOICE_MULTIPASS,
-                          NEXT_VOICE_2D, NEXT_VOICE_3D, NEXT_VOICE_MULTIPASS})
-        WriteRegister(list, NO_VOICE);
-    WriteRegister(GLOBAL_PROCESSOR + DSP_RESET, 0);
-    // The encode DSP stays out of use: held in reset.
-    WriteRegister(ENCODE_PROCESSOR + DSP_RESET, DSP_RESET_RELEASE);
-}
 
 // The global registers the voice processor needs before it runs: the idle-voice trap, the sample counters and the
 // memory addresses, written with the front end halted; it runs from the end of this on, with the setup engine off.
@@ -433,14 +391,56 @@ void SetUpVoiceProcessor()
     WriteRegister(HRTF_CURRENTS_ADDRESS, PhysicalAddressOf(hrtfCurrents));
     WriteRegister(GP_FIFO_ENTRIES_ADDRESS, PhysicalAddressOf(gpFifoEntries));
     WriteRegister(BUFFER_ENTRIES_ADDRESS, PhysicalAddressOf(bufferEntries));
+}
+
+// How long the front end gets to take the methods the title before left in the PIO FIFO, in microseconds, how often
+// it is looked at, and how many traps of that title a start releases before it gives up.
+constexpr uint32_t FRONT_END_READY_TIMEOUT = 20'000;
+constexpr uint32_t FRONT_END_READY_POLL = 10;
+constexpr uint32_t MAX_INHERITED_TRAPS = 16;
+// The room in the PIO FIFO a start waits for before its first method, in bytes, as the stock audio library does.
+constexpr uint32_t FIRST_METHOD_ROOM = 0x20;
+
+// Brings the front end, running since SetUpVoiceProcessor, to where a cold one is before this start's first method:
+// taking methods, with the PIO FIFO no longer draining. A title that left by a quick reboot with a voice playing
+// hands the front end over waiting at an idle-voice trap, and the voice processor holds more of them: halted and set
+// running by a start, the front end trapped again (three times on a debug kit, 2026-12-24) with no interrupt routine
+// connected yet, took no method, and the FIFO filled for good. No method of this start is in the FIFO yet, so a trap
+// here belongs to the title before; its voice lists are empty and its voices gone, so there is nothing to unlink: each
+// is released as the interrupt routine releases one, and counted in traps. False when the front end is still at a
+// trap, or the FIFO still full, after FRONT_END_READY_TIMEOUT.
+bool ClearFrontEnd(TrapReport &traps)
+{
+    uint32_t previousFree = 0;
+    auto ready = [&] {
+        if (IsFrontEndTrapped()) {
+            if (traps.released < MAX_INHERITED_TRAPS)
+                ReleaseFrontEndTrap(traps);
+            previousFree = 0;
+            return false;
+        }
+        uint32_t free = ReadRegister(VOICE_PROCESSOR + PIO_FREE);
+        bool settled = free >= FIRST_METHOD_ROOM && free == previousFree;
+        previousFree = free;
+        return settled;
+    };
+    return WaitFor(ready, FRONT_END_READY_TIMEOUT, FRONT_END_READY_POLL);
+}
+
+// Settings of the voice processor whose meaning is not known, with the values the hardware runs with under the
+// dashboard; false when the PIO FIFO has no room for them.
+bool WriteVoiceProcessorDefaults()
+{
+    if (!WaitForPio(5))
+        return false;
     for (uint32_t offset = 0x2A0; offset <= 0x2B0; offset += 4)
         WriteMethod(offset, 0x00000FFF);
+    return true;
 }
 
 // How long the driver waits for the AC97 hardware, in microseconds.
 constexpr uint32_t CODEC_READY_TIMEOUT = 500'000;
 constexpr uint32_t CODEC_WRITE_TIMEOUT = 20'000;
-constexpr uint32_t BUS_MASTER_RESET_TIMEOUT = 100'000;
 // After the outputs start, the PCM output's position is read this many times this far apart, to report whether it moves.
 constexpr int POSITION_SAMPLES = 10;
 constexpr auto POSITION_SAMPLE_INTERVAL = std::chrono::milliseconds(5);
@@ -537,16 +537,6 @@ int WriteCodecSettings()
     return stuckWrites;
 }
 
-// Resets a bus master (its control register) and waits, bounded, for the reset to finish; returns whether it did.
-bool ResetBusMaster(volatile uint8_t &control)
-{
-    control = AC97_BUS_MASTER_RESET;
-    auto resetDone = [&] {
-        return (control & AC97_BUS_MASTER_RESET) == 0;
-    };
-    return WaitFor(resetDone, BUS_MASTER_RESET_TIMEOUT, 1);
-}
-
 // Brings up the codec and writes its settings, and points the PCM and S/PDIF outputs at the output buffer. A codec that
 // never gets ready is reported and left alone: the APU runs without sound.
 void SetUpAc97()
@@ -632,8 +622,8 @@ void ConfirmOutput()
                          static_cast<int>(POSITION_SAMPLES * POSITION_SAMPLE_INTERVAL.count()));
 }
 
-// The GP's output FIFO 0 is the AC97 output buffer, a page an entry.
-void SetUpGpOutput()
+// The GP's output FIFO 0 is the AC97 output buffer, a page an entry. False when the PIO FIFO has no room.
+bool SetUpGpOutput()
 {
     WriteRegister(GP_FIFO_ENTRY_LIMIT, OUTPUT_BYTES / PAGE_SIZE - 1);
     WriteRegister(0x1148, OUTPUT_BYTES / PAGE_SIZE - 1);
@@ -642,28 +632,36 @@ void SetUpGpOutput()
     for (uint32_t page = 0; page < OUTPUT_BYTES / PAGE_SIZE; page++) {
         gpFifoEntries[page].physicalAddress = PhysicalAddressOf(outputBuffer) + page * PAGE_SIZE;
         gpFifoEntries[page].lengthAndFormat = PAGE_SIZE;
-        WaitForPio(2);
+        if (!WaitForPio(2))
+            return false;
         WriteMethod(PIO_SET_CURRENT_OUTPUT_ENTRY, page);
         WriteMethod(PIO_SET_OUTPUT_ENTRY_ADDRESS, gpFifoEntries[page].physicalAddress);
     }
+    if (!WaitForPio(2))
+        return false;
     WriteMethod(PIO_SET_OUTPUT_BUFFER_BASE, 0);
     WriteMethod(PIO_SET_OUTPUT_BUFFER_LENGTH, OUTPUT_BYTES);
     // FIFO 0's positions reset by writing them back.
     for (uint32_t offset = 0x2000; offset <= 0x200C; offset += 4)
         WriteRegister(offset, ReadRegister(offset));
+    return true;
 }
 
-// The HRTF submixes: left to mixbins 6 and 8, right to 7 and 9, which the DSP mixes to the outputs.
-void SetUpMixbins()
+// The HRTF submixes: left to mixbins 6 and 8, right to 7 and 9, which the DSP mixes to the outputs. False when the
+// PIO FIFO has no room.
+bool SetUpMixbins()
 {
     uint32_t submixes = Field(0x0000001F, 6) | Field(0x00001F00, 8) | Field(0x001F0000, 7) | Field(0x1F000000, 9);
-    WaitForPio(2);
+    if (!WaitForPio(2))
+        return false;
     WriteMethod(PIO_SET_HRTF_SUBMIXES, submixes);
     WriteMethod(PIO_SET_HRTF_HEADROOM, 0);
     for (uint32_t bin = 0; bin < 32; bin++) {
-        WaitForPio(1);
+        if (!WaitForPio(1))
+            return false;
         WriteMethod(PIO_SET_SUBMIX_HEADROOM + bin * 4, bin < 31 ? 1 : 0);
     }
+    return true;
 }
 
 // Puts the DSP program where the GP's boot loader reads it (scratch offset 0, two pages) and starts the GP, in the
@@ -734,7 +732,6 @@ VOID NTAPI StopAtShutdown(PHAL_SHUTDOWN_REGISTRATION)
     debug::output::Print("APU: stopped before the console moves on%s\n", reset ? "" : " (an AC97 bus master reset did not finish)");
 }
 
-// Stops the APU and frees its memory.
 // The profiler's per-frame audio counts: the hardware voices in use and, when the DSP's idle figure can be read, its
 // load (the instruction cycles a frame it did not spend waiting for the next one, of its cycle budget).
 void ProvideProfileAudioStatistics(xodk::profile::AudioStatistics *statistics)
@@ -773,7 +770,29 @@ void Stop()
     Free(hrtfCurrents);
 }
 
-// Starts the APU: its memory, the voice processor, the AC97 output, the GP DSP and the interrupt.
+// The voice processor's methods of a start: its defaults, the GP's output and the mixbins, after the front end is
+// clear of what the title before left. False when the front end stays at a trap or takes no methods; the debug output
+// says which.
+bool WriteStartMethods()
+{
+    TrapReport traps{};
+    bool clear = ClearFrontEnd(traps);
+    if (traps.released > 0) {
+        debug::output::Print("APU: released %u front-end trap(s) the title before left; the last: control 0x%08x, method 0x%08x, parameter 0x%08x\n",
+                             static_cast<unsigned>(traps.released), static_cast<unsigned>(traps.control), static_cast<unsigned>(traps.method),
+                             static_cast<unsigned>(traps.parameter));
+    }
+    if (!clear) {
+        debug::output::Print("APU: the front end did not come clear of the title before in %u ms (control 0x%08x, PIO free %u bytes)\n",
+                             static_cast<unsigned>(FRONT_END_READY_TIMEOUT / 1000), static_cast<unsigned>(ReadRegister(FRONT_END_CONTROL)),
+                             static_cast<unsigned>(ReadRegister(VOICE_PROCESSOR + PIO_FREE)));
+        return false;
+    }
+    return WriteVoiceProcessorDefaults() && SetUpGpOutput() && SetUpMixbins();
+}
+
+// Starts the APU: its memory, the voice processor, the AC97 output, the GP DSP and the interrupt. TIMED_OUT when the
+// voice processor takes no methods: the APU is stopped again and the debug output has the front end's state.
 Result Start()
 {
     freeIdleEntries.Alignment = 0;
@@ -793,11 +812,15 @@ Result Start()
         hardwareVoices[voice].pitch = voice;
 
     // Whatever state the kernel or the title before left the APU in.
+    stuckPioReports = 0;
     ResetProcessors();
     SetUpVoiceProcessor();
     SetUpAc97();
-    SetUpGpOutput();
-    SetUpMixbins();
+    if (!WriteStartMethods()) {
+        debug::output::Print("APU: not started: the voice processor takes no methods\n");
+        Stop();
+        return Result::TIMED_OUT;
+    }
     if (!StartGp()) {
         Stop();
         return Result::OUT_OF_MEMORY;
@@ -827,12 +850,24 @@ Result Start()
 
 }  // namespace
 
-void WaitForPio(uint32_t count)
+bool WaitForPio(uint32_t count)
 {
     assert(count <= PIO_FIFO_WORDS);
-    while (ReadRegister(VOICE_PROCESSOR + PIO_FREE) < count * 4) {
-        // Waits for the voice processor to take methods from the FIFO.
+    auto room = [count] {
+        return ReadRegister(VOICE_PROCESSOR + PIO_FREE) >= count * 4;
+    };
+    if (WaitFor(room, PIO_ROOM_TIMEOUT, PIO_ROOM_POLL))
+        return true;
+    if (stuckPioReports < MAX_STUCK_PIO_REPORTS) {
+        stuckPioReports++;
+        debug::output::Print("APU: no room for %u words in the PIO FIFO in %u ms: free %u bytes, front end control 0x%08x, "
+                             "trapped method 0x%08x, parameter 0x%08x, interrupt status 0x%08x\n",
+                             static_cast<unsigned>(count), static_cast<unsigned>(PIO_ROOM_TIMEOUT / 1000),
+                             static_cast<unsigned>(ReadRegister(VOICE_PROCESSOR + PIO_FREE)), static_cast<unsigned>(ReadRegister(FRONT_END_CONTROL)),
+                             static_cast<unsigned>(ReadRegister(FRONT_END_TRAPPED_METHOD)),
+                             static_cast<unsigned>(ReadRegister(FRONT_END_TRAPPED_PARAMETER)), static_cast<unsigned>(ReadRegister(INTERRUPT_STATUS)));
     }
+    return false;
 }
 
 const char *DescribeResult(Result result)
@@ -855,7 +890,7 @@ const char *DescribeResult(Result result)
     case Result::CHAIN_FULL:
         return "the effect chain is full";
     case Result::TIMED_OUT:
-        return "the DSP did not take the change in time";
+        return "the audio hardware did not take the change in time";
     }
     return "unknown result";
 }

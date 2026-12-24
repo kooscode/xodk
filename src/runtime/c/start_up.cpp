@@ -2,12 +2,15 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // A title's start and end: the image's entry point (xodk_entry, named by make/toolchain.mk's link flags), the TLS
-// slot index, the C and C++ initializers, main() on its own thread, and _exit().
+// slot index, the devices the title before left running stopped, the C and C++ initializers, main() on its own thread,
+// and _exit().
 //
 // main runs on a thread of its own so that its stack size is the title's choice (the unwinder of C++ exceptions needs
 // more than a small first thread has): a title sets it by defining xodk_main_thread_stack_size.
 
+#include "audio/apu/hardware_stop.h"
 #include "console/storage/storage_private.h"
+#include "graphics/gpu/engine_stop.h"
 
 #include "runtime/kernel/kernel.h"
 #include <stdint.h>
@@ -23,8 +26,9 @@ int main(int argumentCount, char **arguments);
 extern "C" const IMAGE_TLS_DIRECTORY_32 _tls_used;
 
 // The initializer tables; the linker sorts each one's entries between its A and Z markers below.
-//   .CRT$XX*  early initializers: run on the entry thread before any other thread exists (the Win32 subset's own
-//             locks and clocks, which CreateThread already uses)
+//   .CRT$XX*  early initializers: run on the entry thread before any other thread exists, in the order of their
+//             sections' names: .CRT$XXD stops the devices the title before left running (below), .CRT$XXT holds the
+//             Win32 subset's own locks and clocks, which CreateThread already uses
 //   .CRT$XI*  C initializers, on main's thread
 using GlobalFunction = void (*)();
 using CheckedFunction = int (*)();
@@ -46,6 +50,11 @@ extern "C" void xodk_clear_emulated_tls_table();
 // The stack main() gets, in bytes. A title overrides it by defining the same name:
 //     extern "C" const unsigned long xodk_main_thread_stack_size = 1024 * 1024;
 extern "C" __attribute__((weak)) const unsigned long xodk_main_thread_stack_size = 256 * 1024;
+
+// Whether the start-up stops the devices the title before left running (StopInheritedHardware below). A title turns
+// it off by defining the same name, to see the hardware as the kernel handed it over:
+//     extern "C" int xodk_stop_inherited_hardware = 0;
+extern "C" __attribute__((weak)) int xodk_stop_inherited_hardware = 1;
 
 // The environment (empty: the console has none; setenv adds to it).
 extern "C" {
@@ -92,6 +101,27 @@ void RegisterUnwindTables()
         }
     }
 }
+
+}  // namespace
+
+// --- The devices the title before left running
+
+namespace {
+
+// A quick reboot (HalReturnToFirmware) starts the next title without resetting the MCPX or the NV2A. A title that left
+// that way with its audio, a video overlay or the GPU still running hands them over running: the AC97 bus masters and
+// the APU keep writing into its pages, the overlay keeps scanning them out and the 3D engine keeps drawing into them,
+// and those pages are free memory this title is handed next. So they stop here, on the entry thread, before the heap's
+// first page and before any other thread; each driver's own start still resets its device as before.
+void StopInheritedHardware()
+{
+    if (xodk_stop_inherited_hardware == 0)
+        return;
+    xodk::audio::apu::StopInheritedHardware();
+    xodk::graphics::gpu::StopInheritedEngines();
+}
+
+__attribute__((section(".CRT$XXD"), used)) const GlobalFunction stopInheritedHardware = StopInheritedHardware;
 
 }  // namespace
 
