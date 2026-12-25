@@ -35,14 +35,17 @@ Each was learned on a console or in a screenshot.
    `ui_stress` (what breaks layouts).
 3. **The look comes from the theme, never from redrawing widgets.** Start from `ui::PlainTheme()`, change its fields
    and pass it to `ui::Open(theme)` (or `ui::SetTheme`): the accent's five shades, the text colours, panel glass and
-   button plates, corner radii, glow strength, `capitals`, the tabs' label colours, the background (`NONE`, `GRADIENT`,
+   button plates, corner radii, glow strength, `flatShading` (one colour a part: no gradients, highlights or fading
+   rules; with `glow = 0` a flat look), `textShadows` (off by default), `capitals`, the tabs' label colours, the background (`NONE`, `GRADIENT`,
    `GRID` or `PICTURE` with the title's own art), `scanlines` and `darkSides`, and the font (the built-in Modern DOS
    8x8 and 8x16, the title's TrueType font with `canvas::LoadFontFile`, or its own picture of glyphs with
    `canvas::LoadBitmapFont`). Menu pictures from DDS files stay compressed with `canvas::CreateCompressedTexture`
    (a 256 x 256 DXT1 picture: 32 KB against 256 KB as pixels). A title with a look of its own (metal
    frames, flames in the selected button) names a `drawSurface` function in the theme, which draws panels, dialogs,
    buttons, tabs, selection bars and keys while the widgets keep their layout, labels and input; `buttonFont`,
-   `headingFont`, `buttonText` and `litButtonText` set the lettering (`ui_skin` shows all of it). `ui_menu` (an orange accent), `ui_fonts`
+   `headingFont`, `buttonText` and `litButtonText` set the lettering (`ui_skin` shows all of it). A loaded font is
+   sharp only at scale 1: give the larger roles a font loaded at their size (`menuFont` with `menuTextScale = 1`,
+   `dialogTitleFont` with `dialogTitleScale = 1`, `buttonFont` with `buttonTextScale = 1`). `ui_menu` (an orange accent), `ui_fonts`
    (Orbitron in every widget), XODK Dash (`DashTheme` in `tools/xodk_dash/screen.cpp`) and `neon_alley`'s options
    (`MakeNeonTheme`) are four looks from one set of widgets. Work the look out with the person, like a 3D title's. When
    a widget cannot do what the screen needs, say so and ask for it in XODK; a hand-drawn copy drifts from the theme.

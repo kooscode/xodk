@@ -5,8 +5,9 @@
 // lamps, sections, a divider and meters beside three tabs: WIDGETS (round buttons with letters and shapes, pills, arrow
 // pills, switches, a selector, radio buttons, choices, box buttons, progress bars and a slider, in a scroll view, the
 // focus moved between them by where they lie), TREE (a tree view that opens and closes), DIALOGS (the four dialog
-// kinds) and TEXT (a text box typed on the on-screen keyboard, a toast). Drawn on the canvas, read with gamepad button
-// events; no SDL and no OpenGL.
+// kinds) and TEXT (a text box typed on the on-screen keyboard, a toast). X switches the theme's flat shading (with its
+// glow off) and Y its text shadows, to see every widget both ways. Drawn on the canvas, read with gamepad button events;
+// no SDL and no OpenGL.
 
 #include <algorithm>
 #include <array>
@@ -86,7 +87,19 @@ struct Gallery {
     ui::ListState tree;
     std::vector<ui::TreeNode> treeNodes; // the tree's rows, made again only when a folder opens or closes
     bool treeChanged = true;
+    bool flat = false;        // the theme's flatShading, with its glow off
+    bool textShadows = false; // the theme's textShadows
 };
+
+// The plain theme with the gallery's two switches.
+void ApplyTheme(const Gallery &gallery)
+{
+    ui::Theme theme = ui::PlainTheme();
+    theme.flatShading = gallery.flat;
+    theme.glow = gallery.flat ? 0.0f : 1.0f;
+    theme.textShadows = gallery.textShadows;
+    ui::SetTheme(theme);
+}
 
 // The tree's rows as shown: an entry is shown while every folder above it is open.
 std::vector<int> VisibleEntries(const Gallery &gallery)
@@ -123,6 +136,14 @@ void Press(Gallery &gallery, Button button)
     }
     if (button == Button::BACK) {
         gallery.running = false;
+        return;
+    }
+    if (button == Button::X || button == Button::Y) {
+        if (button == Button::X)
+            gallery.flat = !gallery.flat;
+        else
+            gallery.textShadows = !gallery.textShadows;
+        ApplyTheme(gallery);
         return;
     }
     bool up = button == Button::DPAD_UP || button == Button::LEFT_STICK_UP;
@@ -375,6 +396,8 @@ void Draw(Gallery &gallery)
         ui::DrawHints(30, HINTS_Y, hints);
     } else {
         ui::DrawHints(30, HINTS_Y, {{ui::PillGlyph("LT RT"), "TABS"}, {ui::PillGlyph("UP DOWN"), "MOVE"}, {ui::GamepadGlyph(Button::A), "SELECT"},
+                                    {ui::GamepadGlyph(Button::X), gallery.flat ? "SHADED" : "FLAT"},
+                                    {ui::GamepadGlyph(Button::Y), gallery.textShadows ? "NO SHADOWS" : "SHADOWS"},
                                     {ui::GamepadGlyph(Button::BACK), "QUIT"}});
     }
     ui::EndFrame();

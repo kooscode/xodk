@@ -412,6 +412,8 @@ Theme PlainTheme()
     plain.selectorFill = Colour{};
     plain.selectorText = Colour{};
     plain.selectorArrows = Colour{};
+    plain.flatShading = false;
+    plain.textShadows = false;
     return plain;
 }
 
@@ -428,6 +430,26 @@ const Theme &GetTheme()
 bool DrawThemeSurface(const Rect &rect, float radius, Surface surface, SurfaceState state)
 {
     return theme.drawSurface != nullptr && theme.drawSurface(&rect, radius, surface, state, theme.drawSurfaceContext);
+}
+
+Colour ShadeTo(Colour top, Colour bottom)
+{
+    return theme.flatShading ? top : bottom;
+}
+
+LitShades GetLitShades()
+{
+    if (theme.flatShading)
+        return LitShades{theme.accent, theme.accent};
+    return LitShades{theme.accentLight, theme.accentDark};
+}
+
+void DrawProminentText(float x, float y, std::string_view text, Colour colour, float scale)
+{
+    if (theme.textShadows)
+        DrawShadowedText(x, y, text, colour, scale);
+    else
+        DrawText(x, y, text, colour, scale);
 }
 
 RoleFontScope::RoleFontScope(bool own, Font font) : saved(theme.font)
@@ -618,7 +640,8 @@ void DrawSpinner(float centreX, float centreY, float radius, Colour colour)
     float width = std::max(2.0f, radius / 4);
     const UnitTables &unit = GetUnitTables();
     // The ring's points stay where they are: the arc turns by the colour each point takes, from full at its head to
-    // the ring's own faint colour at the end of its tail, so a turn costs no trigonometry.
+    // the ring's own faint colour at the end of its tail, so a turn costs no trigonometry. With the theme's flatShading
+    // the arc is at full strength along its length, each end crossing one chord as the arc turns.
     float turn = GetTime() - std::floor(GetTime());
     float head = turn * CIRCLE_POINTS;
     int first = static_cast<int>(scratchVertices.size());
@@ -626,7 +649,10 @@ void DrawSpinner(float centreX, float centreY, float radius, Colour colour)
         float behind = head - static_cast<float>(point);
         if (behind < 0)
             behind += CIRCLE_POINTS;
-        float alpha = std::max(RING_ALPHA, 1.0f - behind / TAIL_POINTS);
+        float strength = 1.0f - behind / TAIL_POINTS;
+        if (theme.flatShading)
+            strength = std::max(std::min(1.0f, TAIL_POINTS - behind), behind - (CIRCLE_POINTS - 1.0f));
+        float alpha = std::max(RING_ALPHA, strength);
         Colour shade = FadeColour(colour, alpha);
         const Point &direction = unit.circle[static_cast<size_t>(point)];
         float outer = radius + width / 2;

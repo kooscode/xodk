@@ -761,7 +761,7 @@ std::string FormatPaddedAddress(const xodk::network::Ipv4Address &address)
 // An address in the editor's padded form.
 void DrawAddressValue(const xodk::network::Ipv4Address &address, float x, float y, bool manual, bool selected)
 {
-    ui::DrawShadowedText(x, y + 4, FormatPaddedAddress(address), manual ? (selected ? PALE_GREEN : TEXT) : DIM_TEXT, 2);
+    ui::DrawText(x, y + 4, FormatPaddedAddress(address), manual ? (selected ? PALE_GREEN : TEXT) : DIM_TEXT, 2);
 }
 
 // The address being typed: its text box in place of the value.
@@ -1073,7 +1073,7 @@ void DrawExtensionsTab(const View &view, const console_status::ConsoleStatus &co
         float versionRoom = version.empty() ? 0 : ui::MeasureText(version) + 8;
         float nameRoom = radiosX - (inner + 28) - versionRoom - 8;
         std::string name = ui::ShortenText(extension.name, static_cast<size_t>(std::max(1.0f, nameRoom / 16)));
-        ui::DrawShadowedText(inner + 28, y + 2, name, lamp == Lamp::OFF ? DIM_TEXT : TEXT, 2);
+        ui::DrawText(inner + 28, y + 2, name, lamp == Lamp::OFF ? DIM_TEXT : TEXT, 2);
         if (!version.empty())
             ui::DrawText(inner + 28 + ui::MeasureText(name, 2) + 8, y + 8, version, DIM_TEXT);
         bool usable = extensions::CanSwitch(extension);
@@ -1140,8 +1140,7 @@ void DrawStarting(const View &view, float t)
     ui::FillDown(Rect{0, 0, state.width, HEIGHT}, ui::MakeColour(0, dark), ui::MakeColour(0, dark));
     std::string text = ui::UpperCase(view.message);
     float scale = ui::MeasureText(text, 2) > state.width - 40 ? 1 : 2;
-    ui::DrawShadowedText((state.width - ui::MeasureText(text, scale)) / 2, HEIGHT / 2 - 8, text, ui::FadeColour(LIGHT_GREEN, ui::SmoothStep(since / 0.2f)),
-                         scale);
+    ui::DrawText((state.width - ui::MeasureText(text, scale)) / 2, HEIGHT / 2 - 8, text, ui::FadeColour(LIGHT_GREEN, ui::SmoothStep(since / 0.2f)), scale);
 }
 
 // The logo drawn at the screen's resolution, so it stays sharp at 720p.

@@ -18,7 +18,8 @@ namespace {
 using input::gamepad::Button;
 
 // How far in from a row's left its label starts, clear of the selection bar's chevron or of the bar's edge alone, the
-// label column's share of a row and the most a title may give it, and the text box's largest width.
+// label column's share of a row and the most a title may give it, and the text box's largest width and its height
+// at the least.
 constexpr float LABEL_INDENT = 28;
 constexpr float LABEL_INDENT_WITHOUT_CHEVRON = 12;
 constexpr float LABEL_SHARE = 1.0f / 3;
@@ -76,8 +77,11 @@ void DrawFieldControl(const Field &field, const Rect &row, const Rect &control, 
         break;
     }
     case FieldKind::TEXT:
-        if (field.text != nullptr)
-            DrawTextBox(Rect{control.x, CentreIn(row, TEXT_BOX_HEIGHT), std::min(TEXT_BOX_WIDTH, control.w), TEXT_BOX_HEIGHT}, *field.text, false);
+        if (field.text != nullptr) {
+            // As tall as the text needs, in a font taller than the built-in ones.
+            float height = std::max(TEXT_BOX_HEIGHT, GetTextHeight() + 6);
+            DrawTextBox(Rect{control.x, CentreIn(row, height), std::min(TEXT_BOX_WIDTH, control.w), height}, *field.text, false);
+        }
         break;
     case FieldKind::BUTTON:
         break;

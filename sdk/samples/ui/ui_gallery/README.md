@@ -17,7 +17,8 @@ drawn on the canvas and read with gamepad button events: no SDL and no OpenGL.
   the name.
 
 **Controls:** LT and RT switch tabs, the D-pad moves, left and right set the slider and the selector, A selects (opens a folder, shows the next dialog, opens the
-keyboard), BACK ends the title. On the keyboard: A types, B deletes, X space, Y shift, START enter, BACK cancel, LT and RT
+keyboard), X switches the theme between shaded and flat widgets (`flatShading`, with `glow` 0), Y switches the
+shadows under the widgets' prominent text (`textShadows`), BACK ends the title. On the keyboard: A types, B deletes, X space, Y shift, START enter, BACK cancel, LT and RT
 move the caret.
 
 Written for XODK.

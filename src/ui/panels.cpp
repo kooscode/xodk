@@ -43,7 +43,7 @@ Panel DrawPanel(const Rect &rect, float padding)
 {
     const Theme &theme = GetTheme();
     if (!DrawThemeSurface(rect, theme.panelRadius, Surface::PANEL, SurfaceState::NORMAL)) {
-        FillRounded(rect, theme.panelRadius, theme.panelTop, theme.panelBottom);
+        FillRounded(rect, theme.panelRadius, theme.panelTop, ShadeTo(theme.panelTop, theme.panelBottom));
         StrokeRounded(rect, theme.panelRadius, 1, FadeColour(theme.accent, 0.45f));
     }
     return Panel{rect, rect.x + padding, rect.y + padding / 3, rect.w - 2 * padding, rect.y + rect.h - padding / 2};
@@ -53,9 +53,12 @@ void DrawHeading(float x, float y, float width, std::string_view heading)
 {
     const Theme &theme = GetTheme();
     RoleFontScope font(theme.ownHeadingFont, theme.headingFont);
-    float ruleY = y + HEADING_HEIGHT / 2;
-    FillAcross(Rect{x, ruleY, width / 2, 1}, FadeColour(theme.accent, 0), FadeColour(theme.accent, 0.6f));
-    FillAcross(Rect{x + width / 2, ruleY, width / 2, 1}, FadeColour(theme.accent, 0.6f), FadeColour(theme.accent, 0));
+    float ruleY = y + GetHeadingHeight() / 2;
+    // The rule fades out to both sides from the middle; with flatShading it is solid.
+    Colour rule = FadeColour(theme.accent, 0.6f);
+    Colour ruleEnd = ShadeTo(rule, FadeColour(theme.accent, 0));
+    FillAcross(Rect{x, ruleY, width / 2, 1}, ruleEnd, rule);
+    FillAcross(Rect{x + width / 2, ruleY, width / 2, 1}, rule, ruleEnd);
     // A space's width each side, and shortened to the width when it does not fit (FitScale, then ShortenToWidth), so a
     // narrow panel's heading stays inside it.
     float space = MeasureText(" ");
@@ -96,26 +99,44 @@ void DrawSectionHeading(float x, float y, float width, std::string_view heading,
         DrawText(x + width - MeasureText(right), y, right, theme.dimText);
     float ruleY = y + GetTextHeight() / 2;
     float ruleWidth = width - textWidth - 8 - rightWidth;
-    if (ruleWidth > 0)
-        FillAcross(Rect{x + textWidth + 8, ruleY, ruleWidth, 1}, FadeColour(theme.accent, 0.5f), FadeColour(theme.accent, right.empty() ? 0.0f : 0.5f));
+    // The rule fades out to the right unless text ends it there; with flatShading it is solid.
+    if (ruleWidth > 0) {
+        Colour rule = FadeColour(theme.accent, 0.5f);
+        FillAcross(Rect{x + textWidth + 8, ruleY, ruleWidth, 1}, rule, right.empty() ? ShadeTo(rule, FadeColour(theme.accent, 0)) : rule);
+    }
 }
 
 void DrawDivider(float x, float y, float width)
 {
     const Theme &theme = GetTheme();
-    FillAcross(Rect{x, y + DIVIDER_RULE_OFFSET, width, 1}, FadeColour(theme.accent, 0.4f), FadeColour(theme.accent, 0));
+    Colour rule = FadeColour(theme.accent, 0.4f);
+    FillAcross(Rect{x, y + DIVIDER_RULE_OFFSET, width, 1}, rule, ShadeTo(rule, FadeColour(theme.accent, 0)));
+}
+
+float GetHeadingHeight()
+{
+    const Theme &theme = GetTheme();
+    RoleFontScope font(theme.ownHeadingFont, theme.headingFont);
+    return std::max(HEADING_HEIGHT, GetTextHeight() + 6);
+}
+
+float GetSectionHeight()
+{
+    const Theme &theme = GetTheme();
+    RoleFontScope font(theme.ownHeadingFont, theme.headingFont);
+    return std::max(SECTION_HEIGHT, GetTextHeight() + 6);
 }
 
 void DrawPanelHeading(Panel &panel, std::string_view heading)
 {
     DrawHeading(panel.x, panel.y, panel.width, heading);
-    panel.y += HEADING_HEIGHT + 6;
+    panel.y += GetHeadingHeight() + 6;
 }
 
 void DrawPanelSection(Panel &panel, std::string_view heading, std::string_view note, std::string_view right)
 {
     DrawSectionHeading(panel.x, panel.y, panel.width, heading, note, right);
-    panel.y += std::max(SECTION_HEIGHT, GetTextHeight() + 6);
+    panel.y += GetSectionHeight();
 }
 
 void DrawPanelDivider(Panel &panel)
@@ -128,10 +149,11 @@ void DrawPanelDivider(Panel &panel)
 
 namespace {
 
-// The height of the tabs' row with options.
+// The height of the tabs' row with options: the height given, else TAB_HEIGHT, or more for a font taller than the
+// built-in ones.
 float TabsRowHeight(const TabsOptions &options)
 {
-    return options.height > 0 ? options.height : TAB_HEIGHT;
+    return options.height > 0 ? options.height : std::max(TAB_HEIGHT, GetTextHeight() + 6);
 }
 
 // How far under area's top the panel starts: the row, and the gap under a detached one.
@@ -252,7 +274,7 @@ Panel DrawTabsOf(const Rect &area, const Words &labels, int selected, TabsState 
             std::string_view label = labels[static_cast<size_t>(index)];
             if (detached) {
                 if (!DrawThemeSurface(tab, radius, Surface::TAB, SurfaceState::NORMAL)) {
-                    FillRounded(tab, radius, theme.plateTop, theme.plateBottom);
+                    FillRounded(tab, radius, theme.plateTop, ShadeTo(theme.plateTop, theme.plateBottom));
                     StrokeRounded(tab, radius, 1, FadeColour(theme.accent, 0.35f));
                 }
                 DrawText(tab.x + (tab.w - MeasureText(label)) / 2, tab.y + textY, label, theme.tabText);
@@ -260,7 +282,7 @@ Panel DrawTabsOf(const Rect &area, const Words &labels, int selected, TabsState 
             }
             Rect plate{tab.x, tab.y + UNSELECTED_DROP, tab.w, rowHeight - UNSELECTED_DROP};
             if (!DrawThemeSurface(plate, radius, Surface::TAB, SurfaceState::NORMAL)) {
-                FillRoundedTop(plate, radius, theme.plateTop, theme.plateBottom);
+                FillRoundedTop(plate, radius, theme.plateTop, ShadeTo(theme.plateTop, theme.plateBottom));
                 DrawClipped(Rect{plate.x - 1, plate.y - 1, plate.w + 2, plate.h + 1}, [&] {
                     StrokeRounded(Rect{plate.x, plate.y, plate.w, plate.h + radius}, radius, 1, FadeColour(theme.accent, 0.35f));
                 });
@@ -274,7 +296,7 @@ Panel DrawTabsOf(const Rect &area, const Words &labels, int selected, TabsState 
     auto drawJoined = [&] {
         bool ownBody = DrawThemeSurface(body, theme.panelRadius, Surface::PANEL, SurfaceState::NORMAL);
         if (!ownBody)
-            FillRounded(body, theme.panelRadius, theme.panelTop, theme.panelBottom);
+            FillRounded(body, theme.panelRadius, theme.panelTop, ShadeTo(theme.panelTop, theme.panelBottom));
         if (selected < 0) {
             if (!ownBody)
                 StrokeRounded(body, theme.panelRadius, 1, edge);
@@ -295,14 +317,15 @@ Panel DrawTabsOf(const Rect &area, const Words &labels, int selected, TabsState 
             }
             DrawClipped(view, [&] {
                 if (!DrawThemeSurface(tab, radius, Surface::TAB, SurfaceState::LIT)) {
-                    FillRoundedTop(tab, radius, MixColours(theme.panelTop, theme.accent, 0.12f), theme.panelTop);
+                    // Lit at its top and the panel's glass at its foot; with flatShading the panel's colour, the two one shape.
+                    FillRoundedTop(tab, radius, theme.flatShading ? theme.panelTop : MixColours(theme.panelTop, theme.accent, 0.12f), theme.panelTop);
                     DrawClipped(Rect{tab.x - 1, tab.y - 1, tab.w + 2, rowHeight + 1}, [&] {
                         StrokeRounded(Rect{tab.x, tab.y, tab.w, rowHeight + radius}, radius, 1, edge);
                     });
                 }
                 // The selected tab's label in the theme's selectedTabText, brighter than the others.
                 std::string_view label = labels[static_cast<size_t>(selected)];
-                DrawShadowedText(tab.x + (tab.w - MeasureText(label)) / 2, tab.y + textY + 1, label, theme.selectedTabText);
+                DrawProminentText(tab.x + (tab.w - MeasureText(label)) / 2, tab.y + textY + 1, label, theme.selectedTabText);
             });
         }
     };
@@ -310,7 +333,7 @@ Panel DrawTabsOf(const Rect &area, const Words &labels, int selected, TabsState 
     // Detached: a closed panel, and the selected tab a whole shape in the lit glass.
     auto drawDetached = [&] {
         if (!DrawThemeSurface(body, theme.panelRadius, Surface::PANEL, SurfaceState::NORMAL)) {
-            FillRounded(body, theme.panelRadius, theme.panelTop, theme.panelBottom);
+            FillRounded(body, theme.panelRadius, theme.panelTop, ShadeTo(theme.panelTop, theme.panelBottom));
             StrokeRounded(body, theme.panelRadius, 1, edge);
         }
         if (selected < 0)
@@ -318,11 +341,12 @@ Panel DrawTabsOf(const Rect &area, const Words &labels, int selected, TabsState 
         const Rect &tab = tabs[static_cast<size_t>(selected)];
         DrawClipped(view, [&] {
             if (!DrawThemeSurface(tab, radius, Surface::TAB, SurfaceState::LIT)) {
-                FillRounded(tab, radius, MixColours(theme.panelTop, theme.accent, 0.12f), theme.panelTop);
+                Colour lit = MixColours(theme.panelTop, theme.accent, 0.12f);
+                FillRounded(tab, radius, lit, ShadeTo(lit, theme.panelTop));
                 StrokeRounded(tab, radius, 1, edge);
             }
             std::string_view label = labels[static_cast<size_t>(selected)];
-            DrawShadowedText(tab.x + (tab.w - MeasureText(label)) / 2, tab.y + textY, label, theme.selectedTabText);
+            DrawProminentText(tab.x + (tab.w - MeasureText(label)) / 2, tab.y + textY, label, theme.selectedTabText);
         });
     };
     if (detached)

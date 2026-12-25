@@ -3,7 +3,7 @@
 
 // What XODK UI calls outside itself (the canvas, the gamepad events, the video encoder, debug output, the profiler),
 // faked for tests/ui_host on the build machine: nothing is drawn, text is 8 units a character and 8 tall in the
-// built-in fonts and 16 by 16 in any other font (a loaded one), the logical screen is 854 x 480, no controller is
+// built-in fonts and 16 by 16 in any other font (a loaded one; the two after the first are 14 and 22 units), the logical screen is 854 x 480, no controller is
 // plugged in, and nothing is recording. The fake canvas keeps the rectangle around the geometry it was given
 // (fake_platform.h), so a test reads where a widget drew its shapes.
 
@@ -43,6 +43,9 @@ Point drawnHigh{};
 // The checksum of that geometry's positions and colours (FNV-1a over their bytes).
 constexpr uint32_t CHECKSUM_START = 2166136261u;
 uint32_t drawnChecksum = CHECKSUM_START;
+
+// The DrawGeometry calls since fake_platform::ResetDrawnBounds, their vertices and the shaded ones among them.
+fake_platform::DrawnCounts drawnCounts{};
 
 void AddToChecksum(const void *data, size_t bytes)
 {
@@ -135,6 +138,13 @@ Point GetOffset()
 
 void DrawGeometry(const Texture *, const Vertex *vertices, int vertexCount, const int *, int, Blend)
 {
+    drawnCounts.draws++;
+    drawnCounts.vertices += vertexCount;
+    bool shaded = false;
+    for (int index = 1; index < vertexCount; index++)
+        shaded = shaded || std::memcmp(&vertices[index].colour, &vertices[0].colour, sizeof(Colour)) != 0;
+    if (shaded)
+        drawnCounts.shadedDraws++;
     for (int index = 0; index < vertexCount; index++) {
         Point position{vertices[index].position.x + offset.x, vertices[index].position.y + offset.y};
         drawnLow = drawn ? Point{std::min(drawnLow.x, position.x), std::min(drawnLow.y, position.y)} : position;
@@ -172,14 +182,18 @@ int GetTextureHeight(const Texture *)
     return 64;
 }
 
-void DrawText(float x, float y, Colour, const char *text, Font)
+void DrawText(float x, float y, Colour colour, const char *text, Font font)
 {
-    drawnTexts.push_back(fake_platform::DrawnText{x * renderScale + offset.x, y * renderScale + offset.y, renderScale, text});
+    drawnTexts.push_back(fake_platform::DrawnText{x * renderScale + offset.x, y * renderScale + offset.y, renderScale, text, colour, font});
 }
 
 float GetFontHeight(Font font)
 {
-    return static_cast<int>(font) >= FONT_COUNT ? 16 : 8;
+    // The built-in fonts, then the loaded ones: 16 units, and the two after it 14 and 22.
+    int loaded = static_cast<int>(font) - FONT_COUNT;
+    if (loaded < 0)
+        return 8;
+    return loaded == 1 ? 14 : loaded == 2 ? 22 : 16;
 }
 
 float MeasureText(const char *text, Font font)
@@ -205,6 +219,12 @@ void ResetDrawnBounds()
     xodk::graphics::canvas::drawn = false;
     xodk::graphics::canvas::drawnChecksum = xodk::graphics::canvas::CHECKSUM_START;
     xodk::graphics::canvas::drawnTexts.clear();
+    xodk::graphics::canvas::drawnCounts = DrawnCounts{};
+}
+
+DrawnCounts GetDrawnCounts()
+{
+    return xodk::graphics::canvas::drawnCounts;
 }
 
 const std::vector<DrawnText> &GetDrawnTexts()

@@ -37,6 +37,12 @@ static_assert(offsetof(xodk_ui_theme, hide_selection_chevron) == offsetof(ui::Th
 static_assert(offsetof(xodk_ui_theme, button_text_scale) == offsetof(ui::Theme, buttonTextScale));
 static_assert(offsetof(xodk_ui_theme, selector_fill) == offsetof(ui::Theme, selectorFill));
 static_assert(offsetof(xodk_ui_theme, selector_arrows) == offsetof(ui::Theme, selectorArrows));
+static_assert(offsetof(xodk_ui_theme, flat_shading) == offsetof(ui::Theme, flatShading));
+static_assert(offsetof(xodk_ui_theme, text_shadows) == offsetof(ui::Theme, textShadows));
+static_assert(offsetof(xodk_ui_theme, menu_font) == offsetof(ui::Theme, menuFont));
+static_assert(offsetof(xodk_ui_theme, dialog_title_font) == offsetof(ui::Theme, dialogTitleFont));
+static_assert(offsetof(xodk_ui_theme, lit_lamp_ring) == offsetof(ui::Theme, litLampRing));
+static_assert(offsetof(xodk_ui_theme, on_lamp_fill) == offsetof(ui::Theme, onLampFill));
 static_assert(XODK_UI_SURFACE_SELECTOR == static_cast<int>(ui::Surface::SELECTOR));
 static_assert(sizeof(xodk_ui_surface) == sizeof(ui::Surface) && sizeof(xodk_ui_surface_state) == sizeof(ui::SurfaceState));
 static_assert(XODK_UI_SURFACE_KEY == static_cast<int>(ui::Surface::KEY) && XODK_UI_SURFACE_CHOICE == static_cast<int>(ui::Surface::CHOICE));
@@ -498,6 +504,21 @@ extern "C" float xodk_ui_draw_hints(float x, float y, const xodk_ui_hint *hints,
 extern "C" float xodk_ui_measure_hints(const xodk_ui_hint *hints, int count)
 {
     return ui::MeasureHints(ToHints(hints, count));
+}
+
+extern "C" float xodk_ui_get_hints_height(void)
+{
+    return ui::GetHintsHeight();
+}
+
+extern "C" float xodk_ui_get_heading_height(void)
+{
+    return ui::GetHeadingHeight();
+}
+
+extern "C" float xodk_ui_get_section_height(void)
+{
+    return ui::GetSectionHeight();
 }
 
 // --- Panels
@@ -1182,6 +1203,46 @@ extern "C" void xodk_ui_draw_toast(const xodk_ui_toast *toast, float centre_x, f
     ui::DrawToast(ui::Toast{ToString(toast->text), toast->shown_at, toast->seconds}, centre_x, y);
 }
 
+namespace {
+
+ui::ToastOptions ToToastOptions(const xodk_ui_toast_options *options)
+{
+    ui::ToastOptions converted;
+    if (options == nullptr)
+        return converted;
+    if (options->own_fill) {
+        converted.fillTop = ToColour(options->fill_top);
+        converted.fillBottom = ToColour(options->fill_bottom);
+    }
+    if (options->own_edge)
+        converted.edge = ToColour(options->edge);
+    converted.edgeWidth = options->edge_width;
+    if (options->own_text)
+        converted.text = ToColour(options->text);
+    if (options->own_font)
+        converted.font = static_cast<ui::Font>(options->font);
+    converted.textScale = options->text_scale > 0 ? options->text_scale : 1;
+    converted.height = options->height;
+    converted.sidePadding = options->side_padding;
+    converted.cornerRadius = options->corner_radius;
+    converted.fadeInSeconds = options->fade_in_seconds;
+    converted.fadeOutSeconds = options->fade_out_seconds;
+    converted.hideGlow = options->hide_glow;
+    return converted;
+}
+
+}  // namespace
+
+extern "C" void xodk_ui_draw_toast_with_options(const xodk_ui_toast *toast, float centre_x, float y, const xodk_ui_toast_options *options)
+{
+    ui::DrawToast(ui::Toast{ToString(toast->text), toast->shown_at, toast->seconds}, centre_x, y, ToToastOptions(options));
+}
+
+extern "C" float xodk_ui_get_toast_height(const xodk_ui_toast_options *options)
+{
+    return ui::GetToastHeight(ToToastOptions(options));
+}
+
 // --- Tabs, lists, controls, menus and navigation added later
 
 extern "C" xodk_ui_rect xodk_ui_get_tabs_panel_area(xodk_ui_rect area)
@@ -1223,6 +1284,26 @@ extern "C" float xodk_ui_draw_check_box(float x, float y, const char *label, boo
 extern "C" float xodk_ui_measure_badge(const char *text)
 {
     return ui::MeasureBadge(ToString(text));
+}
+
+extern "C" float xodk_ui_get_badge_height(void)
+{
+    return ui::GetBadgeHeight();
+}
+
+extern "C" float xodk_ui_get_lamp_size(void)
+{
+    return ui::GetLampSize();
+}
+
+extern "C" float xodk_ui_get_radio_mark_size(void)
+{
+    return ui::GetRadioMarkSize();
+}
+
+extern "C" float xodk_ui_get_check_box_mark_size(void)
+{
+    return ui::GetCheckBoxMarkSize();
 }
 
 extern "C" void xodk_ui_draw_centred_text(float centre_x, float y, const char *text, xodk_ui_colour colour, float scale)

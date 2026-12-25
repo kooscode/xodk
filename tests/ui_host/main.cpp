@@ -2,10 +2,12 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // XODK UI's logic on the build machine (src/ui on the fake platform in fake_platform.cpp, where text is 8 units a
-// character): UTF-8 stepping (src/ui/utf8.h), FitScale and FitText (in the theme's font and a given one), SplitColumns and Inset, FindFocus, PressForm,
-// Transition and Approach, a dialog's answers, the translator, the sizes DrawChoices' options give its pills, and the selection bar's
-// motion and stillness. Each check prints "ui_host: PASS name" or "ui_host: FAIL name" with
-// what it got; the exit status is the number of failures.
+// character): UTF-8 stepping (src/ui/utf8.h), FitScale and FitText (in the theme's font and a given one), SplitColumns
+// and Inset, FindFocus, PressForm, Transition and Approach, a dialog's answers, the translator, the sizes DrawChoices'
+// options give its pills, the selection bar's motion and stillness, the theme's flat shading and text shadows, the
+// sizes the widgets take from the font, the fonts of menus and dialog titles, and the sizes of the
+// parts a title centres in its own rows. Each check prints "ui_host: PASS name" or "ui_host: FAIL name" with what it
+// got; the exit status is the number of failures.
 
 #include <array>
 #include <cctype>
@@ -17,6 +19,7 @@
 #include <vector>
 #include <xodk/ui/ui.hpp>
 #include "fake_platform.h"
+#include "input/screen_keyboard/screen_keyboard.h"
 #include "ui/utf8.h"
 
 namespace ui = xodk::ui;
@@ -607,6 +610,52 @@ void TestChoices()
     CheckNumber("the theme's font is back after choices in a font", ui::MeasureText("AB"), 16);
 }
 
+// DrawToast's options set the plate's size, the text's place, font and scale and the fades, each keeping the plain
+// toast at its default, and GetToastHeight is the plate's height.
+void TestToastOptions()
+{
+    const ui::Font wide = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT);
+    ui::Toast toast;
+    ui::ShowToast(toast, "SAVED", 3);
+    // SAVED is 40 units wide and 8 tall in the theme's font: a plate of 72 by 24 without the glow, centred on 200.
+    fake_platform::ResetDrawnBounds();
+    ui::DrawToast(toast, 200, 50, {.hideGlow = true});
+    xodk::graphics::canvas::Rect plain = fake_platform::GetDrawnBounds();
+    Check("a plain toast's plate is its text and 16 each side, the text's height + 16 tall",
+          std::fabs(plain.x - 164) <= 1 && std::fabs(plain.w - 72) <= 1 && std::fabs(plain.y - 50) <= 1 && std::fabs(plain.h - 24) <= 1,
+          "(" + std::to_string(plain.x) + ", " + std::to_string(plain.y) + ", " + std::to_string(plain.w) + ", " + std::to_string(plain.h) + ")");
+    Check("its text starts 16 in and 8 down", !fake_platform::GetDrawnTexts().empty() && std::fabs(fake_platform::GetDrawnTexts().back().x - 180) <= 0.5f
+                                                    && std::fabs(fake_platform::GetDrawnTexts().back().y - 58) <= 0.5f);
+    uint32_t fadedChecksum = fake_platform::GetDrawnChecksum();
+    CheckNumber("the default height is the text's + 16", ui::GetToastHeight(), 24);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawToast(toast, 200, 50, {.height = 20, .sidePadding = 30, .hideGlow = true});
+    xodk::graphics::canvas::Rect sized = fake_platform::GetDrawnBounds();
+    Check("a height and a side padding size the plate", std::fabs(sized.x - 150) <= 1 && std::fabs(sized.w - 100) <= 1 && std::fabs(sized.h - 20) <= 1,
+          "(" + std::to_string(sized.x) + ", " + std::to_string(sized.w) + ", " + std::to_string(sized.h) + ")");
+    Check("and the text stays centred in the height", std::fabs(fake_platform::GetDrawnTexts().back().x - 180) <= 0.5f
+                                                           && std::fabs(fake_platform::GetDrawnTexts().back().y - 56) <= 0.5f);
+    CheckNumber("the height follows the option", ui::GetToastHeight({.height = 20}), 20);
+    CheckNumber("the height follows the scale", ui::GetToastHeight({.textScale = 2}), 32);
+    // The fake canvas measures a loaded font 16 units a character and 16 tall.
+    CheckNumber("the height follows the font", ui::GetToastHeight({.font = wide}), 32);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawToast(toast, 200, 50, {.font = wide, .hideGlow = true});
+    float wideWidth = fake_platform::GetDrawnBounds().w;
+    Check("a font sizes the plate", std::fabs(wideWidth - (5 * 16 + 32)) <= 1, "(" + std::to_string(wideWidth) + ")");
+    CheckNumber("the theme's font is back after a toast in a font", ui::MeasureText("AB"), 16);
+    // At its first frame a toast is transparent; with no fade in it is whole at once, which the colours show.
+    fake_platform::ResetDrawnBounds();
+    ui::DrawToast(toast, 200, 50, {.fadeInSeconds = 0, .hideGlow = true});
+    Check("a fade in of 0 shows the toast at once", fake_platform::GetDrawnChecksum() != fadedChecksum);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawToast(toast, 200, 50, {.fillTop = ui::MakeColour(0xFFC080), .fadeInSeconds = 0, .hideGlow = true});
+    uint32_t filled = fake_platform::GetDrawnChecksum();
+    fake_platform::ResetDrawnBounds();
+    ui::DrawToast(toast, 200, 50, {.fadeInSeconds = 0, .hideGlow = true});
+    Check("a fill colours the plate", fake_platform::GetDrawnChecksum() != filled);
+}
+
 // A drawer written before choices had a surface: it draws buttons and leaves every other surface to the widgets.
 bool DrawButtonsOnly(const ui::Rect *, float, ui::Surface surface, ui::SurfaceState, void *)
 {
@@ -1071,6 +1120,557 @@ void TestStillSelection()
     Check("the selection moves again without the flag", ReadSelectionBar(row).checksum != still.checksum);
 }
 
+
+// --- Flat shading and text shadows
+
+// A part a widget draws by itself, for the flat shading checks.
+struct WidgetPart {
+    const char *name;
+    void (*draw)();
+    bool shadedByDefault;  // the plain theme draws it with a gradient or a fading rule
+};
+
+// What the fake canvas saw of one part.
+struct PartReading {
+    fake_platform::DrawnCounts counts;
+    uint32_t checksum;
+};
+
+PartReading ReadPart(const WidgetPart &part)
+{
+    fake_platform::ResetDrawnBounds();
+    part.draw();
+    return PartReading{fake_platform::GetDrawnCounts(), fake_platform::GetDrawnChecksum()};
+}
+
+const ui::Rect PART_AREA{20, 20, 400, 300};
+
+const WidgetPart WIDGET_PARTS[] = {
+    {"a panel", [] { static_cast<void>(ui::DrawPanel(PART_AREA)); }, true},
+    {"a heading", [] { ui::DrawHeading(20, 20, 300, "STATUS"); }, true},
+    {"a section heading", [] { ui::DrawSectionHeading(20, 20, 300, "STORAGE"); }, true},
+    {"a divider", [] { ui::DrawDivider(20, 20, 300); }, true},
+    {"a lamp that is on", [] { ui::DrawLamp(40, 40, ui::Lamp::ON); }, false},
+    {"a lamp that waits", [] { ui::DrawLamp(40, 40, ui::Lamp::WAITING); }, false},
+    {"a lamp that failed", [] { ui::DrawLamp(40, 40, ui::Lamp::FAILED); }, false},
+    {"a lamp that is off", [] { ui::DrawLamp(40, 40, ui::Lamp::OFF); }, false},
+    {"a radio button", [] { static_cast<void>(ui::DrawRadio(20, 20, "ON", true, true)); }, false},
+    {"choices", [] { static_cast<void>(ui::DrawChoices(20, 20, {"LOW", "HIGH"}, 0, 1)); }, true},
+    {"an unlit box button", [] { ui::DrawBoxButton(ui::Rect{20, 20, 200, 40}, "APPLY", false); }, true},
+    {"a lit box button", [] { ui::DrawBoxButton(ui::Rect{20, 20, 200, 40}, "APPLY", true); }, true},
+    {"a lit menu button", [] { ui::DrawBoxButton(ui::Rect{20, 20, 200, 40}, "START", true, ui::BoxButtonOptions{.shine = true}); }, true},
+    {"a progress bar", [] { ui::DrawProgressBar(ui::Rect{20, 20, 200, 10}, 0.5f); }, true},
+    {"a progress bar in the warning colour", [] { ui::DrawProgressBar(ui::Rect{20, 20, 200, 10}, 0.5f, true); }, true},
+    {"a sweep bar", [] { ui::DrawSweepBar(ui::Rect{20, 20, 200, 10}); }, true},
+    {"a badge", [] { static_cast<void>(ui::DrawBadge(20, 20, "NEW", ui::GetTheme().accent)); }, true},
+    {"a check box", [] { static_cast<void>(ui::DrawCheckBox(20, 20, "MUTE", true, true)); }, true},
+    {"a switch that is on", [] { static_cast<void>(ui::DrawSwitch(20, 20, true, true)); }, true},
+    {"a switch that is off", [] { static_cast<void>(ui::DrawSwitch(20, 20, false)); }, true},
+    {"a slider", [] { ui::DrawSlider(ui::Rect{20, 20, 200, 12}, 0.5f, true); }, true},
+    {"a selector", [] { static_cast<void>(ui::DrawSelector(20, 20, "2 OF 8", true, true)); }, true},
+    {"a warning sign", [] { ui::DrawWarningSign(20, 20, 22, ui::GetTheme().error); }, true},
+    {"a pill glyph", [] { static_cast<void>(ui::DrawButtonGlyph(20, 20, ui::PillGlyph("START"))); }, true},
+    {"a round glyph", [] { static_cast<void>(ui::DrawButtonGlyph(20, 20, ui::GamepadGlyph(Button::A))); }, false},
+    {"a selection bar", [] { ui::DrawSelectionBar(ui::Rect{40, 100, 300, 18}); }, true},
+    {"a scrollbar", [] { ui::DrawScrollbar(ui::Rect{400, 20, 4, 200}, 600, 200, 100); }, true},
+    {"a folder icon", [] { ui::DrawFolderIcon(20, 20, ui::GetTheme().accentLight); }, true},
+    {"a file icon", [] { ui::DrawFileIcon(20, 20, ui::GetTheme().accentLight); }, true},
+    {"a focused text box",
+     [] {
+         static const ui::TextBoxState state{"NAME", 4, 0};
+         ui::DrawTextBox(ui::Rect{20, 20, 200, 22}, state, true);
+     },
+     true},
+    {"a keyboard",
+     [] {
+         static const ui::KeyboardState keyboard;
+         ui::DrawKeyboard(ui::PlaceKeyboard(keyboard, PART_AREA, 20, false), keyboard, false);
+     },
+     true},
+    {"a toast",
+     [] {
+         static ui::Toast toast;
+         ui::ShowToast(toast, "SAVED");
+         ui::DrawToast(toast, 200, 20);
+     },
+     true},
+    {"a dialog",
+     [] {
+         static const ui::Dialog dialog{.kind = ui::DialogKind::WARNING, .title = "DELETE SAVE?"};
+         ui::DrawDialog(PART_AREA, dialog);
+     },
+     true},
+    {"joined tabs",
+     [] {
+         static ui::TabsState state;
+         static_cast<void>(ui::DrawTabs(PART_AREA, {"VIDEO", "AUDIO"}, 0, state));
+     },
+     true},
+    {"detached tabs",
+     [] {
+         static ui::TabsState state;
+         static_cast<void>(ui::DrawTabs(PART_AREA, {"VIDEO", "AUDIO"}, 0, state, ui::TabsOptions{.detached = true, .gap = 6}));
+     },
+     true},
+};
+
+// With the theme's flatShading and no glow (a glow fades outwards) every part a widget draws by itself is in one colour
+// a draw, in no more draws and vertices than the shaded part; the plain theme leaves it off and draws as before once it is off again. Every part is
+// read inside one frame, so the pulses stand still between the readings.
+void TestFlatShading()
+{
+    ui::Theme saved = ui::GetTheme();
+    Check("the plain theme shades its widgets", !ui::PlainTheme().flatShading);
+    ui::Theme flat = saved;
+    flat.flatShading = true;
+    flat.glow = 0;
+    ui::BeginFrame();
+    for (const WidgetPart &part : WIDGET_PARTS) {
+        std::string name = part.name;
+        ui::SetTheme(saved);
+        PartReading shaded = ReadPart(part);
+        ui::SetTheme(flat);
+        PartReading drawnFlat = ReadPart(part);
+        ui::SetTheme(saved);
+        PartReading again = ReadPart(part);
+        Check(name + " is shaded by default", (shaded.counts.shadedDraws > 0) == part.shadedByDefault, "(" + std::to_string(shaded.counts.shadedDraws) + ")");
+        Check(name + " has one colour a draw when flat", drawnFlat.counts.shadedDraws == 0, "(" + std::to_string(drawnFlat.counts.shadedDraws) + ")");
+        Check(name + " differs when flat", drawnFlat.checksum != shaded.checksum);
+        Check(name + " takes no more draws and vertices when flat",
+              drawnFlat.counts.draws <= shaded.counts.draws && drawnFlat.counts.vertices <= shaded.counts.vertices,
+              "(" + std::to_string(drawnFlat.counts.draws) + " draws, " + std::to_string(drawnFlat.counts.vertices) + " vertices against "
+                  + std::to_string(shaded.counts.draws) + ", " + std::to_string(shaded.counts.vertices) + ")");
+        Check(name + " is as before with the flag off again", again.checksum == shaded.checksum);
+    }
+    // A flat lamp is a ring 7 units in radius, alone when off; lit, the same ring round a disc, in every lit state:
+    // two draws where the shaded lamp without its halo takes four, and fewer vertices.
+    ui::SetTheme(flat);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawLamp(40, 40, ui::Lamp::OFF);
+    fake_platform::DrawnCounts ring = fake_platform::GetDrawnCounts();
+    uint32_t offChecksum = fake_platform::GetDrawnChecksum();
+    Check("a flat lamp that is off is one ring 7 units in radius", ring.draws == 1 && SameRect(fake_platform::GetDrawnBounds(), ui::Rect{33, 33, 14, 14}));
+    ui::Theme noGlow = saved;
+    noGlow.glow = 0;
+    ui::SetTheme(noGlow);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawLamp(40, 40, ui::Lamp::ON);
+    fake_platform::DrawnCounts shadedLamp = fake_platform::GetDrawnCounts();
+    ui::SetTheme(flat);
+    for (ui::Lamp state : {ui::Lamp::ON, ui::Lamp::WAITING, ui::Lamp::FAILED}) {
+        fake_platform::ResetDrawnBounds();
+        ui::DrawLamp(40, 40, state);
+        fake_platform::DrawnCounts lit = fake_platform::GetDrawnCounts();
+        Check("a flat lamp that is lit is a disc inside the ring, as large as the lamp that is off (state " + std::to_string(static_cast<int>(state)) + ")",
+              lit.draws == 2 && lit.vertices == ring.vertices + ring.vertices / 2 && lit.shadedDraws == 0
+                  && SameRect(fake_platform::GetDrawnBounds(), ui::Rect{33, 33, 14, 14}) && fake_platform::GetDrawnChecksum() != offChecksum,
+              "(" + std::to_string(lit.draws) + " draws, " + std::to_string(lit.vertices) + " vertices)");
+        Check("it takes fewer draws and vertices than the shaded lamp's four discs", lit.draws < shadedLamp.draws && lit.vertices < shadedLamp.vertices,
+              "(" + std::to_string(shadedLamp.draws) + " draws, " + std::to_string(shadedLamp.vertices) + " vertices shaded)");
+    }
+    // Every button shape, on a round button, on a pill and alone, and the controller's own glyphs: one colour a draw,
+    // the round button its face alone.
+    bool shapesFlat = true;
+    bool facesAlone = true;
+    for (int value = static_cast<int>(ui::ButtonShape::TRIANGLE); value <= static_cast<int>(ui::ButtonShape::REPEAT); value++) {
+        auto shape = static_cast<ui::ButtonShape>(value);
+        ui::SetTheme(saved);
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawButtonGlyph(20, 20, ui::ShapeGlyph(shape, saved.accent)));
+        int shadedDraws = fake_platform::GetDrawnCounts().draws;
+        ui::SetTheme(flat);
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawButtonGlyph(20, 20, ui::ShapeGlyph(shape, saved.accent)));
+        facesAlone = facesAlone && fake_platform::GetDrawnCounts().draws == shadedDraws - 2;
+        static_cast<void>(ui::DrawButtonGlyph(60, 20, shape >= ui::ButtonShape::PLAY ? ui::MediaGlyph(shape) : ui::ArrowGlyph(shape)));
+        ui::DrawButtonShape(shape, 100, 30, 18, saved.accent);
+        shapesFlat = shapesFlat && fake_platform::GetDrawnCounts().shadedDraws == 0;
+    }
+    Check("every button shape is flat on a round button, on a pill and alone", shapesFlat);
+    Check("a flat round button is its face alone, without the halo and the highlight", facesAlone);
+    fake_platform::ResetDrawnBounds();
+    for (int value = 0; value < xodk::input::gamepad::BUTTON_COUNT; value++)
+        static_cast<void>(ui::DrawButtonGlyph(20, 20, ui::GamepadGlyph(static_cast<Button>(value))));
+    Check("every controller button's glyph is flat", fake_platform::GetDrawnCounts().shadedDraws == 0);
+    // The lit lamp's ring is the text colour unless the theme's litLampRing is set, which leaves the unlit lamp's alone.
+    ui::Theme ringed = flat;
+    ringed.litLampRing = ui::MakeColour(0x7A8894);
+    uint32_t lampChecksums[2][4] = {};
+    for (int own = 0; own < 2; own++) {
+        ui::SetTheme(own == 1 ? ringed : flat);
+        for (int state = 0; state < 4; state++) {
+            fake_platform::ResetDrawnBounds();
+            ui::DrawLamp(40, 40, static_cast<ui::Lamp>(state));
+            lampChecksums[own][state] = fake_platform::GetDrawnChecksum();
+        }
+    }
+    int off = static_cast<int>(ui::Lamp::OFF);
+    bool litDiffer = true;
+    for (int state = 0; state < 4; state++)
+        litDiffer = litDiffer && (state == off || lampChecksums[0][state] != lampChecksums[1][state]);
+    Check("litLampRing colours the ring of a lamp that is on, waiting or failed", litDiffer);
+    Check("the lamp that is off keeps its ring in the metal", lampChecksums[0][off] == lampChecksums[1][off]);
+    ringed.litLampRing = flat.text;
+    ui::SetTheme(ringed);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawLamp(40, 40, ui::Lamp::ON);
+    Check("an unset litLampRing is the text colour", fake_platform::GetDrawnChecksum() == lampChecksums[0][static_cast<int>(ui::Lamp::ON)]);
+    Check("the plain theme leaves litLampRing unset", ui::PlainTheme().litLampRing.a == 0);
+    // onLampFill colours the lamp that is on, shaded and flat, and no other state; unset, it is the accent.
+    for (const ui::Theme &base : {saved, flat}) {
+        std::string look = base.flatShading ? "flat" : "shaded";
+        ui::Theme own = base;
+        own.onLampFill = ui::MakeColour(0x47C83E);
+        uint32_t checksums[2][4] = {};
+        for (int set = 0; set < 2; set++) {
+            ui::SetTheme(set == 1 ? own : base);
+            for (int state = 0; state < 4; state++) {
+                fake_platform::ResetDrawnBounds();
+                ui::DrawLamp(40, 40, static_cast<ui::Lamp>(state));
+                checksums[set][state] = fake_platform::GetDrawnChecksum();
+            }
+        }
+        int on = static_cast<int>(ui::Lamp::ON);
+        bool othersSame = true;
+        for (int state = 0; state < 4; state++)
+            othersSame = othersSame && (state == on || checksums[0][state] == checksums[1][state]);
+        Check("onLampFill colours the " + look + " lamp that is on", checksums[0][on] != checksums[1][on]);
+        Check("it leaves the " + look + " lamps that are off, waiting and failed", othersSame);
+        own.onLampFill = base.accent;
+        ui::SetTheme(own);
+        fake_platform::ResetDrawnBounds();
+        ui::DrawLamp(40, 40, ui::Lamp::ON);
+        // Set to the accent, the flat lamp is the unset one; the shaded one differs only by its rim, darkened from the fill.
+        Check("an unset onLampFill is the accent (" + look + ")", !base.flatShading || fake_platform::GetDrawnChecksum() == checksums[0][on]);
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawStatus(20, 100, 300, "NETWORK", ui::Lamp::ON, {}));
+        uint32_t statusOwn = fake_platform::GetDrawnChecksum();
+        ui::SetTheme(base);
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawStatus(20, 100, 300, "NETWORK", ui::Lamp::ON, {}));
+        own.onLampFill = ui::MakeColour(0x47C83E);
+        ui::SetTheme(own);
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawStatus(20, 100, 300, "NETWORK", ui::Lamp::ON, {}));
+        Check("a status block's lamp follows onLampFill (" + look + ")", fake_platform::GetDrawnChecksum() != statusOwn);
+    }
+    Check("the plain theme leaves onLampFill unset", ui::PlainTheme().onLampFill.a == 0);
+    ui::SetTheme(flat);
+    // A dark face (BLACK's, or a title's own) gets a ring as large as the face, one more draw; a light face none.
+    auto readGlyph = [](const ui::ButtonGlyph &glyph, float size) {
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawButtonGlyph(20, 20, glyph, size));
+        return PartReading{fake_platform::GetDrawnCounts(), fake_platform::GetDrawnChecksum()};
+    };
+    for (float size : {18.0f, 36.0f}) {
+        PartReading light = readGlyph(ui::GamepadGlyph(Button::WHITE), size);
+        PartReading black = readGlyph(ui::GamepadGlyph(Button::BLACK), size);
+        ui::Rect ringed = fake_platform::GetDrawnBounds();
+        PartReading dark = readGlyph(ui::ShapeGlyph(ui::ButtonShape::SQUARE, ui::MakeColour(0x202830)), size);
+        PartReading mid = readGlyph(ui::ShapeGlyph(ui::ButtonShape::SQUARE, ui::MakeColour(0x2F7FE0)), size);
+        std::string at = " at " + std::to_string(static_cast<int>(size)) + " units";
+        Check("a flat light face has no ring" + at, light.counts.draws == 1);
+        Check("the flat BLACK button has a ring within its face" + at,
+              black.counts.draws == 2 && black.counts.shadedDraws == 0 && SameRect(ringed, ui::Rect{20, 20, size, size}));
+        Check("a title's dark face has the ring, a brighter one none" + at, dark.counts.draws == mid.counts.draws + 1);
+    }
+    ui::SetTheme(saved);
+    fake_platform::ResetDrawnBounds();
+    static_cast<void>(ui::DrawButtonGlyph(20, 20, ui::GamepadGlyph(Button::BLACK)));
+    Check("the shaded BLACK button has no ring", fake_platform::GetDrawnCounts().draws == 3);
+    ui::SetTheme(flat);
+    // The spinner keeps its faint ring under the arc, so it is shaded either way; flat, the arc is at one strength.
+    ui::SetTheme(saved);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSpinner(40, 40, 8, saved.accent);
+    uint32_t fadingSpinner = fake_platform::GetDrawnChecksum();
+    fake_platform::DrawnCounts fadingCounts = fake_platform::GetDrawnCounts();
+    ui::SetTheme(flat);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawSpinner(40, 40, 8, saved.accent);
+    Check("a flat spinner differs and takes the same vertices",
+          fake_platform::GetDrawnChecksum() != fadingSpinner && fake_platform::GetDrawnCounts().vertices == fadingCounts.vertices);
+
+    // A surface the title draws stays the title's: the drawer is asked as before and the widget adds no fill of its own.
+    SurfaceCalls calls;
+    ui::Theme own = flat;
+    own.drawSurface = CountSurface;
+    own.drawSurfaceContext = &calls;
+    ui::SetTheme(own);
+    fake_platform::ResetDrawnBounds();
+    static_cast<void>(ui::DrawPanel(PART_AREA));
+    ui::DrawSelectionBar(ui::Rect{40, 100, 300, 18});
+    Check("a flat theme's own surfaces are asked for and drawn by the title alone",
+          calls.counts[static_cast<int>(ui::Surface::PANEL)][static_cast<int>(ui::SurfaceState::NORMAL)] == 1
+              && calls.counts[static_cast<int>(ui::Surface::SELECTION_BAR)][static_cast<int>(ui::SurfaceState::LIT)] == 1
+              && fake_platform::GetDrawnCounts().draws == 0);
+    ui::SetTheme(saved);
+    ui::EndFrame();
+}
+
+// How often the fake canvas was given text since ResetDrawnBounds, and how often in black (a shadow).
+struct TextReading {
+    int drawn = 0;
+    int black = 0;
+};
+
+TextReading ReadText(const std::string &text)
+{
+    TextReading reading;
+    for (const fake_platform::DrawnText &drawn : fake_platform::GetDrawnTexts()) {
+        if (drawn.text != text)
+            continue;
+        reading.drawn++;
+        if (drawn.colour.r == 0 && drawn.colour.g == 0 && drawn.colour.b == 0)
+            reading.black++;
+    }
+    return reading;
+}
+
+// The widgets draw their prominent text plain unless the theme's textShadows is set, which puts DrawShadowedText's
+// shadow under it; DrawShadowedText itself always draws its shadow.
+void TestTextShadows()
+{
+    ui::Theme saved = ui::GetTheme();
+    Check("the plain theme draws no text shadows", !ui::PlainTheme().textShadows);
+    static const ui::Dialog dialog{.kind = ui::DialogKind::NOTICE, .title = "SETTINGS SAVED"};
+    static const std::vector<ui::TreeNode> nodes{ui::TreeNode{.label = "RACING", .labelScale = 2}};
+    auto drawAll = [] {
+        static ui::TabsState tabs;
+        static ui::ListState tree;
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawStatus(20, 20, 200, "NETWORK", ui::Lamp::ON, {}));
+        static_cast<void>(ui::DrawTabs(PART_AREA, {"VIDEO", "AUDIO"}, 0, tabs));
+        static_cast<void>(ui::DrawTabs(PART_AREA, {"GAME", "SOUND"}, 0, tabs, ui::TabsOptions{.detached = true}));
+        ui::DrawDialog(PART_AREA, dialog);
+        ui::DrawTree(PART_AREA, nodes, -1, tree);
+    };
+    const char *const prominent[] = {"NETWORK", "VIDEO", "GAME", "SETTINGS SAVED", "RACING"};
+    ui::BeginFrame();
+    drawAll();
+    for (const char *text : prominent) {
+        TextReading reading = ReadText(text);
+        Check(std::string(text) + " is drawn once, without a shadow, by default", reading.drawn == 1 && reading.black == 0,
+              "(" + std::to_string(reading.drawn) + ", " + std::to_string(reading.black) + " black)");
+    }
+    ui::Theme shadowed = saved;
+    shadowed.textShadows = true;
+    ui::SetTheme(shadowed);
+    drawAll();
+    for (const char *text : prominent) {
+        TextReading reading = ReadText(text);
+        Check(std::string(text) + " is drawn over a shadow with textShadows", reading.drawn == 2 && reading.black == 1,
+              "(" + std::to_string(reading.drawn) + ", " + std::to_string(reading.black) + " black)");
+    }
+    Check("the tab not selected has no shadow either way", ReadText("AUDIO").drawn == 1);
+    ui::SetTheme(saved);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawShadowedText(20, 20, "TITLE", saved.text);
+    const std::vector<fake_platform::DrawnText> &texts = fake_platform::GetDrawnTexts();
+    Check("DrawShadowedText draws its shadow whatever the theme", texts.size() == 2 && ReadText("TITLE").black == 1 && texts[0].x == 21 && texts[0].y == 21);
+    ui::EndFrame();
+}
+
+
+// --- Sizes from the font
+
+// The widgets place their marks and size their rows from the font's height: a status block's lamp sits on its name's
+// line and its lines follow under it, hints, headings, tabs, tree rows and keys grow with a font taller than the
+// built-in ones, and with the built-in fonts every size is the constant it was.
+void TestFontSizes()
+{
+    const ui::Font fourteen = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT + 1);
+    const ui::Font twentyTwo = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT + 2);
+    ui::Theme saved = ui::GetTheme();
+    static const ui::KeyboardState keyboard;
+    static const std::vector<ui::TreeNode> nodes{ui::TreeNode{.label = "FIRST"}, ui::TreeNode{.label = "SECOND", .labelScale = 1.5f}};
+    struct Sizes {
+        const char *name;
+        ui::Font font;
+        float text;     // the font's height
+        float hints;
+        float heading;
+        float section;
+        float tabs;
+        float key;
+        float treeRow;
+    };
+    const Sizes sizes[] = {{"the built-in font", saved.font, 8, 18, 22, 14, 22, 24, 20},
+                           {"a 14-unit font", fourteen, 14, 18, 22, 20, 22, 24, 25},
+                           {"a 22-unit font", twentyTwo, 22, 24, 28, 28, 28, 26, 37}};
+    ui::BeginFrame();
+    for (const Sizes &wanted : sizes) {
+        std::string name = wanted.name;
+        ui::Theme theme = saved;
+        theme.font = wanted.font;
+        theme.glow = 0;
+        ui::SetTheme(theme);
+        // The lamp's centre is the middle of the name's line, 4 units under y; the first line is 6 under the name.
+        fake_platform::ResetDrawnBounds();
+        float after = ui::DrawStatus(20, 100, 600, "NETWORK", ui::Lamp::ON, {{"IP: 192.0.2.10", theme.text}});
+        ui::Rect lamp = fake_platform::GetDrawnBounds();
+        const std::vector<fake_platform::DrawnText> &texts = fake_platform::GetDrawnTexts();
+        CheckNumber(name + ": a status lamp is centred on its name's line", lamp.y + lamp.h / 2, 104 + wanted.text / 2);
+        Check(name + ": the name and the first line are a text height and 6 units apart",
+              texts.size() == 2 && texts[0].y == 104 && texts[1].y == 104 + wanted.text + 6);
+        CheckNumber(name + ": a status block ends 6 units under its last line", after, 104 + wanted.text + 6 + wanted.text + 4 + 6);
+        CheckNumber(name + ": hints height", ui::GetHintsHeight(), wanted.hints);
+        CheckNumber(name + ": heading height", ui::GetHeadingHeight(), wanted.heading);
+        CheckNumber(name + ": section height", ui::GetSectionHeight(), wanted.section);
+        CheckNumber(name + ": the panel starts under the tabs' row", ui::GetTabsPanelArea(ui::Rect{0, 0, 400, 300}).y, wanted.tabs);
+        ui::Panel panel{ui::Rect{0, 0, 400, 300}, 10, 10, 380, 290};
+        ui::DrawPanelHeading(panel, "STATUS");
+        CheckNumber(name + ": a panel's heading moves the cursor by its row and 6 units", panel.y, 10 + wanted.heading + 6);
+        // A hint's label is centred in the hints' height.
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawHint(20, 200, ui::Hint{ui::GamepadGlyph(Button::A), "SELECT"}));
+        const fake_platform::DrawnText &label = fake_platform::GetDrawnTexts().back();
+        CheckNumber(name + ": a hint's label is centred on its glyph", label.y + wanted.text / 2, 200 + wanted.hints / 2);
+        // The keyboard is as tall as its rows of keys and the padding round them.
+        float rows = static_cast<float>(xodk::input::screen_keyboard::GetLayout(xodk::input::screen_keyboard::LayoutKind::TEXT).rows.size());
+        CheckNumber(name + ": key height", (ui::PlaceKeyboard(keyboard, ui::Rect{0, 0, 854, 0}, 0, false).h - 20 + 4) / rows - 4, wanted.key);
+        // The second row of a tree starts a row under the first: its label is centred in it.
+        static ui::ListState tree;
+        tree = ui::ListState{};
+        fake_platform::ResetDrawnBounds();
+        ui::DrawTree(ui::Rect{0, 0, 400, 200}, nodes, -1, tree);
+        float secondMiddle = 0;
+        for (const fake_platform::DrawnText &drawn : fake_platform::GetDrawnTexts()) {
+            if (drawn.text == "SECOND")
+                secondMiddle = drawn.y + wanted.text * 1.5f / 2;
+        }
+        CheckNumber(name + ": tree row height", secondMiddle, wanted.treeRow * 1.5f);
+    }
+    ui::SetTheme(saved);
+    ui::EndFrame();
+}
+
+
+// --- Fonts of the larger parts
+
+// The font, the render scale and the top the fake canvas was given text at since ResetDrawnBounds; scale 0 when it was
+// not drawn.
+struct FontReading {
+    ui::Font font{};
+    float scale = 0;
+    float y = 0;
+};
+
+FontReading ReadFont(const std::string &text)
+{
+    for (const fake_platform::DrawnText &drawn : fake_platform::GetDrawnTexts()) {
+        if (drawn.text == text)
+            return FontReading{drawn.font, drawn.scale, drawn.y};
+    }
+    return FontReading{};
+}
+
+// A menu's labels and a dialog's title are drawn larger than the text around them: stretched from the theme's font
+// unless the theme gives them a font of their own, which is then drawn at the scale the theme sets (1), with the rest
+// of the dialog and other box buttons in their own fonts.
+void TestRoleFonts()
+{
+    const ui::Font body = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT + 1);
+    const ui::Font large = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT + 2);
+    const ui::Font button = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT);
+    ui::Theme saved = ui::GetTheme();
+    static const ui::Dialog dialog{.kind = ui::DialogKind::WAIT, .title = "LOADING", .detail = "SLOT 2", .body = "WAIT"};
+    static const ui::MenuState menu;
+    auto drawAll = [] {
+        fake_platform::ResetDrawnBounds();
+        ui::DrawMenu(ui::Rect{0, 0, 400, 200}, {"START", "QUIT"}, menu);
+        ui::DrawBoxButton(ui::Rect{0, 300, 300, 40}, "APPLY", false);
+        ui::DrawDialog(ui::Rect{0, 0, 854, 480}, dialog);
+    };
+    ui::Theme theme = saved;
+    theme.font = body;
+    theme.glow = 0;
+    ui::SetTheme(theme);
+    ui::BeginFrame();
+    drawAll();
+    Check("a menu's labels are the theme's font stretched by default", ReadFont("START").font == body && ReadFont("START").scale > 1);
+    Check("a dialog's title is the theme's font stretched by default", ReadFont("LOADING").font == body && ReadFont("LOADING").scale > 1);
+    CheckNumber("the detail starts a stretched title line and its gaps under the title", ReadFont("SLOT 2").y - ReadFont("LOADING").y, 28 + 4 + 8);
+
+    theme.ownButtonFont = true;
+    theme.buttonFont = button;
+    ui::SetTheme(theme);
+    drawAll();
+    Check("without a menu font a menu's labels take the button font", ReadFont("START").font == button && ReadFont("APPLY").font == button);
+
+    theme.ownMenuFont = true;
+    theme.menuFont = large;
+    theme.menuTextScale = 1;
+    theme.ownDialogTitleFont = true;
+    theme.dialogTitleFont = large;
+    theme.dialogTitleScale = 1;
+    ui::SetTheme(theme);
+    drawAll();
+    Check("a menu font draws the menu's labels at scale 1", ReadFont("START").font == large && ReadFont("START").scale == 1 && ReadFont("QUIT").font == large);
+    Check("other box buttons keep the button font", ReadFont("APPLY").font == button);
+    Check("a dialog title font draws the title and a wait's body at scale 1",
+          ReadFont("LOADING").font == large && ReadFont("LOADING").scale == 1 && ReadFont("WAIT").font == large);
+    Check("the dialog's detail stays in the theme's font", ReadFont("SLOT 2").font == body && ReadFont("SLOT 2").scale == 1);
+    Check("the theme's font is back after them", ui::GetTheme().font == body);
+    CheckNumber("the dialog is laid out by the title font's height", ReadFont("SLOT 2").y - ReadFont("LOADING").y, 22 + 4 + 8);
+    ui::SetTheme(saved);
+    ui::EndFrame();
+}
+
+
+// --- Sizes of parts
+
+// The sizes a title centres parts by in a row of its own are what the widgets draw: a badge's plate, a lamp, the radio
+// button's and the check box's marks (centred on their labels' lines) and a slider's knob (as tall as its track).
+void TestPartSizes()
+{
+    const ui::Font fourteen = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT + 1);
+    ui::Theme saved = ui::GetTheme();
+    ui::BeginFrame();
+    for (ui::Font font : {saved.font, fourteen}) {
+        std::string name = font == fourteen ? "a 14-unit font: " : "the built-in font: ";
+        ui::Theme theme = saved;
+        theme.font = font;
+        theme.glow = 0;
+        theme.flatShading = true;
+        ui::SetTheme(theme);
+        float textHeight = ui::GetTextHeight();
+        CheckNumber(name + "a badge is its text's height and 6 units", ui::GetBadgeHeight(), textHeight + 6);
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawBadge(20, 50, "NEW", theme.accent));
+        ui::Rect badge = fake_platform::GetDrawnBounds();
+        Check(name + "DrawBadge draws its plate that tall", std::fabs(badge.y - 50) < 0.5f && std::fabs(badge.h - ui::GetBadgeHeight()) < 0.5f,
+              "(" + std::to_string(badge.y) + ", " + std::to_string(badge.h) + ")");
+        CheckNumber(name + "a selector is as tall as a badge", ui::GetSelectorHeight(), ui::GetBadgeHeight());
+        fake_platform::ResetDrawnBounds();
+        ui::DrawLamp(100, 100, ui::Lamp::OFF);
+        Check(name + "a lamp is GetLampSize across", SameRect(fake_platform::GetDrawnBounds(), ui::Rect{93, 93, ui::GetLampSize(), ui::GetLampSize()}));
+        // The marks are centred on the label's line, whose top the title gives.
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawRadio(20, 200, "ON", false, false));
+        ui::Rect radio = fake_platform::GetDrawnBounds();
+        Check(name + "a radio button's mark is GetRadioMarkSize across, on its label's line",
+              SameRect(radio, ui::Rect{20, 200 + textHeight / 2 - ui::GetRadioMarkSize() / 2, ui::GetRadioMarkSize(), ui::GetRadioMarkSize()}),
+              "(" + std::to_string(radio.y) + ", " + std::to_string(radio.h) + ")");
+        fake_platform::ResetDrawnBounds();
+        static_cast<void>(ui::DrawCheckBox(20, 300, "MUTE", false, false));
+        ui::Rect box = fake_platform::GetDrawnBounds();
+        float boxTop = 300 + (textHeight - ui::GetCheckBoxMarkSize()) / 2;
+        Check(name + "a check box's mark is GetCheckBoxMarkSize a side, on its label's line",
+              std::fabs(box.y - boxTop) < 0.5f && std::fabs(box.h - ui::GetCheckBoxMarkSize()) < 0.5f && std::fabs(box.w - ui::GetCheckBoxMarkSize()) < 0.5f,
+              "(" + std::to_string(box.y) + ", " + std::to_string(box.h) + ")");
+        fake_platform::ResetDrawnBounds();
+        ui::DrawSlider(ui::Rect{20, 400, 200, 12}, 0.5f);
+        ui::Rect slider = fake_platform::GetDrawnBounds();
+        Check(name + "a slider's knob is as tall as its track", std::fabs(slider.y - 400) < 0.01f && std::fabs(slider.h - 12) < 0.01f);
+    }
+    CheckNumber("a lamp is 14 units across", ui::GetLampSize(), 14);
+    CheckNumber("a radio button's mark is 12 units across", ui::GetRadioMarkSize(), 12);
+    CheckNumber("a check box's mark is 12 units a side", ui::GetCheckBoxMarkSize(), 12);
+    ui::SetTheme(saved);
+    ui::EndFrame();
+}
+
 }  // namespace
 
 int main()
@@ -1088,12 +1688,18 @@ int main()
     TestWords();
     TestSurfaces();
     TestChoices();
+    TestToastOptions();
     TestChoiceSurfaces();
     TestDetachedTabs();
     TestButtonLabels();
     TestSelector();
     TestFormColumns();
     TestStillSelection();
+    TestFlatShading();
+    TestTextShadows();
+    TestFontSizes();
+    TestRoleFonts();
+    TestPartSizes();
     std::printf("ui_host: done, %d failed\n", failures);
     return failures;
 }

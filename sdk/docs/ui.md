@@ -232,13 +232,57 @@ The theme also holds the screen around the widgets:
 | `tabText`, `selectedTabText` | the tabs' labels: grey for the tabs not selected, white for the selected one, unless set |
 | `drawSurface`, `drawSurfaceContext` | a function of the title's that draws the widgets' surfaces in place of the theme's glass, plates, edges and glows: panels, dialogs, box buttons (a menu's items), tabs, lists' selection bars, the keyboard's keys and choices' pills, each `NORMAL` or `LIT` (a pill also with the focus). It gets the rectangle, the corner radius, the kind and the state, draws with the canvas and `ui`'s drawing functions (animated from `ui::GetTime`), and returns true; false leaves that surface to the theme. The widget draws its label over it |
 | `ownButtonFont`, `buttonFont`, `ownHeadingFont`, `headingFont` | another font for box buttons' labels and for headings than `font`; a wider letter spacing is a bitmap font loaded with a larger gap |
+| `ownMenuFont`, `menuFont` | `DrawMenu`'s labels in a font of their own in place of `buttonFont` (or `font`): a font loaded at the menu's size, drawn with `menuTextScale = 1` |
+| `ownDialogTitleFont`, `dialogTitleFont` | a dialog's title and a wait's body in a font of their own: loaded at the title's size, drawn with `dialogTitleScale = 1`; the dialog is laid out by its height |
 | `buttonText`, `litButtonText` | the labels of box buttons, unlit and lit, when their alpha is above 0 |
 | `buttonTextScale` | the largest scale of a box button's label where its options give no `textScale`; 0 (the default) is 2. A label is drawn smaller where its button is too narrow or too low for it |
 | `selectorFill`, `selectorText`, `selectorArrows` | a selector's look (`DrawSelector`, a form's `CHOICE`): the plate behind the value, the value, and the arrows that have a value their way. Alpha 0 (the default) keeps the accent's: a faint accent plate with an accent edge, the value in `accent`, the arrows in `accentLight`. A `selectorFill` is drawn without an edge, for a selector that does not outweigh its row |
 | `stillSelection`, `hideSelectionChevron`, `hideMenuChevron` | the marks of the selected item. A list's selection bar (lists, trees, `DrawSelectionBar`) pulses and the chevron left of it bobs: `stillSelection` stops both and keeps the chevron in place, `hideSelectionChevron` leaves the chevron out (the bar stays, pulsing unless `stillSelection` is set too); the bar still slides from row to row. `hideMenuChevron` is the other chevron, the one before the label of `DrawMenu`'s lit item (a box button's), for a theme whose surface marks it, and gives its room to the label. The three are independent: a theme with no chevron anywhere sets both `hide` flags |
 | `font` | every widget's text: a built-in font or one loaded from a file ("Fonts" below) |
+| `flatShading` | flat widgets ("Flat widgets" below): every part a widget draws by itself in one colour, with no gradient, highlight, rim or fading rule. Off by default |
+| `onLampFill`, `litLampRing` | a lamp's colours (`DrawLamp`, `DrawStatus`). `onLampFill` is the lamp that is on, shaded or flat; alpha 0 (the default) is `accent`. Shaded, its rim and highlight are shaded from it (the rim is `accentDark` while it is unset). `litLampRing` is, with `flatShading`, the ring of a lamp that is on, waiting or failed, for a ring quieter than the text colour; alpha 0 (the default) is `text`. A waiting lamp is `warning`, a failed one `error`, and a lamp that is off keeps its ring in `metal` |
+| `textShadows` | the dark shadow of `DrawShadowedText` under the widgets' prominent text: a status block's name, the selected tab's label, a dialog's title, a tree's large labels, a `ui::Screen`'s lines and `PlayLaunch`'s text. Off by default: that text is plain. `ui::DrawShadowedText` itself always draws its shadow |
 
 XODK Dash's green theme, with the grid, the scanlines and dark sides, is `DashTheme()` in `tools/xodk_dash/screen.cpp`.
+
+### Flat widgets
+
+The widgets are shaded by default: fills run from a lighter top to a darker bottom, lamps and round buttons have
+highlights, rules fade out. `flatShading` draws each of those parts in one colour, and `glow = 0` removes the halos:
+
+```cpp
+ui::Theme theme = ui::PlainTheme();
+theme.flatShading = true;
+theme.glow = 0;
+ui::SetTheme(theme);
+```
+
+| Part | Shaded | With `flatShading` |
+|---|---|---|
+| lit fills: a lit box button, a chosen pill, a switch that is on, the filled part of a progress bar, a sweep bar's band and a slider, the keyboard's selected key | `accentLight` down to `accentDark` | `accent` |
+| panels, a tab view's body, the keyboard's panel, dialog boxes | `panelTop` down to `panelBottom` (a dialog: two mixes of its colour) | the top colour |
+| plates: unlit box buttons, tabs not selected, empty bars and grooves, check boxes, a switch that is off, keys, text boxes, toasts | `plateTop` down to `plateBottom` | `plateTop` (a toast keeps the colours its options give) |
+| the selected tab | lit at its top | joined: `panelTop`, one shape with the panel; detached: the lit colour |
+| lamps (`DrawLamp`, `DrawStatus`) | a rim, a lighter centre and a white highlight | a ring: in `metal` when `OFF`; lit, the same ring in `litLampRing` (`text`, an off-white, unless set) round a disc in the lamp's colour (`onLampFill` when on; `WAITING` still pulses) |
+| round button glyphs | a highlight on the face and a faint halo | the face; a dark face (BLACK's, or a title's own colour under a quarter of full brightness) inside a one-unit ring in `metal`, so it shows on a dark panel |
+| pill glyphs | light grey down to dark grey | one grey |
+| a lit box button | a shine on its upper half, and a sweep across it with `shine` | neither |
+| radio buttons | the dot in `accentLight`, the hole darker than the plate | the dot in `accent`, the hole in `plateTop` |
+| a check box's tick | `accentLight` | `accent` |
+| a slider's knob | a face inside a rim in `metal` | the face, as large |
+| badges and a selector's plate | a faint colour, fainter at the bottom | the faint colour |
+| heading, section and divider rules | fade out towards their ends | solid, one unit thick |
+| a list's selection bar | fades to the right, its edge shaded down | one strength across the row, the edge in `accentPale` |
+| a scrollbar's thumb | `accentLight` down to `accent` | `accent` |
+| folder and file icons, the warning sign, a text box's caret | shaded down | one colour |
+| `DrawSpinner` | an arc that fades along its tail | an arc at one strength |
+| `PlayLaunch`'s flash | `accentPale` down to `accent` | `accentPale` |
+
+A flat part takes no more draws or vertices than the shaded one (a lamp a ring and a disc for four discs, a round
+glyph one disc for three): `ui_gallery`'s WIDGETS tab is 171 draws and 12 296 vertices shaded, 123 and 8 326 flat with the glow off. A surface the theme's `drawSurface` draws stays the title's: `flatShading` changes only what the widgets draw
+by themselves. The glows (`glow`), the screen's background and overlay (`background`, `scanlines`, `darkSides`) and
+`DrawGlowingText`'s halo keep their own fields, and the shapes a title draws itself (`FillRounded`, `FillDown`) take
+the colours it gives them. `ui_gallery` switches both fields with X and Y.
 
 ## A title's own look
 
@@ -293,6 +337,68 @@ if (font) {
     ui::SetTheme(theme);
 }
 ```
+
+**A loaded font is rasterised at the height it was loaded at and is meant to be drawn at scale 1.** A scale above 1
+stretches those glyphs and they turn soft (the built-in fonts are drawn again for each scale and stay sharp). The
+widgets draw some text larger than the rest, so each of those roles has a font of its own in the theme: load the
+font once for each size and set the role's scale to 1.
+
+| Role | Font | Scale to set to 1 |
+|---|---|---|
+| every widget's text | `font` | none: it is drawn at scale 1 |
+| headings and sections | `headingFont` (`ownHeadingFont`) | none |
+| box buttons' labels | `buttonFont` (`ownButtonFont`) | `buttonTextScale`, or a button's `textScale` |
+| `DrawMenu`'s labels | `menuFont` (`ownMenuFont`); else `buttonFont`, else `font` | `menuTextScale` |
+| a dialog's title and a wait's body | `dialogTitleFont` (`ownDialogTitleFont`) | `dialogTitleScale` |
+
+```cpp
+std::optional<ui::Font> body = canvas::LoadFontFile("D:\\assets\\title_font.ttf", 11);
+std::optional<ui::Font> large = canvas::LoadFontFile("D:\\assets\\title_font.ttf", 18);
+if (body && large) {
+    ui::Theme theme = ui::GetTheme();
+    theme.font = *body;
+    theme.ownMenuFont = true;
+    theme.menuFont = *large;
+    theme.menuTextScale = 1;
+    theme.ownDialogTitleFont = true;
+    theme.dialogTitleFont = *large;
+    theme.dialogTitleScale = 1;
+    ui::SetTheme(theme);
+}
+```
+
+Three places still scale the theme's font and have no font of their own; with a loaded font, give them scale 1 or
+draw the text in another font: a tree's `labelScale` (the title sets it; leave it at 1, or draw the rows with
+`ui::BeginList` and `ui::DrawTextInFont`), `ui::PlayLaunch`'s line (scale 2 where it fits) and the title of
+`ui::Screen::Choose` (scale 2). Text a title draws itself takes any font with `ui::DrawTextInFont`.
+
+The widgets take their sizes from the theme's font, so a font of any height lines up as the built-in ones do. With
+the built-in fonts every size is the constant below; a taller font grows the part:
+
+| Part | Size |
+|---|---|
+| a status block (`DrawStatus`) | the lamp centred on the name's line, the lines a text height + 6 under the name's top, a line every text height + 4 |
+| hints (`DrawHint`, `DrawHints`, a dialog's and the keyboard's) | glyphs `ui::GetHintsHeight()` tall: 18, or the text height + 2 where that is more; the labels centred on them |
+| headings and sections | `ui::GetHeadingHeight()` and `ui::GetSectionHeight()`: `HEADING_HEIGHT` (22) and `SECTION_HEIGHT` (14), or the text height + 6 where that is more, in the theme's `headingFont` when set |
+| the tabs' row | `TAB_HEIGHT` (22), or the text height + 6 where that is more, unless `TabsOptions::height` is set; `ui::GetTabsPanelArea` gives the panel under it |
+| a tree's rows | `TREE_ROW_HEIGHT` (20), or the tallest label (the text height times its `labelScale`) + 4 where that is more |
+| the keyboard's keys | 24, or the text height + 4 where that is more; `ui::PlaceKeyboard` gives the keyboard's size |
+| a form's text box | 22, or the text height + 6 where that is more |
+| a warning sign's "!" | 8 units tall in a sign 14 wide, whatever the font's height; a dialog's sign on its title's middle |
+
+Rows a title sizes itself (a list's or a form's row height, a menu's button height, a box button's rectangle) stay the
+title's: give them the room the font needs (`ui::GetTextHeight()`). Each part a title places in such a row has a size
+query, and the widgets draw by the same values:
+
+| Part | Size | Centred in a row with |
+|---|---|---|
+| a badge | `ui::GetBadgeHeight()`: the text height + 6; `ui::MeasureBadge(text)` wide | `ui::CentreIn(row, ui::GetBadgeHeight())` as its y |
+| a selector | `ui::GetSelectorHeight()`, `ui::MeasureSelector(text)` | the same with its height |
+| a switch | `ui::GetSwitchHeight()` (12), `ui::MeasureSwitch()` (26) | the same with its height |
+| a lamp | `ui::GetLampSize()` across (14) | `row.y + row.h / 2` as its centre |
+| a radio button, a check box | marks `ui::GetRadioMarkSize()` and `ui::GetCheckBoxMarkSize()` (12), centred on the label's line | `ui::CentreIn(row, ui::GetTextHeight())` as its y: mark and label share one middle |
+| a slider | its knob is as tall as the track the title gives | `ui::CentreIn(row, track.h)` as the track's y |
+| hints | `ui::GetHintsHeight()` | `ui::CentreIn(row, ui::GetHintsHeight())` as their y |
 
 A title's own lettering drawn as a picture loads with `canvas::LoadBitmapFont`: the picture (white glyphs, their shape
 in alpha), a table of each glyph's corner and width, the glyphs' height, the gap between glyphs and the width of a
@@ -461,7 +567,8 @@ A `ui::ButtonGlyph` is a button as a legend shows it:
 | `ui::ArrowGlyph(ui::ButtonShape::LEFT_RIGHT)` | a grey pill with the D-pad's arrows: `LEFT`, `RIGHT`, `UP`, `DOWN`, `LEFT_RIGHT`, `UP_DOWN` (a "<> TRAINER" hint) |
 
 `ui::DrawButtonGlyph(x, y, glyph, size)` draws one (18 units tall unless `size` says otherwise) and returns its width. A
-hint is a glyph and what it does; `ui::DrawHints(x, y, hints)` draws a legend:
+hint is a glyph and what it does; `ui::DrawHints(x, y, hints)` draws a legend, `ui::GetHintsHeight()` tall (18 units, more
+in a font taller than 16 units):
 
 ```cpp
 ui::DrawHints(30, 448, {{ui::GamepadGlyph(gamepad::Button::A), "SELECT"},
@@ -539,7 +646,7 @@ selector) shows the focus with `ui::DrawFocusRing(rect)`. Lists and menus keep t
 
 ### Trees
 
-`ui::DrawTree(area, nodes, selected, listState)` draws `ui::TreeNode`s as rows 20 units tall (`ui::TREE_ROW_HEIGHT`),
+`ui::DrawTree(area, nodes, selected, listState)` draws `ui::TreeNode`s as rows 20 units tall (`ui::TREE_ROW_HEIGHT`; taller where the font or a large label needs it),
 scrolled to the selection; a selected label too long for its row scrolls as a marquee. A node has a `depth`, a `label`,
 an `icon` (`FOLDER`, `FILE` or `NONE`), an arrow when `expandable` (pointing down when `open`), and optional `detail`
 (dim, after the label), `note` (amber, after the label) and `info` (at the right). `labelScale = 1.5f` makes the rows that
@@ -588,8 +695,8 @@ and passed by. `samples/ui/ui_settings` is four forms under tabs.
 
 | Call | Draws |
 |---|---|
-| `ui::DrawLamp(x, y, lamp)` | a status lamp: `OFF`, `ON` (the accent, glowing), `WAITING` (amber, pulsing), `FAILED` (red) |
-| `ui::DrawStatus(x, y, width, name, lamp, lines)` | a lamp, a name and coloured lines under it; returns the y after it |
+| `ui::DrawLamp(x, y, lamp)` | a status lamp: `OFF`, `ON` (the accent, glowing), `WAITING` (amber, pulsing), `FAILED` (red); a ring, filled while lit, with the theme's `flatShading` |
+| `ui::DrawStatus(x, y, width, name, lamp, lines)` | a lamp centred on its name's line and coloured lines under it, spaced by the font's height; returns the y after it |
 | `ui::DrawRadio(x, y, label, on, highlighted, usable, accentWhenOn)` | a radio button and its label; returns the x after it |
 | `ui::DrawChoices(x, y, labels, chosen, highlighted, options)` | pills in a row from x, y (a pill starts 3 units below y, the room of the highlighted one's ring), the chosen one lit, the highlighted one ringed; returns the x after them. `options` (`ui::ChoicesOptions`) sets a pill's `height` (0: the text height + 10), the labels' `font` (none: the theme's) and the `gap` between pills (0: 12), `hideBorder` (the pills not chosen without their edge) and `stillRing` (the highlighted pill's ring without its pulse); a theme's `drawSurface` draws the pills itself as `Surface::CHOICE`; `ui::GetChoicesHeight(options)` gives the row's height (a pill and the ring's room above and below it) to reserve it in a layout |
 | `ui::DrawBoxButton(rect, label, lit, options)` | a button in a box, lit and pulsing while highlighted; `options.shine` for a large menu button with a sweeping shine, `options.chevron` for a chevron before the label lit or not (a play button). The label is drawn at `options.textScale`, else the theme's `buttonTextScale`, else 2, and smaller where the button is too narrow or too low for it (it keeps 3 units clear above and below); `ui::MeasureBoxButton(label, height, options)` gives the width a button needs for its label |
@@ -708,6 +815,8 @@ and needs none of the widgets.
 
 A `ui::Toast` is a one-line message that fades in, shows for a few seconds and fades out: `ui::ShowToast(toast, "SAVED")`
 when something happens, `ui::DrawToast(toast, centreX, y)` every frame (it draws nothing once it is over).
+`ui::ToastOptions` gives a toast its own look: the plate's colours, edge, height, side padding and corner radius, the
+text's colour, font and scale, and the fade times; `ui::GetToastHeight(options)` is the plate's height, to place it.
 
 ### Shapes and text
 

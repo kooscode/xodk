@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
-// What tests/ui_host reads back from the fake canvas (fake_platform.cpp): where the widgets drew their shapes and texts, and a checksum of the shapes.
+// What tests/ui_host reads back from the fake canvas (fake_platform.cpp): where the widgets drew their shapes and texts, a
+// checksum of the shapes, and how many draws and vertices they took.
 
 #pragma once
 
@@ -20,12 +21,14 @@ void ResetDrawnBounds();
 [[nodiscard]] xodk::graphics::canvas::Rect GetDrawnBounds();
 
 // A text canvas::DrawText was given since ResetDrawnBounds: where it was drawn in logical units (its position times
-// the render scale, the offset added), at which render scale, and the text.
+// the render scale, the offset added), at which render scale, the text, and its colour and font.
 struct DrawnText {
     float x;
     float y;
     float scale;
     std::string text;
+    xodk::graphics::canvas::Colour colour;
+    xodk::graphics::canvas::Font font;
 };
 
 // The texts drawn since ResetDrawnBounds, in order.
@@ -34,5 +37,14 @@ struct DrawnText {
 // A checksum of the positions and colours of every vertex canvas::DrawGeometry was given since ResetDrawnBounds: two
 // frames that drew the same shapes in the same colours have the same one.
 [[nodiscard]] uint32_t GetDrawnChecksum();
+
+// The canvas::DrawGeometry calls since ResetDrawnBounds, their vertices, and how many of the calls were shaded: given
+// vertices of more than one colour (a gradient, a fading rule).
+struct DrawnCounts {
+    int draws;
+    int vertices;
+    int shadedDraws;
+};
+[[nodiscard]] DrawnCounts GetDrawnCounts();
 
 }  // namespace fake_platform
