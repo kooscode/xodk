@@ -42,6 +42,38 @@
  */
 #define LWIP_TCPIP_CORE_LOCKING         1
 
+/*
+ * The core lock nests for the thread that holds it (lwip_port/sys_arch.cpp): code the stack calls with the lock held
+ * (an interface's output inside a socket call, a datagram's receiver on the stack's thread) calls into the stack in
+ * turn, and SDK code holds it around state it shares with the stack's thread (network/stack_thread.h).
+ */
+#ifdef __cplusplus
+extern "C" {
+#endif
+void xodk_lwip_lock_core(void);
+void xodk_lwip_unlock_core(void);
+/* Whether the calling thread holds the core lock. */
+int xodk_lwip_is_core_locked(void);
+unsigned int xodk_lwip_get_longest_core_wait(int reset);
+void xodk_lwip_mark_stack_thread(void);
+/* The stack's thread (the kernel's thread object), or null before it runs. */
+void *xodk_lwip_get_stack_thread(void);
+struct pbuf;
+struct netif;
+int xodk_lwip_filter_ip4_input(struct pbuf *packet, struct netif *input);
+#ifdef __cplusplus
+}
+#endif
+#define LOCK_TCPIP_CORE()               xodk_lwip_lock_core()
+#define UNLOCK_TCPIP_CORE()             xodk_lwip_unlock_core()
+/* Called once by the stack's thread as it starts. */
+#define LWIP_MARK_TCPIP_THREAD()        xodk_lwip_mark_stack_thread()
+/*
+ * Every IPv4 packet that arrives, before the stack looks at it: a packet that names an address of a carried
+ * interface's subnet but arrived on another interface is dropped (network/stack_thread.cpp).
+ */
+#define LWIP_HOOK_IP4_INPUT(packet, input) xodk_lwip_filter_ip4_input(packet, input)
+
 /**
  * LWIP_TCPIP_CORE_LOCKING_INPUT: when LWIP_TCPIP_CORE_LOCKING is enabled,
  * this lets tcpip_input() grab the mutex for input packets as well,
@@ -129,6 +161,15 @@
  * LWIP_ARP==1: Enable ARP functionality.
  */
 #define LWIP_ARP                        1
+
+/**
+ * ARP_QUEUEING==1: every packet sent to an address whose Ethernet address is
+ * still being asked for waits (up to ARP_QUEUE_LEN, 3, per address). Without
+ * it only the latest waits, and of two datagrams sent back to back to a new
+ * address (a pair of quality probes to a console on the same network) the
+ * first is lost.
+ */
+#define ARP_QUEUEING                    1
 
 /*
    --------------------------------
@@ -367,13 +408,14 @@
    ------------------------------------
 */
 /**
- * LWIP_HAVE_LOOPIF==1: Support loop interface (127.0.0.1) and loopif.c
+ * LWIP_HAVE_LOOPIF==1: the loop interface, 127.0.0.1: what a title sends there comes back to it from 127.0.0.1, with
+ * a cable or without one, as SDL_net's loopback use expects.
  */
-#define LWIP_HAVE_LOOPIF                0
+#define LWIP_HAVE_LOOPIF                1
 
 /**
- * LWIP_NETIF_LOOPBACK==1: packets to the console's own address or to 127.0.0.1 are passed back to it through the NIC's
- * interface (there is no separate loopback interface), so a title can talk to itself, as SDL_net's loopback use expects.
+ * LWIP_NETIF_LOOPBACK==1: packets to the console's own network address are passed back to it through the NIC's
+ * interface, so a title can talk to itself at that address as well; they come from that address.
  */
 #define LWIP_NETIF_LOOPBACK             1
 
@@ -388,7 +430,11 @@
  * The stack size value itself is platform-dependent, but is passed to
  * sys_thread_new() when the thread is created.
  */
-#define TCPIP_THREAD_STACKSIZE          4096
+/*
+ * SDK code runs on this thread as well (network/stack_thread.h): datagram receivers, periodic calls and packet
+ * carriers, with the ciphers and hashes of the packets they open and seal.
+ */
+#define TCPIP_THREAD_STACKSIZE          12288
 
 /**
  * DEFAULT_THREAD_STACKSIZE: The stack size used by any other lwIP thread.

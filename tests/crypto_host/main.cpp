@@ -3,7 +3,8 @@
 
 // The crypto area on the build machine (src/crypto): SHA-256 gives FIPS 180-4's example digests, the same digest
 // however the data is split into pieces, a file's digest as Python's hashlib computes it, and digests as hex text both
-// ways; the C API reaches the same code. RSA's checks are in rsa_checks.cpp. Each check prints "crypto_host: PASS name" or "crypto_host: FAIL name" with what
+// ways; the C API reaches the same code; an HMAC and the block ciphers take no memory from the heap. RSA's checks are
+// in rsa_checks.cpp. Each check prints "crypto_host: PASS name" or "crypto_host: FAIL name" with what
 // it got; the exit status is the number of failures.
 
 #include <algorithm>
@@ -11,7 +12,9 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <new>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -31,7 +34,44 @@ namespace {
 
 int failures = 0;
 
+// How often the process took memory from the heap: through operator new, and through the C library's malloc and
+// calloc, which the Makefile has the linker route here (--wrap), so that what Mbed TLS allocates counts as well.
+size_t allocationCount = 0;
+
 }  // namespace
+
+extern "C" void *__real_malloc(size_t size);
+extern "C" void *__real_calloc(size_t count, size_t size);
+
+extern "C" void *__wrap_malloc(size_t size)
+{
+    allocationCount++;
+    return __real_malloc(size);
+}
+
+extern "C" void *__wrap_calloc(size_t count, size_t size)
+{
+    allocationCount++;
+    return __real_calloc(count, size);
+}
+
+void *operator new(size_t size)
+{
+    void *memory = __wrap_malloc(size != 0 ? size : 1);
+    if (memory == nullptr)
+        throw std::bad_alloc();
+    return memory;
+}
+
+void operator delete(void *memory) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete(void *memory, size_t) noexcept
+{
+    std::free(memory);
+}
 
 namespace tests::crypto_host {
 
@@ -233,6 +273,10 @@ void TestBlockCiphers()
                                                                !cipher::EncryptBlocks(cipher::BlockCipher::TRIPLE_DES, desKey, {}, BytesOf(message), output));
     Check("a short output is refused",
           !cipher::EncryptBlocks(cipher::BlockCipher::DES, desKey, {}, BytesOf(message), std::span(output).first(output.size() - 1)));
+    // Parity changes a byte's lowest bit only, and only where the other seven hold an even number of ones.
+    std::vector<std::byte> parityKey = BytesOfHex("000102030607fefe10117f80");
+    cipher::SetDESOddParity(parityKey);
+    Check("DES odd parity", hash::FormatDigestHex(parityKey), "010102020707fefe10107f80");
 }
 
 // RC4's widely published examples, in one call and in pieces.
@@ -298,6 +342,9 @@ void TestCipherCApi()
     xodk_cipher_rc4_process(stream, "Plaintext", 9, output);
     xodk_cipher_rc4_destroy(stream);
     Check("C: RC4", hash::FormatDigestHex(std::as_bytes(std::span(output, 9))), "bbf316e8d940af0ad3");
+    uint8_t parityKey[4] = {0x00, 0x03, 0xFE, 0x80};
+    xodk_cipher_set_des_odd_parity(parityKey, sizeof(parityKey));
+    Check("C: DES odd parity", hash::FormatDigestHex(std::as_bytes(std::span(parityKey))), "0102fe80");
     uint8_t power[2];
     done = xodk_bignum_compute_modular_power("\x04", 1, "\x0d", 1, "\x01\xf1", 2, power);
     Check("C: 4 ^ 13 mod 497", done ? hash::FormatDigestHex(std::as_bytes(std::span(power))) : "refused", "01bd");
@@ -333,6 +380,34 @@ void TestHMACStream()
     xodk_hash_hmac_finish_digest(stream, digest);
     xodk_hash_hmac_destroy(stream);
     Check("C: an HMAC in pieces", hash::FormatDigestHex(std::as_bytes(std::span(digest))), "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79");
+}
+
+// An HMAC over each hash, in one call and in pieces, and the block ciphers take no memory from the heap: a packet
+// layer computes and encrypts with them for every packet.
+void TestHeapUse()
+{
+    std::array<std::byte, 1304> data{};
+    std::array<std::byte, 24> key{};
+    std::array<std::byte, 8> vector{};
+    std::array<std::byte, 32> digest{};
+    size_t before = allocationCount;
+    bool done = true;
+    for (hash::HMACHash kind : {hash::HMACHash::SHA256, hash::HMACHash::SHA1, hash::HMACHash::MD5}) {
+        hash::HMACStream stream(kind, key);
+        stream.AddBytes(std::span(data).first(100));
+        stream.AddBytes(std::span(data).subspan(100));
+        done = done && stream.FinishDigest(digest);
+    }
+    digest[0] ^= hash::ComputeHMACSHA256(key, data)[0] ^ hash::ComputeHMACSHA1(key, data)[0] ^ hash::ComputeHMACMD5(key, data)[0];
+    done = done && cipher::EncryptBlocks(cipher::BlockCipher::DES, std::span(key).first(8), vector, data, data);
+    done = done && cipher::DecryptBlocks(cipher::BlockCipher::DES, std::span(key).first(8), vector, data, data);
+    done = done && cipher::EncryptBlocks(cipher::BlockCipher::TRIPLE_DES, key, vector, data, data);
+    done = done && cipher::DecryptBlocks(cipher::BlockCipher::TRIPLE_DES, key, vector, data, data);
+    size_t allocations = allocationCount - before;
+    Check("the HMACs and the block ciphers ran", done);
+    Check("and made no heap allocation", std::to_string(allocations), "0");
+    std::string text = hash::FormatDigestHex(std::span(digest));
+    Check("the counter counts", allocationCount > before && !text.empty());
 }
 
 // --- The C API
@@ -381,6 +456,7 @@ int main()
     TestOlderHashes();
     TestHMAC();
     TestHMACStream();
+    TestHeapUse();
     TestCApi();
     TestBlockCiphers();
     TestRC4();

@@ -43,6 +43,10 @@ inline constexpr size_t TRIPLE_DES_KEY_BYTES = 24;
 [[nodiscard]] bool DecryptBlocks(BlockCipher cipher, std::span<const std::byte> key, std::span<const std::byte> start,
                                  std::span<const std::byte> input, std::span<std::byte> output);
 
+// Sets DES odd parity on every byte of key (FIPS 46-3: the lowest bit of each byte makes its count of one bits odd), as
+// protocols that derive a DES or triple DES key from a hash write it. The ciphers above ignore the parity bits.
+void SetDESOddParity(std::span<std::byte> key);
+
 // --- RC4
 
 // An RC4 key stream from a key of 1 to 256 bytes (longer: the first 256 count; empty: as one zero byte). Process

@@ -164,6 +164,16 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 </tr>
 </table>
 
+## Xbox Live
+
+<table>
+<tr>
+<td align="left" valign="top" width="33%"><a href="live/live_sign_in/"><img src="live/live_sign_in/screenshot.png" alt="live_sign_in" width="300" height="225"></a><br><b><a href="live/live_sign_in/">live_sign_in</a></b><br><sub>signing a stored user in to Xbox Live</sub></td>
+<td align="left" valign="top" width="33%"><a href="live/live_session/"><img src="live/live_session/screenshot.png" alt="live_session" width="300" height="225"></a><br><b><a href="live/live_session/">live_session</a></b><br><sub>hosting a session, and searching, joining and sockets between two consoles</sub></td>
+<td align="left" valign="top" width="33%"><a href="live/live_friends/"><img src="live/live_friends/screenshot.png" alt="live_friends" width="300" height="225"></a><br><b><a href="live/live_friends/">live_friends</a></b><br><sub>a friends list with states, requests and invitations, and a leaderboard</sub></td>
+</tr>
+</table>
+
 ## System
 
 <table>

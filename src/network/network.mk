@@ -1,8 +1,9 @@
-# The network area: the nForce NIC driver, lwIP (unchanged, third_party/lwip) with
-# XODK's port of it (src/network/lwip_port), the sockets on it (src/network/sockets.cpp), the console's network settings and the
-# network's start; the standard socket functions (<sys/socket.h>, <netdb.h>, <winsock2.h>, ...; their headers in
-# src/network/include, staged into the SDK's include/stdlib) in src/network/socket_api. libxodk_network.a. lwIP's file
-# list is its own (third_party/lwip/src/Filelists.mk).
+# The network area: the nForce NIC driver, lwIP (unchanged, third_party/lwip) with XODK's port of it
+# (src/network/lwip_port), the sockets on it (src/network/sockets.cpp), what SDK code uses on the stack's own thread
+# (src/network/stack_thread.cpp), the console's network settings and the network's start; the standard socket functions
+# (<sys/socket.h>, <netdb.h>, <winsock2.h>, ...; their headers in src/network/include, staged into the SDK's
+# include/stdlib) in src/network/socket_api. libxodk_network.a. lwIP's file list is its own
+# (third_party/lwip/src/Filelists.mk).
 
 # Mbed TLS (make/mbedtls/mbedtls.mk) comes in with the crypto area (src/crypto/crypto.mk), included before this file.
 
@@ -20,7 +21,9 @@ NETWORK_SOURCES := \
     src/network/settings.cpp \
     src/network/network_setup.cpp \
     src/network/sockets.cpp \
+    src/network/stack_thread.cpp \
     src/network/socket_api/stack.cpp \
+    src/network/socket_api/transfer_errors.cpp \
     src/network/socket_api/socket_functions.cpp \
     src/network/socket_api/waiting.cpp \
     src/network/socket_api/name_lookup.cpp \

@@ -402,6 +402,42 @@ void TestLoopback()
     close(second);
 }
 
+// A waiting send on an ordinary socket whose time-out runs out with nothing sent ends as POSIX has it, with
+// EWOULDBLOCK: only a socket connected to another console's secure address answers ETIMEDOUT (tests/live_sessions).
+void TestSendTimeout()
+{
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in local = AddressOf("127.0.0.1", 0);
+    bool listening = bind(listener, Generic(local), sizeof(local)) == 0 && listen(listener, 1) == 0;
+    socklen_t length = sizeof(local);
+    getsockname(listener, reinterpret_cast<sockaddr *>(&local), &length);
+    int client = socket(AF_INET, SOCK_STREAM, 0);
+    bool connected = listening && connect(client, Generic(local), sizeof(local)) == 0;
+    timeval timeout{1, 0};
+    setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+    // The listener never accepts, so nobody reads: the buffers fill, and the next send waits out its time.
+    static char block[4096] = {};
+    size_t queued = 0;
+    ssize_t last = 0;
+    int lastError = 0;
+    long long waited = 0;
+    auto filling = std::chrono::steady_clock::now();
+    while (connected && MillisecondsSince(filling) < 60000) {
+        auto started = std::chrono::steady_clock::now();
+        last = send(client, block, sizeof(block), 0);
+        lastError = errno;
+        waited = MillisecondsSince(started);
+        if (last < 0)
+            break;
+        queued += static_cast<size_t>(last);
+    }
+    Check(connected && queued > 0 && last == -1 && lastError == EWOULDBLOCK && waited >= 900 && waited < 3000,
+          "a waiting send whose time-out runs out would block", std::format("{} bytes taken, then {} with errno {} after {} ms", queued, last,
+                                                                              lastError, waited));
+    close(client);
+    close(listener);
+}
+
 // --- Errors
 
 void TestErrors()
@@ -425,6 +461,7 @@ void TestPosixSockets()
     TestAddressText();
     TestNames();
     TestLoopback();
+    TestSendTimeout();
     TestErrors();
     if (!HostServersReachable()) {
         Skip("sockets to the PC", "host_servers.py is not running");

@@ -8,7 +8,8 @@ The SDK's own xodk.mk and make/rules.mk build a title in a folder made here, wit
 (../common/near.cpp, whose object lands in build/bin/common/) and one two folders above (../../shared/far.cpp, whose
 object lands in build/shared/, outside build/bin/): a header change must rebuild the objects that include it, and only
 those, in all three places (github.com/kooscode/xodk/issues/10). A title is also built again whole when the SDK it
-names changes its version or its folder, whatever the dates of the SDK's files."""
+names changes its version or its folder, whatever the dates of the SDK's files, and the record of what goes into its
+XBE changes with the title's version."""
 import os
 import pathlib
 import shutil
@@ -183,6 +184,21 @@ age(title / "build" / "debug" / "bin" / "sdk_identity", 600)
 check(make("XODK_DEBUG=yes", "-q", "objects").returncode == 0, "the debug build is up to date before the header changes")
 age(headers["../../shared/far.cpp"], 100)
 check(make("XODK_DEBUG=yes", "-q", "objects").returncode == 1, "the debug build sees far.hpp's change too")
+
+# What cxbe writes into the XBE besides the image is recorded, and the record changes with the title's version, so
+# that a new XODK_TITLE_VERSION alone builds the XBE again.
+settings = title / "build" / "bin" / "xbe_settings"
+check(settings.exists() and settings.read_text().splitlines()[-1] == "", "the XBE's settings record a title without a version")
+age(settings, 500)
+first_time = settings.stat().st_mtime_ns
+make("XODK_TITLE_VERSION=3", "objects")
+check(settings.read_text().splitlines()[-1] == "3" and settings.stat().st_mtime_ns != first_time, "a title version changes the record")
+age(settings, 500)
+first_time = settings.stat().st_mtime_ns
+make("XODK_TITLE_VERSION=3", "objects")
+check(settings.stat().st_mtime_ns == first_time, "the same version again leaves the record as it is")
+make("XODK_TITLE_VERSION=0x00010002", "objects")
+check(settings.read_text().splitlines()[-1] == "0x00010002" and settings.stat().st_mtime_ns != first_time, "another version changes it again")
 
 shutil.rmtree(folder)
 print(f"title_build_host: done, {failures} failed", flush=True)

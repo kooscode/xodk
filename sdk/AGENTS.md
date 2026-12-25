@@ -43,6 +43,7 @@ what to trade.
 | Sound, APU voices, DSP effects, mixing cost | `docs/audio.md` |
 | Files, saves, INI/JSON, archives | `docs/files.md` |
 | Network, sockets, TLS, HTTPS | `docs/networking.md` |
+| Xbox Live: sign-in, users, presence state, NAT type, sessions between consoles (hosting, searching, joining, sockets, quality of service), friends, invitations, leaderboards | `docs/live.md` |
 | Video playback | `docs/media.md` |
 | Porting PC/XDK code or bundled libraries | `docs/porting.md` |
 | SDL3 renderer, input, audio backend | `docs/sdl3.md` |
@@ -131,6 +132,7 @@ Before calling a title done, check:
 ```make
 XODK_TITLE := My Title                         # the name the dashboard shows
 XODK_TITLE_ID := AB-001                        # two letters and a number, or eight hex digits (saves folder)
+XODK_TITLE_VERSION := 1                        # the version an online service is told at sign-in (optional)
 XODK_SOURCES := src/main.cpp src/world/world.cpp  # every source, relative to the Makefile
 XODK_DISC_FILES := assets/sounds assets/music  # files and folders copied into build/xbox/ (the title's D:)
 XODK_TEXTURES := assets/textures/wall.png      # pictures compressed into DDS files at build time
@@ -277,7 +279,7 @@ Text on screen is short and plain.
 ## Depth pages
 
 `README.md` has the API at a glance; `PERFORMANCE.md` the measured rules; `agents/` has the pages written for
-agents; `docs/` has one page per area (UI, SDL3, OpenGL, effects, audio, files, networking, system, media,
+agents; `docs/` has one page per area (UI, SDL3, OpenGL, effects, audio, files, networking, Xbox Live, system, media,
 debugging, porting, cpp_style) plus `docs/profiler.md` for the profiler and `samples/README.md` for complete titles.
 When a task needs a rule not decided yet, ask the person; never leave a provisional rule in shipped code. When the
 person asks for something that breaks these guides, warn

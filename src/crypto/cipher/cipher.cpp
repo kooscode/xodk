@@ -7,6 +7,7 @@
 #include <xodk/crypto/cipher.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <mbedtls/des.h>
 #include <utility>
@@ -81,6 +82,15 @@ bool DecryptBlocks(BlockCipher cipher, std::span<const std::byte> key, std::span
                    std::span<std::byte> output)
 {
     return CryptBlocks(cipher, false, key, start, input, output);
+}
+
+void SetDESOddParity(std::span<std::byte> key)
+{
+    for (std::byte &item : key) {
+        auto upperBits = static_cast<uint8_t>(std::to_integer<uint8_t>(item) & 0xFE);
+        bool odd = std::popcount(upperBits) % 2 == 1;
+        item = static_cast<std::byte>(upperBits | (odd ? 0 : 1));
+    }
 }
 
 // --- RC4

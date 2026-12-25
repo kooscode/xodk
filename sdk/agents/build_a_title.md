@@ -231,6 +231,10 @@ indices stay below 65 536 per draw.
 | settings files | `xodk::runtime::files::ini` and `json` | [`docs/files.md`](../docs/files.md) |
 | a transition from one screen to the next, or from the title that started this one | `<xodk/graphics/gl/transitions.hpp>`: `gl::CreateTransition` once, the scenes drawn between `gl::BeginOldScreen`/`BeginNewScreen` and `EndScreen` (or `SetPreviousTitleScreen` after `video::TakePreviousTitleFrame` before the mode is set), `gl::DrawTransition` | [`docs/opengl.md`](../docs/opengl.md), [`docs/system.md`](../docs/system.md) |
 | network | POSIX or Winsock sockets, `xodk::network`, TLS and HTTPS | [`docs/networking.md`](../docs/networking.md) |
+| Xbox Live sign-in | `xodk::live`: `StartSignIn` with the stored users by controller port (`GetStoredUsers` lists the one that signed in last first), `live::Update` once a frame, the state, users, NAT type and events from it; a user with `needsAccountManagement` is signed in, and the title points the player at the dashboard's account management | [`docs/live.md`](../docs/live.md), `samples/live/live_sign_in` |
+| Xbox Live sessions | `<xodk/live/sessions.hpp>`: the host calls `StartCreateSession`, `RegisterSessionKey`, `StartListening` and binds a socket; a joining console calls `StartSearch`, `StartQualityLookup`, `RegisterSessionKey` and `GetSecureAddress`, then uses UDP (1 304 bytes a datagram) or TCP sockets to the `0.x.y.z` address. Each request ends with an event; `CONSOLE_CONNECTED` and `CONSOLE_LOST` follow the other consoles; what the title sends beyond `GetConnectionInfo().upstreamLimitBitsPerSecond` is dropped while the send still succeeds, so pace it; after a new sign-in wait for `HOSTED_SESSION_ADVERTISED` | [`docs/live.md`](../docs/live.md), `samples/live/live_session` |
+| Xbox Live friends | `<xodk/live/friends.hpp>`: `WatchFriends(port)` once signed in, `GetFriends` on `FRIENDS_CHANGED`; `RequestFriend` (by ID) or `AnswerFriendRequest`, `RemoveFriend`, `MuteUser`, one change at a time for each user, each ended by `FRIENDS_REQUEST_DONE`; `RequestFriendByGamertag` (needs the list watched) runs beside them, one at a time, and ends within 60 s with `GAMERTAG_REQUEST_DONE` and `GetGamertagRequestResult`; `SetUserState` with the session, then `InviteFriends`; the invited user reads the friend's `session` before `AnswerInvite`, then `StartFindSession`; `TakeAcceptedInvite` once at start-up for an invitation accepted in another title; the lists are files on the hard disk, written by the next `live::Update` | [`docs/live.md`](../docs/live.md), `samples/live/live_friends` |
+| Xbox Live leaderboards | `<xodk/live/statistics.hpp>`, with `SignInOptions::statistics`: `StartWriteStatistics` (the rating is the value numbered `STATISTIC_RATING`), `StartReadStatistics` and `StartReadLeaderboard` into a buffer of the title's (`GetStatisticsReplyBytes`, `GetLeaderboardReplyBytes`), read in place with `GetReadStatistic`, `GetLeaderboardRow` and `GetLeaderboardStatistic`; one request at a time, each ended by `STATISTICS_DONE` | [`docs/live.md`](../docs/live.md), `samples/live/live_friends` |
 
 ## Porting existing code
 
@@ -279,6 +283,9 @@ Each sample in [`samples/`](../samples/README.md) is a complete title with a REA
 | typing addresses, URLs, numbers and logins; a TrueType font in every widget | `ui/ui_network`, `ui/ui_fonts` |
 | menus in the title's own look: its own surfaces, a bitmap font, animated fills | `ui/ui_skin` |
 | networking | `network/https_client`, `http_server`, `lan` |
+| signing in to Xbox Live | `live/live_sign_in` |
+| hosting or joining an Xbox Live session, sockets between consoles | `live/live_session` |
+| a friends list with states, requests and invitations; a leaderboard | `live/live_friends` |
 
 ## Licences
 

@@ -3,7 +3,8 @@
 #     make -C tests/crypto_host        builds build/tests/crypto_host/crypto_host and runs it
 # It compiles the sources with the host's clang and clang++ (LLVM 21 from XODK_LLVM, as make/toolchain.mk finds it), with
 # Mbed TLS's hashes under XODK's configuration and the public headers under the paths the SDK ships them at, and prints
-# a PASS or FAIL line per check; the run fails when one fails. Python 3 gives the file digest to compare with, and the
+# a PASS or FAIL line per check; the run fails when one fails. The linker routes malloc and calloc through the test's
+# counters (--wrap), for the checks that a function takes no memory from the heap. Python 3 gives the file digest to compare with, and the
 # openssl command the RSA keys, the signatures to verify and the decryption of what RSA encrypted.
 
 XODK := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
@@ -46,7 +47,7 @@ $(BUILD)/c/%.o: $(MBEDTLS)/library/%.c $(lastword $(MAKEFILE_LIST))
 	$(HOST_CC) -std=gnu11 -O1 -g -w -ffunction-sections $(MBEDTLS_FLAGS) -I$(MBEDTLS)/library -c $< -o $@
 
 $(BUILD)/crypto_host: $(SOURCES) $(HEADERS) $(PRIVATE_HEADERS) $(MBEDTLS_OBJECTS) $(BUILD)/include.stamp $(lastword $(MAKEFILE_LIST))
-	$(HOST_CXX) -std=c++23 $(FLAGS) $(SOURCES) $(MBEDTLS_OBJECTS) -Wl,--gc-sections -o $@
+	$(HOST_CXX) -std=c++23 $(FLAGS) $(SOURCES) $(MBEDTLS_OBJECTS) -Wl,--gc-sections -Wl,--wrap=malloc -Wl,--wrap=calloc -o $@
 
 run: $(BUILD)/crypto_host
 	timeout 300 $(BUILD)/crypto_host

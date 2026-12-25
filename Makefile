@@ -44,6 +44,8 @@ include $(XODK)/src/input/input.mk
 include $(XODK)/src/ui/ui.mk
 include $(XODK)/src/crypto/crypto.mk
 include $(XODK)/src/network/network.mk
+include $(XODK)/src/online/online.mk
+include $(XODK)/src/live/live.mk
 include $(XODK)/src/audio/audio.mk
 include $(XODK)/src/math/math.mk
 include $(XODK)/src/media/media.mk

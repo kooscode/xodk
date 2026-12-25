@@ -62,6 +62,7 @@ int main()
 - Assets: copy or symlink them into `build/xbox/`, or list them in `XODK_DISC_FILES`.
 - Textures: list pictures in `XODK_TEXTURES` and the build compresses them into DDS files ([OpenGL](docs/opengl.md#dds-files)).
 - `XODK_TITLE_ID` is the title's own ID, used for its saves ([system](docs/system.md)).
+- `XODK_TITLE_VERSION` is the title's version in its XBE, which an online service is told at sign-in ([Xbox Live](docs/live.md)).
 - Every setting (data files, C++ exceptions, extra flags and libraries) is listed at the top of `xodk.mk`.
 - Reproducible builds: with [`SOURCE_DATE_EPOCH`](https://reproducible-builds.org/specs/source-date-epoch/) set, the XBE and the disc image
   carry that time, not the build's, so two builds of the same sources are byte-identical.
@@ -72,7 +73,7 @@ int main()
 xodk/
   xodk.mk         the one file a title's Makefile includes
   include/
-    xodk.hpp      the whole C++23 API: xodk::runtime, console, title, debug, graphics, audio, input, network, math, media
+    xodk.hpp      the whole C++23 API: xodk::runtime, console, title, debug, graphics, audio, input, network, live, math, media
     xodk.h        the same features for C: xodk_<area>_<verb>
     xodk/         one folder per area (include a single area's header if you prefer)
     SDL3/  GL/  GLES/  KHR/    SDL3 (with SDL_image, SDL_ttf, SDL_mixer, SDL_net), OpenGL 1.5, OpenGL ES 1.1
@@ -126,6 +127,10 @@ Every area follows one pattern:
 | crypto | `xodk/crypto/rsa.hpp` | RSA with a public key (DER, PEM or modulus and exponent): OAEP and PKCS #1 v1.5 encryption, PKCS #1 v1.5 and PSS signature verification |
 | files | `xodk/runtime/files/`: `safe_save`, `ini`, `json`, `zip` | files saved so a power cut never leaves half of one; INI settings files edited without disturbing hand edits; JSON documents; zip archives ([files](docs/files.md)) |
 | network | `xodk/network/`: `network`, `sockets`, `tls`, `settings`, `nic`; `<sys/socket.h>`, `<netdb.h>`, `<winsock2.h>`, ... | DHCP or the console's settings, TCP/UDP, DNS, POSIX and Winsock sockets, TLS 1.2/1.3, HTTPS, downloads ([networking](docs/networking.md)) |
+| Xbox Live | `xodk/live/live.hpp` | signing the console's stored users in to the online service the console's network settings lead to, guests and pass codes included; the stored users with the one that signed in last first; each user's rights and the service's flag on an account; a user's state as friends see it; the NAT type; events ([Xbox Live](docs/live.md)) |
+| Xbox Live sessions | `xodk/live/sessions.hpp` | hosting a session with the matchmaking service (create, update, delete, slots and attributes); searching by a query or a session's ID; a session's key; a secure address `0.x.y.z` for each console of a session, which UDP and TCP sockets take like any other; connect status and events; the service's limit on what the title sends to other consoles; quality of service: a host's listener and lookups of hosts ([Xbox Live](docs/live.md)) |
+| Xbox Live friends | `xodk/live/friends.hpp` | a user's friends list with each friend's state, title and session, kept current while watched; requests sent by ID or by gamertag, answered and taken back; invitations to a session sent, taken back and answered, and the invitation accepted in another title; notifications; the mute list ([Xbox Live](docs/live.md)) |
+| Xbox Live leaderboards | `xodk/live/statistics.hpp` | users' ratings and numbered values written and read; a board's pages by rank or from a user's entry; an entry reset ([Xbox Live](docs/live.md)) |
 | media | `xodk/media/video.hpp` | MPEG-1/2 `.mpg` files played full screen with sound, or decoded frame by frame with their sound, into OpenGL textures too ([media](docs/media.md)) |
 | OpenGL 1.5 | `GL/gl.h`, `GL/glext.h`, `xodk/graphics/gl.hpp`, `xodk/graphics/gl/`: `text`, `frame_statistics`, `transitions` | fixed function, vertex programs, register combiners, texture shaders, FBOs, shadow maps, multisampling, occlusion and timer queries; text on screen; frame statistics; screen transitions ([OpenGL](docs/opengl.md)) |
 | OpenGL ES 1.1 | `GLES/gl.h` | on the same core as OpenGL 1.5, started with `glContextInit` |
@@ -156,6 +161,7 @@ and exceptions when the Makefile sets `XODK_EXCEPTIONS := yes` ([porting](docs/p
 | [`docs/audio.md`](docs/audio.md) | sound effects on a voice pool, stopping and restarting voices, gain staging; the DSP effects: I3DL2 reverb, effect chains, speaker mode, measured costs |
 | [`docs/files.md`](docs/files.md) | safe saves, INI and JSON settings files, zip archives |
 | [`docs/networking.md`](docs/networking.md) | POSIX and Winsock sockets, `xodk::network`, limits, TLS and HTTPS |
+| [`docs/live.md`](docs/live.md) | Xbox Live: what works today, which service a console signs in to, signing in, states and results, a user's state, the NAT type, sessions (hosting, searching, joining, what sockets do with a secure address, a lost console), friends, invitations, notifications, leaderboards, what Live costs, diagnostics |
 | [`docs/system.md`](docs/system.md) | drives, D:, saves the dashboard lists, memory units |
 | [`docs/media.md`](docs/media.md) | video files: formats, playback, seeking |
 | [`docs/profiler.md`](docs/profiler.md) | the profiler guide: the workflow, each feature with its sample, the findings table and the reference pages (capture options, report JSON, capture format, messages, overhead, internals) |

@@ -27,7 +27,8 @@ class Xbe : public Error
   public:
     // construct via Exe file object
     Xbe(class Exe *x_Exe, const char *x_szTitle, uint32 x_titleId, bool x_bRetail,
-        const std::vector<uint08> *logo = nullptr, const char *x_szDebugPath = nullptr, bool x_bLimit64MB = true);
+        const std::vector<uint08> *logo = nullptr, const char *x_szDebugPath = nullptr, bool x_bLimit64MB = true,
+        uint32 x_titleVersion = 0);
 
     // deconstructor
     ~Xbe();

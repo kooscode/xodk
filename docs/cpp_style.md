@@ -39,7 +39,7 @@ yet is decided first and written in here, before the code.
 ## 2. Names
 
 ### 2.1 Namespaces
-- XODK's own code lives in a namespace per area and folder: `xodk::runtime`, `xodk::console`, `xodk::title`, `xodk::debug`, `xodk::graphics`, `xodk::audio`, `xodk::input`, `xodk::network`, `xodk::crypto`, `xodk::math`; a subfolder one
+- XODK's own code lives in a namespace per area and folder: `xodk::runtime`, `xodk::console`, `xodk::title`, `xodk::debug`, `xodk::graphics`, `xodk::audio`, `xodk::input`, `xodk::network`, `xodk::crypto`, `xodk::online`, `xodk::live`, `xodk::math`; a subfolder one
   level down: `src/graphics/gpu/` is `xodk::graphics::gpu`, `src/runtime/win32/` is `xodk::runtime::win32`, `src/runtime/c/` is
   `xodk::runtime::c`.
 - A domain folder that groups several modules adds a level the same way: `src/runtime/files/ini/` is `xodk::runtime::files::ini`.
@@ -92,7 +92,7 @@ These are interfaces other code is written against; XODK implements them under t
 
 The layout is in `README.md` ("The source tree"). The style behind it:
 
-- Code is grouped by what it does, by area (`runtime`, `console`, `title`, `debug`, `graphics`, `audio`, `input`, `network`, `crypto`, `math`, `media`), and a folder or file is named for that in plain words.
+- Code is grouped by what it does, by area (`runtime`, `console`, `title`, `debug`, `graphics`, `audio`, `input`, `network`, `crypto`, `online`, `live`, `math`, `media`), and a folder or file is named for that in plain words.
   New code goes in the folder of what it does; a file that does two jobs is split.
 - **Every header sits beside the code it declares**, public or private: `src/graphics/gpu/gpu.hpp` beside
   `src/graphics/gpu/*.cpp`, an area-wide one at the area's root (`src/network/sockets.hpp`). There is no `include/` folder at the root.

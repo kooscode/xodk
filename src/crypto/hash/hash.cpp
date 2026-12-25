@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
-// The hashes and HMAC of <xodk/crypto/hash.hpp> on Mbed TLS's (third_party/mbedtls/library/sha256.c, sha1.c, md5.c and
-// md.c), and their digests as hex text.
+// The hashes of <xodk/crypto/hash.hpp> on Mbed TLS's (third_party/mbedtls/library/sha256.c, sha1.c and md5.c), HMAC
+// (RFC 2104) built on them with its state held in place, and their digests as hex text.
 
 #include <xodk/crypto/hash.hpp>
 
+#include <algorithm>
 #include <cstdio>
-#include <mbedtls/md.h>
+#include <cstring>
 #include <mbedtls/md5.h>
+#include <mbedtls/platform_util.h>
 #include <mbedtls/sha1.h>
 #include <mbedtls/sha256.h>
 #include <new>
-#include <utility>
 
 namespace xodk::crypto::hash {
 
@@ -118,12 +119,76 @@ MD5Digest HashBytesMD5(std::span<const std::byte> data)
 
 namespace {
 
-// The HMAC of data under key over the hash type, into digest (the hash's size). The configuration has all three hashes,
-// so Mbed TLS finds the type and the call cannot fail.
-void ComputeHMAC(mbedtls_md_type_t type, std::span<const std::byte> key, std::span<const std::byte> data, std::byte *digest)
+// The longest digest of the three hashes.
+constexpr size_t MAXIMUM_DIGEST_BYTES = SHA256_DIGEST_BYTES;
+// What a key's bytes are combined with for the inner and the outer hash (RFC 2104 section 2).
+constexpr std::byte INNER_PAD{0x36};
+constexpr std::byte OUTER_PAD{0x5C};
+
+const unsigned char *BytesOf(std::span<const std::byte> data)
 {
-    mbedtls_md_hmac(mbedtls_md_info_from_type(type), reinterpret_cast<const unsigned char *>(key.data()), key.size(),
-                    reinterpret_cast<const unsigned char *>(data.data()), data.size(), reinterpret_cast<unsigned char *>(digest));
+    return reinterpret_cast<const unsigned char *>(data.data());
+}
+
+// One of the three hashes in a state of an HMACStream's size: started, fed and finished through Mbed TLS's functions
+// for the hash. A state is plain data, and a copy of one goes on from where the original was.
+void StartState(HMACHash hash, std::byte *state)
+{
+    static_assert(sizeof(mbedtls_sha256_context) <= 112 && alignof(mbedtls_sha256_context) <= 8);
+    static_assert(sizeof(mbedtls_sha1_context) <= 112 && alignof(mbedtls_sha1_context) <= 8);
+    static_assert(sizeof(mbedtls_md5_context) <= 112 && alignof(mbedtls_md5_context) <= 8);
+    switch (hash) {
+    case HMACHash::SHA256:
+        mbedtls_sha256_starts(new (state) mbedtls_sha256_context, 0);
+        break;
+    case HMACHash::SHA1:
+        mbedtls_sha1_starts(new (state) mbedtls_sha1_context);
+        break;
+    case HMACHash::MD5:
+        mbedtls_md5_starts(new (state) mbedtls_md5_context);
+        break;
+    }
+}
+
+void UpdateState(HMACHash hash, std::byte *state, std::span<const std::byte> data)
+{
+    switch (hash) {
+    case HMACHash::SHA256:
+        mbedtls_sha256_update(std::launder(reinterpret_cast<mbedtls_sha256_context *>(state)), BytesOf(data), data.size());
+        break;
+    case HMACHash::SHA1:
+        mbedtls_sha1_update(std::launder(reinterpret_cast<mbedtls_sha1_context *>(state)), BytesOf(data), data.size());
+        break;
+    case HMACHash::MD5:
+        mbedtls_md5_update(std::launder(reinterpret_cast<mbedtls_md5_context *>(state)), BytesOf(data), data.size());
+        break;
+    }
+}
+
+// The digest of what the state was fed, into digest (the hash's size).
+void FinishState(HMACHash hash, std::byte *state, std::byte *digest)
+{
+    auto *output = reinterpret_cast<unsigned char *>(digest);
+    switch (hash) {
+    case HMACHash::SHA256:
+        mbedtls_sha256_finish(std::launder(reinterpret_cast<mbedtls_sha256_context *>(state)), output);
+        break;
+    case HMACHash::SHA1:
+        mbedtls_sha1_finish(std::launder(reinterpret_cast<mbedtls_sha1_context *>(state)), output);
+        break;
+    case HMACHash::MD5:
+        mbedtls_md5_finish(std::launder(reinterpret_cast<mbedtls_md5_context *>(state)), output);
+        break;
+    }
+}
+
+// The HMAC of data under key over hash, into digest (the hash's size).
+void ComputeHMAC(HMACHash hash, std::span<const std::byte> key, std::span<const std::byte> data, std::byte *digest)
+{
+    HMACStream stream(hash, key);
+    stream.AddBytes(data);
+    // The digest is the hash's size, which the stream never refuses.
+    static_cast<void>(stream.FinishDigest(std::span(digest, GetDigestBytes(hash))));
 }
 
 }  // namespace
@@ -131,94 +196,91 @@ void ComputeHMAC(mbedtls_md_type_t type, std::span<const std::byte> key, std::sp
 SHA256Digest ComputeHMACSHA256(std::span<const std::byte> key, std::span<const std::byte> data)
 {
     SHA256Digest digest;
-    ComputeHMAC(MBEDTLS_MD_SHA256, key, data, digest.data());
+    ComputeHMAC(HMACHash::SHA256, key, data, digest.data());
     return digest;
 }
 
 SHA1Digest ComputeHMACSHA1(std::span<const std::byte> key, std::span<const std::byte> data)
 {
     SHA1Digest digest;
-    ComputeHMAC(MBEDTLS_MD_SHA1, key, data, digest.data());
+    ComputeHMAC(HMACHash::SHA1, key, data, digest.data());
     return digest;
 }
 
 MD5Digest ComputeHMACMD5(std::span<const std::byte> key, std::span<const std::byte> data)
 {
     MD5Digest digest;
-    ComputeHMAC(MBEDTLS_MD_MD5, key, data, digest.data());
+    ComputeHMAC(HMACHash::MD5, key, data, digest.data());
     return digest;
 }
-
-namespace {
-
-mbedtls_md_type_t TypeOf(HMACHash hash)
-{
-    switch (hash) {
-    case HMACHash::SHA1:
-        return MBEDTLS_MD_SHA1;
-    case HMACHash::MD5:
-        return MBEDTLS_MD_MD5;
-    case HMACHash::SHA256:
-        break;
-    }
-    return MBEDTLS_MD_SHA256;
-}
-
-}  // namespace
 
 size_t GetDigestBytes(HMACHash hash)
 {
     return hash == HMACHash::SHA256 ? SHA256_DIGEST_BYTES : hash == HMACHash::SHA1 ? SHA1_DIGEST_BYTES : MD5_DIGEST_BYTES;
 }
 
+// A key longer than a block is hashed first; the key, padded with zero bytes to a block, is combined with the inner
+// pad and hashed into the state every message starts from, and with the outer pad for the hash that ends each one.
 HMACStream::HMACStream(HMACHash hash, std::span<const std::byte> key) : hash(hash)
 {
-    auto *started = new (std::nothrow) mbedtls_md_context_t;
-    if (started == nullptr)
-        return;
-    mbedtls_md_init(started);
-    if (mbedtls_md_setup(started, mbedtls_md_info_from_type(TypeOf(hash)), 1) != 0 ||
-        mbedtls_md_hmac_starts(started, reinterpret_cast<const unsigned char *>(key.data()), key.size()) != 0) {
-        mbedtls_md_free(started);
-        delete started;
-        return;
+    std::array<std::byte, BLOCK_BYTES> block{};
+    if (key.size() > BLOCK_BYTES) {
+        StartState(hash, runningState.data());
+        UpdateState(hash, runningState.data(), key);
+        FinishState(hash, runningState.data(), block.data());
+    } else {
+        std::copy(key.begin(), key.end(), block.begin());
     }
-    context = started;
+    std::array<std::byte, BLOCK_BYTES> innerPad;
+    for (size_t index = 0; index < BLOCK_BYTES; index++) {
+        innerPad[index] = block[index] ^ INNER_PAD;
+        outerPad[index] = block[index] ^ OUTER_PAD;
+    }
+    StartState(hash, keyedState.data());
+    UpdateState(hash, keyedState.data(), innerPad);
+    runningState = keyedState;
+    mbedtls_platform_zeroize(block.data(), block.size());
+    mbedtls_platform_zeroize(innerPad.data(), innerPad.size());
 }
 
+// What the key hashed to does not stay in memory.
 HMACStream::~HMACStream()
 {
-    if (context == nullptr)
-        return;
-    mbedtls_md_free(static_cast<mbedtls_md_context_t *>(context));
-    delete static_cast<mbedtls_md_context_t *>(context);
+    mbedtls_platform_zeroize(keyedState.data(), keyedState.size());
+    mbedtls_platform_zeroize(runningState.data(), runningState.size());
+    mbedtls_platform_zeroize(outerPad.data(), outerPad.size());
 }
 
-HMACStream::HMACStream(HMACStream &&other) noexcept : context(other.context), hash(other.hash)
-{
-    other.context = nullptr;
-}
+HMACStream::HMACStream(HMACStream &&other) noexcept
+    : hash(other.hash), keyedState(other.keyedState), runningState(other.runningState), outerPad(other.outerPad) {}
 
 HMACStream &HMACStream::operator=(HMACStream &&other) noexcept
 {
-    std::swap(context, other.context);
-    std::swap(hash, other.hash);
+    hash = other.hash;
+    keyedState = other.keyedState;
+    runningState = other.runningState;
+    outerPad = other.outerPad;
     return *this;
 }
 
 void HMACStream::AddBytes(std::span<const std::byte> data)
 {
-    if (context != nullptr)
-        mbedtls_md_hmac_update(static_cast<mbedtls_md_context_t *>(context), reinterpret_cast<const unsigned char *>(data.data()), data.size());
+    UpdateState(hash, runningState.data(), data);
 }
 
 bool HMACStream::FinishDigest(std::span<std::byte> digest)
 {
-    if (context == nullptr || digest.size() < GetDigestBytes(hash))
+    size_t digestBytes = GetDigestBytes(hash);
+    if (digest.size() < digestBytes)
         return false;
-    auto *running = static_cast<mbedtls_md_context_t *>(context);
-    mbedtls_md_hmac_finish(running, reinterpret_cast<unsigned char *>(digest.data()));
-    mbedtls_md_hmac_reset(running);
+    std::array<std::byte, MAXIMUM_DIGEST_BYTES> inner;
+    FinishState(hash, runningState.data(), inner.data());
+    // The outer hash: the outer pad, then the inner hash's digest. The running state then starts the next message.
+    StartState(hash, runningState.data());
+    UpdateState(hash, runningState.data(), outerPad);
+    UpdateState(hash, runningState.data(), std::span(inner).first(digestBytes));
+    FinishState(hash, runningState.data(), digest.data());
+    runningState = keyedState;
     return true;
 }
 

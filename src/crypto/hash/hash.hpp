@@ -104,7 +104,8 @@ enum class HMACHash : uint8_t {
 [[nodiscard]] size_t GetDigestBytes(HMACHash hash);
 
 // An HMAC fed in pieces: AddBytes as the data arrives, then FinishDigest; after it the stream starts over under the
-// same key. Moves, does not copy.
+// same key. It holds its state in place and takes no memory from the heap, so one may be made for every packet. Moves
+// and does not copy: it holds what the key hashes to.
 class HMACStream {
 public:
     HMACStream(HMACHash hash, std::span<const std::byte> key);
@@ -117,13 +118,21 @@ public:
     void AddBytes(std::span<const std::byte> data);
 
     // Writes the HMAC of everything added since the start (or the last FinishDigest) into digest, which holds at least
-    // GetDigestBytes of the stream's hash; false, writing nothing, when it is shorter or the stream has no memory.
+    // GetDigestBytes of the stream's hash; false, writing nothing, when it is shorter.
     [[nodiscard]] bool FinishDigest(std::span<std::byte> digest);
 
 private:
-    // Mbed TLS's context (hash.cpp); null when there was no memory for it.
-    void *context = nullptr;
+    // One of Mbed TLS's hash states (the largest is SHA-256's: a 64-byte block, the counts and the SHA-224 flag), held
+    // here so the header needs none of Mbed TLS's; hash.cpp checks that each fits.
+    static constexpr size_t STATE_BYTES = 112;
+    // The block all three hashes work in, which the key is padded to.
+    static constexpr size_t BLOCK_BYTES = 64;
+    using State = std::array<std::byte, STATE_BYTES>;
+
     HMACHash hash;
+    alignas(8) State keyedState;                   // the hash after the key's inner pad: where every message starts
+    alignas(8) State runningState;                 // the hash of the inner pad and the message so far
+    std::array<std::byte, BLOCK_BYTES> outerPad;   // the key's outer pad
 };
 
 // --- Digests as text

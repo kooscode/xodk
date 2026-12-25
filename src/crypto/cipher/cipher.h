@@ -32,6 +32,9 @@ bool xodk_cipher_encrypt_blocks(xodk_cipher_block_cipher cipher, const void *key
 bool xodk_cipher_decrypt_blocks(xodk_cipher_block_cipher cipher, const void *key, size_t key_size, const void *start, const void *input,
                                 size_t size, void *output);
 
+// Sets DES odd parity on each of the size bytes of key: the lowest bit makes the byte's count of one bits odd.
+void xodk_cipher_set_des_odd_parity(void *key, size_t size);
+
 // --- RC4
 
 // An RC4 key stream from a key of 1 to 256 bytes; null when there is no memory. Free it with xodk_cipher_rc4_destroy.

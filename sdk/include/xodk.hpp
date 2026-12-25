@@ -27,6 +27,10 @@
 #include <xodk/input/gamepad.hpp>
 #include <xodk/input/usb.hpp>
 #include <xodk/input/xid.hpp>
+#include <xodk/live/friends.hpp>
+#include <xodk/live/live.hpp>
+#include <xodk/live/sessions.hpp>
+#include <xodk/live/statistics.hpp>
 #include <xodk/math/math.hpp>
 #include <xodk/media/video.hpp>
 #include <xodk/network/network.hpp>

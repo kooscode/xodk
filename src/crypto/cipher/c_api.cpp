@@ -41,6 +41,11 @@ extern "C" bool xodk_cipher_decrypt_blocks(xodk_cipher_block_cipher cipher, cons
                                  BytesOf(input, size), std::span(static_cast<std::byte *>(output), size));
 }
 
+extern "C" void xodk_cipher_set_des_odd_parity(void *key, size_t size)
+{
+    cipher::SetDESOddParity(std::span(static_cast<std::byte *>(key), key != nullptr ? size : 0));
+}
+
 extern "C" xodk_cipher_rc4 *xodk_cipher_rc4_create(const void *key, size_t key_size)
 {
     return new (std::nothrow) xodk_cipher_rc4(BytesOf(key, key_size));

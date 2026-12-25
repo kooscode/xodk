@@ -17,6 +17,9 @@
 #
 #     XODK_TITLE_ID := XO-001                 the title ID (two letters and a number, or eight hex digits), which names the
 #                                             title's saves folder E:\UDATA\<ID> (<xodk/console/saves.hpp>); FFFF0002 if unset
+#     XODK_TITLE_VERSION := 3                 the title's version in its certificate, a 32-bit number (decimal, or
+#                                             hexadecimal as 0x00010002), which an online service is told with the title
+#                                             ID when the title signs in (<xodk/live/live.hpp>); 0 if unset
 #     XODK_DISC_FILES := assets music.ogg       files and folders (relative to the Makefile) copied into build/xbox/; files
 #                                             inside the folders may have spaces in their names, the names listed here not
 #     XODK_TEXTURES := art/wall.png art/sky.jpg  pictures (PNG, JPEG, BMP, TGA, relative to the Makefile, sides powers of two)
@@ -215,10 +218,10 @@ $(BUILD)/main.exe: $(TITLE_OBJECTS) $(XODK_LINKED) $(XODK_LIBRARIES_EXTRA) $(XOD
 	    || { rm -f $@; exit 1; }
 	$(QUIET)$(XODK_PYTHON) -I $(XODK_HOST_TOOLS)/compact_unwind_tables.py $@ || { rm -f $@; exit 1; }
 
-# What cxbe writes into the XBE besides the image (the title, its ID, the memory limit), kept in a file rewritten only
-# when one of them changes, so that changing XODK_TITLE_ID alone builds the XBE again.
+# What cxbe writes into the XBE besides the image (the title, its ID, its version, the memory limit), kept in a file
+# rewritten only when one of them changes, so that changing XODK_TITLE_ID alone builds the XBE again.
 XBE_SETTINGS := $(BUILD)/xbe_settings
-$(shell mkdir -p '$(BUILD)' && printf '%s\n' $(XODK_TITLE_WORD) '$(XODK_TITLE_ID)' '$(XODK_MEMORY_128MB)' > '$(XBE_SETTINGS).new' \
+$(shell mkdir -p '$(BUILD)' && printf '%s\n' $(XODK_TITLE_WORD) '$(XODK_TITLE_ID)' '$(XODK_MEMORY_128MB)' '$(XODK_TITLE_VERSION)' > '$(XBE_SETTINGS).new' \
     && { cmp -s '$(XBE_SETTINGS).new' '$(XBE_SETTINGS)' && rm -f '$(XBE_SETTINGS).new' || mv -f '$(XBE_SETTINGS).new' '$(XBE_SETTINGS)'; })
 
 # The XBE carries no debug information: it is built from a copy of the image without it. A title without its own ID
@@ -230,6 +233,7 @@ $(XBOX_DIR)/default.xbe: $(BUILD)/main.exe $(CXBE) $(XBE_SETTINGS) $(XODK_SDK_ID
 	    "set XODK_TITLE_ID := XX-NNN (two letters and a number) or eight hex digits before including xodk.mk" >&2)
 	$(QUIET)$(OBJCOPY) --strip-debug $< $(BUILD)/main_stripped.exe
 	$(QUIET)$(CXBE) -OUT:$@ -TITLE:$(XODK_TITLE_WORD) $(if $(XODK_TITLE_ID),-TITLEID:'$(XODK_TITLE_ID)') \
+	    $(if $(XODK_TITLE_VERSION),-TITLEVERSION:'$(XODK_TITLE_VERSION)') \
 	    $(if $(filter yes,$(XODK_MEMORY_128MB)),-LIMIT64MB:no) $(BUILD)/main_stripped.exe >/dev/null
 
 # Mozilla's certificate authorities, a data file of their own licence (MPL-2.0) beside the title's code.

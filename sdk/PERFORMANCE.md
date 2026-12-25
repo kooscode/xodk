@@ -715,6 +715,20 @@ Measured with XODK's own start-up on OXOS (xemu; the kernel and the image differ
 - **About a megabyte each** in a 720p title: a third 16-bit colour buffer (1.76 MB), a 1 MB staging ring against 512 KB,
   one map's DXT5 normal maps, a small GPU allocation when the GPU heap is full (a whole new region), four AI players'
   data loaded during the map load (spawn them after it).
+- **Xbox Live** takes 180 KB at the first `live::StartSignIn` and keeps it until `live::Shutdown`: 18 KB for the
+  sign-in, 45 KB for the presence client, 36 KB for 30 console connections and their waiting packets, 64 KB for the
+  quality listeners and lookups, 8 KB for the statistics client and its request buffer, the rest for the matchmaking
+  clients and their request buffers. A user's friends list takes 22 KB more from the user's first friends call on. A
+  search's, a read's and a leaderboard page's reply live in the title's own buffer. It starts no thread, and
+  `live::Update` and the packets between consoles allocate nothing, with a watched friends list as well (counted on
+  the build machine; the sizes are the console build's). The friends list and the mute list are files on the hard
+  disk: a sign-in reads them (136 KB), and a list that changed is written by the `live::Update` after
+  `StopWatchingFriends`, a mute or a sign-in that fetched a new list, which costs that one frame the write and up to
+  110 KB of heap for its length.
+  Live calls hold the network's lock, which the network's thread needs for every packet: in a sign-in of one user
+  the longest hold was 0.32 ms on a 1.6 and 0.31 ms on a 1.4, 0.24 ms with cached tickets, and the network's thread
+  waited at most 2 µs for the lock (`GetDiagnostics`: `longestLockHoldMicroseconds`,
+  `longestNetworkWaitMicroseconds`); the sign-in took 0.13 to 0.22 s against a service on the local network.
 - **Threads:** each costs its stack for as long as it lives. Join or reuse workers instead of keeping idle ones, and give
   a thread that needs a big stack its own size (`SDL_CreateThreadWithStackSize`) instead of raising every thread's.
 - **Unwind tables** are kept for code built with exceptions: Kodi's C++ carries 2.1 MB of `.eh_frame`. Code that throws

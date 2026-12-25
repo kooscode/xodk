@@ -19,7 +19,14 @@ POSIX and Windows code builds without changes.
   `SO_ERROR`, `TCP_NODELAY`, `TCP_KEEPIDLE`/`KEEPINTVL`/`KEEPCNT`, `IP_TTL`.
 - A socket is a descriptor in the same table as files: `close`, `read`, `write`, `fcntl(F_SETFL, O_NONBLOCK)`,
   `ioctl(FIONBIO)`, `ioctl(FIONREAD)` and `fstat` work on it. `SOCK_NONBLOCK` in `socket`'s type works too.
-- errno has the usual names (`EWOULDBLOCK`, `EINPROGRESS`, `ECONNREFUSED`, ...).
+- errno has the usual names (`EWOULDBLOCK`, `EINPROGRESS`, `ECONNREFUSED`, ...). A waiting `send` or `recv` whose
+  time-out (`SO_SNDTIMEO`, `SO_RCVTIMEO`) runs out ends with `EWOULDBLOCK`, as POSIX has it; only on a socket
+  connected to another console's secure address ([Xbox Live](live.md)) it ends with `ETIMEDOUT` (`WSAETIMEDOUT`), as
+  the console's own network stack answers there. Every `send` on a connection the other end reset answers
+  `ECONNRESET`, not only the first. `getsockname` on a socket that was never bound succeeds with no address and
+  port 0, as POSIX has it, where the console's own stack answers `WSAEINVAL`.
+- 127.0.0.1 is an interface of its own: what a title sends there comes back from 127.0.0.1, with a cable or without
+  one. What it sends to the console's own network address comes back from that address.
 - `select` and `poll` treat files and the console as always ready.
 
 ## Winsock

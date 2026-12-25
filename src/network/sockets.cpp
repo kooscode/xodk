@@ -11,6 +11,7 @@
 #include <cstring>
 #include <xodk/network/sockets.hpp>
 #include <xodk/network/tls.hpp>
+#include "network/stack_thread.h"
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -239,6 +240,9 @@ Result Accept(TcpListener &listener, TcpConnection &connection, Endpoint *peer, 
 // outcome and makes the socket blocking again.
 Result Connect(TcpConnection &connection, Endpoint remote, std::chrono::milliseconds timeout)
 {
+    // An address behind a carried interface that its carrier has no destination for: nothing is sent.
+    if (IsCarriedAddressUnreachable(remote.address))
+        return Result::UNREACHABLE;
     Result opened = OpenSocket(connection, SOCK_STREAM);
     if (opened != Result::SUCCESS)
         return opened;

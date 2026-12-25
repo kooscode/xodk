@@ -10,6 +10,8 @@
 #include <cerrno>
 #include <cstring>
 #include <new>
+#include "network/socket_api/transfer_errors.h"
+#include "network/stack_thread.h"
 
 // lwIP's socket header defines macros with the standard names; it comes after every other header.
 #include <lwip/netdb.h>
@@ -44,6 +46,23 @@ bool StackFlagsOf(TransferFlags flags, int *stackFlags)
         return false;
     }
     *stackFlags = (flags.peek ? MSG_PEEK : 0) | (flags.waitForAll ? MSG_WAITALL : 0) | (flags.dontWait ? MSG_DONTWAIT : 0);
+    return true;
+}
+
+// True (errno EMSGSIZE) for a datagram socket's send of more bytes than the interface behind remote carries in one
+// datagram: lwIP would split it into fragments, which such an interface does not carry. The socket's kind is asked
+// only for a length over the limit, so a send that fits costs one comparison.
+bool ExceedsDatagramLimit(int socket, uint32_t remoteAddress, size_t length)
+{
+    Ipv4Address remote;
+    std::memcpy(remote.octets.data(), &remoteAddress, remote.octets.size());
+    if (length <= GetDatagramLimit(remote))
+        return false;
+    int type = 0;
+    socklen_t typeLength = sizeof(type);
+    if (lwip_getsockopt(socket, SOL_SOCKET, SO_TYPE, &type, &typeLength) != 0 || type != SOCK_DGRAM)
+        return false;
+    errno = EMSGSIZE;
     return true;
 }
 
@@ -97,6 +116,34 @@ StackOptionName StackOptionOf(SocketOption option)
 constexpr int MILLISECONDS_PER_SECOND = 1000;
 constexpr int MICROSECONDS_PER_MILLISECOND = 1000;
 
+// What is noted about each socket between its calls (transfer_errors.h), by lwIP's socket number. One socket is used
+// by one thread at a time, so its entry needs no lock.
+std::array<SocketNote, MEMP_NUM_NETCONN> socketNotes{};
+
+// The note of a socket; null for a number that is no socket's.
+SocketNote *FindNote(int socket)
+{
+    if (socket < LWIP_SOCKET_OFFSET || static_cast<size_t>(socket - LWIP_SOCKET_OFFSET) >= socketNotes.size())
+        return nullptr;
+    return &socketNotes[static_cast<size_t>(socket - LWIP_SOCKET_OFFSET)];
+}
+
+// Starts the note of a socket whose number is used anew.
+void BeginNote(int socket, bool isStream, bool isCarried, bool isEstablished)
+{
+    SocketNote *note = FindNote(socket);
+    if (note != nullptr)
+        *note = SocketNote{.isStream = isStream, .isCarried = isCarried, .wasEstablished = isEstablished};
+}
+
+// True for an address that leaves through the carried interface: another console's secure address.
+bool IsCarriedAddress(uint32_t address)
+{
+    Ipv4Address remote;
+    std::memcpy(remote.octets.data(), &address, remote.octets.size());
+    return GetDatagramLimit(remote) != SIZE_MAX;
+}
+
 }  // namespace
 
 // --- Sockets
@@ -104,7 +151,9 @@ constexpr int MICROSECONDS_PER_MILLISECOND = 1000;
 int OpenStackSocket(SocketType type, int protocol)
 {
     int stackType = type == SocketType::STREAM ? SOCK_STREAM : type == SocketType::DATAGRAM ? SOCK_DGRAM : SOCK_RAW;
-    return lwip_socket(AF_INET, stackType, protocol);
+    int socket = lwip_socket(AF_INET, stackType, protocol);
+    BeginNote(socket, type == SocketType::STREAM, false, false);
+    return socket;
 }
 
 int CloseStackSocket(int socket)
@@ -128,15 +177,32 @@ int AcceptOnStackSocket(int socket, Ipv4Endpoint *peer)
     sockaddr_in address{};
     socklen_t length = sizeof(address);
     int accepted = lwip_accept(socket, reinterpret_cast<sockaddr *>(&address), &length);
+    BeginNote(accepted, true, accepted >= 0 && IsCarriedAddress(address.sin_addr.s_addr), true);
     if (accepted >= 0 && peer != nullptr)
         *peer = EndpointOf(address);
     return accepted;
 }
 
+// An address behind an interface whose carrier has no destination for it (a console that is gone) has no route:
+// the connect fails at once, for a stream and a datagram socket alike, and nothing is sent. lwIP by itself would send
+// a stream's SYN, be refused the route and end the connect as one the other end reset.
 int ConnectStackSocket(int socket, Ipv4Endpoint remote)
 {
+    Ipv4Address remoteAddress;
+    std::memcpy(remoteAddress.octets.data(), &remote.address, remoteAddress.octets.size());
+    if (IsCarriedAddressUnreachable(remoteAddress)) {
+        errno = EHOSTUNREACH;
+        return -1;
+    }
     sockaddr_in address = SocketAddressOf(remote);
-    return lwip_connect(socket, reinterpret_cast<const sockaddr *>(&address), sizeof(address));
+    int connected = lwip_connect(socket, reinterpret_cast<const sockaddr *>(&address), sizeof(address));
+    // A connect that does not wait is known as made by its first transfer.
+    SocketNote *note = FindNote(socket);
+    if (note != nullptr) {
+        note->isCarried = IsCarriedAddress(remote.address);
+        note->wasEstablished = note->isStream && connected == 0;
+    }
+    return connected;
 }
 
 int ShutdownStackSocket(int socket, bool stopReceiving, bool stopSending)
@@ -145,6 +211,8 @@ int ShutdownStackSocket(int socket, bool stopReceiving, bool stopSending)
     return lwip_shutdown(socket, how);
 }
 
+// A socket that sends through a carried interface has that interface's own address as its local address, which is no
+// address of the console's: it is reported as no particular address, as a socket's is before it connects.
 int GetStackSocketAddress(int socket, Ipv4Endpoint *local)
 {
     sockaddr_in address{};
@@ -152,6 +220,10 @@ int GetStackSocketAddress(int socket, Ipv4Endpoint *local)
     if (lwip_getsockname(socket, reinterpret_cast<sockaddr *>(&address), &length) != 0)
         return -1;
     *local = EndpointOf(address);
+    Ipv4Address localAddress;
+    std::memcpy(localAddress.octets.data(), &local->address, localAddress.octets.size());
+    if (IsCarriedInterfaceAddress(localAddress))
+        local->address = 0;
     return 0;
 }
 
@@ -178,12 +250,66 @@ int GetStackSocketReadableBytes(int socket, int *count)
 
 // --- Transfers
 
+namespace {
+
+// The result of a send or a receive as a title gets it (transfer_errors.h). Whether the call was one that waits is
+// asked of lwIP only for a time-out on a socket connected to a secure address.
+ssize_t ReportTransfer(int socket, TransferKind kind, ssize_t count, TransferFlags flags)
+{
+    SocketNote *note = FindNote(socket);
+    if (note == nullptr)
+        return count;
+    TransferEnd end{.kind = kind, .count = static_cast<long>(count), .error = count < 0 ? errno : 0};
+    if (count < 0 && errno == EWOULDBLOCK && note->isCarried)
+        end.waited = !flags.dontWait && (lwip_fcntl(socket, F_GETFL, 0) & O_NONBLOCK) == 0;
+    int error = ReportTransfer(note, end);
+    if (error == 0)
+        return count;
+    errno = error;
+    return -1;
+}
+
+// True (errno set) for an established stream to a secure address that has failed since its last transfer, or that
+// timed out before: its receive reports the failure at once, and the bytes that arrived before it are not handed
+// out. Reading the socket's pending error takes it off the socket; the note keeps it for the later calls.
+bool HasFailedBeforeReceive(int socket)
+{
+    SocketNote *note = FindNote(socket);
+    if (note == nullptr)
+        return false;
+    if (note->failure == StreamFailure::TIMED_OUT) {
+        errno = ETIMEDOUT;
+        return true;
+    }
+    if (!ChecksPendingError(*note))
+        return false;
+    int pending = 0;
+    socklen_t pendingLength = sizeof(pending);
+    if (lwip_getsockopt(socket, SOL_SOCKET, SO_ERROR, &pending, &pendingLength) != 0)
+        return false;
+    int error = ReportPendingError(note, pending);
+    if (error == 0)
+        return false;
+    errno = error;
+    return true;
+}
+
+}  // namespace
+
 ssize_t SendOnStackSocket(int socket, const void *data, size_t length, TransferFlags flags)
 {
     int stackFlags = 0;
     if (!StackFlagsOf(flags, &stackFlags))
         return -1;
-    return lwip_send(socket, data, length, stackFlags);
+    // A connected datagram socket's send is held to its peer's limit; the peer is asked only for a length over it.
+    if (length > GetCarriedDatagramLimit()) {
+        sockaddr_in peer{};
+        socklen_t peerLength = sizeof(peer);
+        if (lwip_getpeername(socket, reinterpret_cast<sockaddr *>(&peer), &peerLength) == 0 &&
+            ExceedsDatagramLimit(socket, peer.sin_addr.s_addr, length))
+            return -1;
+    }
+    return ReportTransfer(socket, TransferKind::SEND, lwip_send(socket, data, length, stackFlags), flags);
 }
 
 ssize_t ReceiveOnStackSocket(int socket, void *buffer, size_t length, TransferFlags flags)
@@ -191,7 +317,9 @@ ssize_t ReceiveOnStackSocket(int socket, void *buffer, size_t length, TransferFl
     int stackFlags = 0;
     if (!StackFlagsOf(flags, &stackFlags))
         return -1;
-    return lwip_recv(socket, buffer, length, stackFlags);
+    if (HasFailedBeforeReceive(socket))
+        return -1;
+    return ReportTransfer(socket, TransferKind::RECEIVE, lwip_recv(socket, buffer, length, stackFlags), flags);
 }
 
 ssize_t SendToOnStackSocket(int socket, const void *data, size_t length, TransferFlags flags, Ipv4Endpoint remote)
@@ -199,8 +327,11 @@ ssize_t SendToOnStackSocket(int socket, const void *data, size_t length, Transfe
     int stackFlags = 0;
     if (!StackFlagsOf(flags, &stackFlags))
         return -1;
+    if (ExceedsDatagramLimit(socket, remote.address, length))
+        return -1;
     sockaddr_in address = SocketAddressOf(remote);
-    return lwip_sendto(socket, data, length, stackFlags, reinterpret_cast<const sockaddr *>(&address), sizeof(address));
+    ssize_t sent = lwip_sendto(socket, data, length, stackFlags, reinterpret_cast<const sockaddr *>(&address), sizeof(address));
+    return ReportTransfer(socket, TransferKind::SEND, sent, flags);
 }
 
 ssize_t ReceiveFromOnStackSocket(int socket, void *buffer, size_t length, TransferFlags flags, Ipv4Endpoint *from)
@@ -208,9 +339,12 @@ ssize_t ReceiveFromOnStackSocket(int socket, void *buffer, size_t length, Transf
     int stackFlags = 0;
     if (!StackFlagsOf(flags, &stackFlags))
         return -1;
+    if (HasFailedBeforeReceive(socket))
+        return -1;
     sockaddr_in address{};
     socklen_t addressLength = sizeof(address);
-    ssize_t count = lwip_recvfrom(socket, buffer, length, stackFlags, reinterpret_cast<sockaddr *>(&address), &addressLength);
+    ssize_t count = ReportTransfer(socket, TransferKind::RECEIVE,
+                                   lwip_recvfrom(socket, buffer, length, stackFlags, reinterpret_cast<sockaddr *>(&address), &addressLength), flags);
     if (count >= 0 && from != nullptr)
         *from = EndpointOf(address);
     return count;
