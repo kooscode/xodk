@@ -8,6 +8,7 @@
 #include "runtime/win32/win32.h"
 
 #include <cstring>
+#include <xodk/profile/profile.hpp>
 #include "runtime/kernel/kernel.h"
 #include <windows.h>
 
@@ -54,6 +55,7 @@ extern "C" VOID RaiseException(DWORD code, DWORD flags, DWORD argumentCount, con
 
 extern "C" BOOL CloseHandle(HANDLE object)
 {
+    xodk::profile::ForgetFile(object);
     NTSTATUS status = NtClose(object);
     if (!NT_SUCCESS(status)) {
         SetLastErrorFromStatus(status);

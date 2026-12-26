@@ -13,7 +13,9 @@
 
 #include <GL/gl.h>
 #include <GL/glext.h>
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -201,6 +203,96 @@ void DrawInterleaved()
     glDrawArrays(GL_TRIANGLES, 0, VERTICES);
 }
 
+// The corners' positions padded to 16 bytes and their colours in an array of their own, as titles that keep vectors in
+// four floats lay them out (each array is copied for the draw as one block, padding and all).
+std::vector<float> paddedPositions;
+std::vector<uint8_t> separateColors;
+// The same colours, inverted, in another array.
+std::vector<uint8_t> invertedColors;
+
+void BuildSeparateArrays()
+{
+    for (const Vertex &corner : gridCorners) {
+        paddedPositions.insert(paddedPositions.end(), {corner.position[0], corner.position[1], corner.position[2], 0.0f});
+        separateColors.insert(separateColors.end(), corner.color, corner.color + 4);
+        invertedColors.insert(invertedColors.end(), {static_cast<uint8_t>(255 - corner.color[0]), static_cast<uint8_t>(255 - corner.color[1]),
+                                                     static_cast<uint8_t>(255 - corner.color[2]), 255});
+    }
+}
+
+void PointAtSeparateArrays(const std::vector<uint8_t> &colors)
+{
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 16, paddedPositions.data());
+    glColorPointer(4, GL_UNSIGNED_BYTE, 0, colors.data());
+}
+
+void DrawSeparateRange()
+{
+    glDrawRangeElements(GL_TRIANGLES, 0, static_cast<GLuint>(gridCorners.size() - 1), VERTICES, GL_UNSIGNED_SHORT, gridIndices.data());
+}
+
+void DrawSeparateArrays()
+{
+    PointAtSeparateArrays(separateColors);
+    DrawSeparateRange();
+}
+
+// Three draws of the same arrays inside glLockArraysEXT give the same image as unlocked draws.
+void DrawLockedPasses()
+{
+    PointAtSeparateArrays(separateColors);
+    glLockArraysEXT(0, static_cast<GLsizei>(gridCorners.size()));
+    for (int pass = 0; pass < 3; pass++)
+        DrawSeparateRange();
+    glUnlockArraysEXT();
+}
+
+// Inside one lock, a draw after the colour array was pointed elsewhere reads the new array, not the earlier copy.
+void DrawLockedThenRepointed()
+{
+    PointAtSeparateArrays(separateColors);
+    glLockArraysEXT(0, static_cast<GLsizei>(gridCorners.size()));
+    DrawSeparateRange();
+    PointAtSeparateArrays(invertedColors);
+    DrawSeparateRange();
+    glUnlockArraysEXT();
+}
+
+// A multi-pass renderer's arrays (a shader's stages): the positions locked with glLockArraysEXT, then the colours
+// enabled and written again into one buffer for each pass, pointed at the same address each time. Only arrays enabled
+// at the lock are locked (EXT_compiled_vertex_array), so each pass must read its own colours. Float colours, as the
+// GPU reads them as they are: such arrays are copied in blocks a locked draw can reuse (byte RGBA ones are converted).
+std::vector<float> passPositions;
+std::vector<float> passColors;
+
+void DrawPassesRefillingColors(bool locked)
+{
+    if (passPositions.empty()) {
+        for (const Vertex &vertex : gridVertices)
+            passPositions.insert(passPositions.end(), vertex.position, vertex.position + 3);
+        passColors.resize(gridVertices.size() * 4);
+    }
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 0, passPositions.data());
+    if (locked)
+        glLockArraysEXT(0, VERTICES);
+    glEnableClientState(GL_COLOR_ARRAY);
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t index = 0; index < gridVertices.size(); index++) {
+            for (int channel = 0; channel < 4; channel++) {
+                uint8_t value = gridVertices[index].color[channel];
+                passColors[index * 4 + channel] = static_cast<float>(pass == 0 || channel == 3 ? value : 255 - value) / 255.0f;
+            }
+        }
+        glColorPointer(4, GL_FLOAT, 0, passColors.data());
+        glDrawArrays(GL_TRIANGLES, 0, VERTICES);
+    }
+    if (locked)
+        glUnlockArraysEXT();
+}
+
 GLuint vertexBuffer = 0;
 GLuint cornerBuffer = 0;
 GLuint indexBuffer = 0;
@@ -265,6 +357,134 @@ void DrawMappedBuffer()
 }
 
 // The same with glBufferSubData of half the buffer, then the other half.
+// ARB_map_buffer_range: the grid streamed through a buffer smaller than it, CHUNK vertices a draw, each chunk written
+// after the last with an unsynchronized map, and the buffer invalidated (renamed) whenever the next chunk does not fit.
+constexpr int CHUNK = 384;
+constexpr GLsizeiptr STREAM_BYTES = 16 * 1024;
+
+void DrawStreamedChunks()
+{
+    static GLuint buffer = 0;
+    if (buffer == 0) {
+        glGenBuffers(1, &buffer);
+        glBindBuffer(GL_ARRAY_BUFFER, buffer);
+        glBufferData(GL_ARRAY_BUFFER, STREAM_BYTES, nullptr, GL_STREAM_DRAW);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    GLintptr offset = 0;
+    for (int first = 0; first < VERTICES; first += CHUNK) {
+        auto bytes = static_cast<GLsizeiptr>(CHUNK * sizeof(Vertex));
+        GLbitfield access = GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT;
+        if (first == 0 || offset + bytes > STREAM_BYTES) {
+            offset = 0;
+            access = GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT;
+        }
+        void *written = glMapBufferRange(GL_ARRAY_BUFFER, offset, bytes, access);
+        if (written == nullptr)
+            return;
+        std::memcpy(written, &gridVertices[static_cast<size_t>(first)], static_cast<size_t>(bytes));
+        glUnmapBuffer(GL_ARRAY_BUFFER);
+        glVertexPointer(3, GL_FLOAT, sizeof(Vertex), reinterpret_cast<const void *>(offset + static_cast<GLintptr>(offsetof(Vertex, position))));
+        glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertex), reinterpret_cast<const void *>(offset + static_cast<GLintptr>(offsetof(Vertex, color))));
+        glDrawArrays(GL_TRIANGLES, 0, CHUNK);
+        offset += bytes;
+    }
+}
+
+// The classic GL 1.5 streaming idiom: the buffer respecified with no data (orphaned) and mapped for writing, a chunk a
+// draw; the buffer takes memory the GPU is done with (its spares) instead of waiting. Returns the distinct addresses the
+// maps gave.
+int DrawOrphanedChunks()
+{
+    static GLuint buffer = 0;
+    if (buffer == 0)
+        glGenBuffers(1, &buffer);
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    std::vector<void *> addresses;
+    for (int first = 0; first < VERTICES; first += CHUNK) {
+        auto bytes = static_cast<GLsizeiptr>(CHUNK * sizeof(Vertex));
+        glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_STREAM_DRAW);
+        void *written = glMapBuffer(GL_ARRAY_BUFFER, GL_WRITE_ONLY);
+        if (written == nullptr)
+            return 0;
+        if (std::find(addresses.begin(), addresses.end(), written) == addresses.end())
+            addresses.push_back(written);
+        std::memcpy(written, &gridVertices[static_cast<size_t>(first)], static_cast<size_t>(bytes));
+        glUnmapBuffer(GL_ARRAY_BUFFER);
+        glVertexPointer(3, GL_FLOAT, sizeof(Vertex), reinterpret_cast<const void *>(offsetof(Vertex, position)));
+        glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertex), reinterpret_cast<const void *>(offsetof(Vertex, color)));
+        glDrawArrays(GL_TRIANGLES, 0, CHUNK);
+    }
+    return static_cast<int>(addresses.size());
+}
+
+// glMapBufferRange's errors (GL 3.0): no read or write bit, a read with an unsynchronized or invalidating map, a range
+// past the buffer, a zero length; and the extension named.
+// A draw whose range runs a stack array past the stack's top is skipped with GL_INVALID_OPERATION: copying it would read
+// unmapped memory and stop the console (bug check 0x1E inside the staging copy).
+[[gnu::noinline]] void CheckDrawPastStackTop()
+{
+    DisableArrays();
+    while (glGetError() != GL_NO_ERROR) {
+    }
+    float positions[12] = {};
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 0, positions);
+    // 65 536 vertices of 12 bytes: 768 KB, more than any thread's stack above this frame.
+    glDrawArrays(GL_POINTS, 0, 65536);
+    GLenum error = glGetError();
+    glDisableClientState(GL_VERTEX_ARRAY);
+    char detail[64];
+    std::snprintf(detail, sizeof(detail), "error 0x%04x", static_cast<unsigned>(error));
+    Report(error == GL_INVALID_OPERATION, "a draw reading a stack array past the stack's top is skipped", detail);
+}
+
+void CheckMapBufferRangeErrors()
+{
+    static GLuint buffer = 0;
+    if (buffer == 0)
+        glGenBuffers(1, &buffer);
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glBufferData(GL_ARRAY_BUFFER, 1024, nullptr, GL_STREAM_DRAW);
+    while (glGetError() != GL_NO_ERROR) {
+    }
+    struct Case {
+        GLintptr offset;
+        GLsizeiptr length;
+        GLbitfield access;
+        GLenum error;
+    };
+    const Case cases[] = {
+        {0, 16, 0, GL_INVALID_OPERATION},
+        {0, 16, GL_MAP_READ_BIT | GL_MAP_UNSYNCHRONIZED_BIT, GL_INVALID_OPERATION},
+        {0, 16, GL_MAP_READ_BIT | GL_MAP_INVALIDATE_BUFFER_BIT, GL_INVALID_OPERATION},
+        {1000, 100, GL_MAP_WRITE_BIT, GL_INVALID_VALUE},
+        {0, 0, GL_MAP_WRITE_BIT, GL_INVALID_VALUE},
+    };
+    int wrong = 0;
+    for (const Case &test : cases) {
+        void *mapped = glMapBufferRange(GL_ARRAY_BUFFER, test.offset, test.length, test.access);
+        GLenum error = glGetError();
+        if (mapped != nullptr || error != test.error)
+            wrong++;
+        if (mapped != nullptr)
+            glUnmapBuffer(GL_ARRAY_BUFFER);
+    }
+    void *mapped = glMapBufferRange(GL_ARRAY_BUFFER, 512, 512, GL_MAP_WRITE_BIT | GL_MAP_FLUSH_EXPLICIT_BIT);
+    glFlushMappedBufferRange(GL_ARRAY_BUFFER, 0, 512);
+    bool flushed = mapped != nullptr && glGetError() == GL_NO_ERROR && glUnmapBuffer(GL_ARRAY_BUFFER) == GL_TRUE;
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    const char *extensions = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
+    bool named = extensions != nullptr && std::strstr(extensions, "GL_ARB_map_buffer_range") != nullptr;
+    char detail[64];
+    std::snprintf(detail, sizeof(detail), "%d of 5 error cases wrong, flush %s, extension %s", wrong, flushed ? "ok" : "failed", named ? "named" : "missing");
+    Report(wrong == 0 && flushed && named, "glMapBufferRange checks its arguments", detail);
+}
+
 void DrawSubDataBuffer()
 {
     static GLuint buffer = 0;
@@ -635,10 +855,48 @@ int main()
     CheckPath("client arrays (glDrawRangeElements)", DrawClientRangeElements);
     CheckPath("glMultiDrawArrays", DrawMultiArrays);
     CheckPath("glInterleavedArrays", DrawInterleaved);
+    BuildSeparateArrays();
+    CheckPath("padded positions and a colour array of their own", DrawSeparateArrays);
+    CheckPath("three passes inside glLockArraysEXT", DrawLockedPasses);
+    {
+        BeginScene();
+        PointAtSeparateArrays(invertedColors);
+        DrawSeparateRange();
+        DisableArrays();
+        uint32_t inverted = HashScene();
+        BeginScene();
+        DrawLockedThenRepointed();
+        DisableArrays();
+        uint32_t repointed = HashScene();
+        char detail[64];
+        std::snprintf(detail, sizeof(detail), "hash %08X, unlocked %08X", repointed, inverted);
+        Report(repointed == inverted && inverted != reference, "a colour array pointed elsewhere inside a lock is read anew", detail);
+        // The second pass's colours, written into the same buffer after the lock, must be the ones drawn.
+        BeginScene();
+        DrawPassesRefillingColors(false);
+        DisableArrays();
+        uint32_t unlockedPasses = HashScene();
+        BeginScene();
+        DrawPassesRefillingColors(true);
+        DisableArrays();
+        uint32_t lockedPasses = HashScene();
+        std::snprintf(detail, sizeof(detail), "hash %08X, unlocked %08X", lockedPasses, unlockedPasses);
+        Report(lockedPasses == unlockedPasses && unlockedPasses != reference, "a colour array enabled after the lock is read anew for each pass", detail);
+    }
     CheckPath("buffer object (glDrawArrays)", DrawBufferArrays);
     CheckPath("buffer objects (glDrawElements)", DrawBufferElements);
     CheckPath("buffer rewritten with glMapBuffer", DrawMappedBuffer);
     CheckPath("buffer rewritten with glBufferSubData", DrawSubDataBuffer);
+    CheckPath("chunks streamed through glMapBufferRange", DrawStreamedChunks);
+    {
+        int addresses = 0;
+        CheckPath("chunks streamed through an orphaned buffer", [&addresses] {
+            addresses = DrawOrphanedChunks();
+        });
+        status::Report(status::Verdict::INFO, "gl_buffers: INFO an orphaned buffer used %d blocks for %d chunks\n", addresses, VERTICES / CHUNK);
+    }
+    CheckMapBufferRangeErrors();
+    CheckDrawPastStackTop();
     CheckPath("display list of immediate mode", [] {
         glCallList(immediateList);
     });

@@ -33,7 +33,7 @@ enum class Result : uint8_t {
     UNSUPPORTED,
     QUEUE_FULL,     // a stream already has two buffers queued
     CHAIN_FULL,     // an effect chain already has its four effects
-    TIMED_OUT,      // the DSP did not take a change in time
+    TIMED_OUT,      // the DSP or the voice processor did not take a change in time
 };
 
 [[nodiscard]] const char *DescribeResult(Result result);
@@ -165,7 +165,8 @@ struct Voice {
 // after it. Several clients may share the APU (SDL's audio, a title's own voices): each calls Acquire and Release, and
 // the APU stops when the last one has released it. Initialize and Shutdown are the same pair under the names a title
 // that owns the APU alone uses, and they count with Acquire and Release. A title need not release it before it exits or
-// launches another: the APU then stops itself.
+// launches another: the APU then stops itself. A start returns OUT_OF_MEMORY without the contiguous memory it needs,
+// and TIMED_OUT when the voice processor takes no methods; the APU is then stopped and the debug output says why.
 [[nodiscard]] Result Acquire();
 void Release();
 
@@ -215,7 +216,8 @@ inline constexpr uint32_t STOP_WAIT_MICROSECONDS = 20000;
 // The voice's format; only on a stopped voice.
 [[nodiscard]] Result SetFormat(Voice &voice, const Format &format);
 
-// Gain 0 (muted) to 1 (full); up to 2 overdrives, which may clip with many voices.
+// Gain 0 (muted) to 1 (full), linear amplitude: the voice is attenuated by -20 log10(gain) dB in the APU's 1/64 dB steps,
+// muted below about -64 dB. The APU only attenuates, so 1 to 2 (accepted) play as 1.
 [[nodiscard]] Result SetMasterGain(Voice &voice, float gain);
 
 // The six channel gains of a 2D voice (combined with the master gain).
@@ -224,7 +226,17 @@ inline constexpr uint32_t STOP_WAIT_MICROSECONDS = 20000;
 // Looping a static buffer.
 [[nodiscard]] Result SetLooping(Voice &voice, bool looping);
 
-// Pitch as a multiple of the sample rate (1 the original).
+// The playback rates (sample rate x pitch) the APU plays: its pitch field holds -8 to just under +2 octaves around
+// 48 kHz. A higher rate makes the APU's front end trap and the console hang (observed on a 1.4 at exactly 4 x 48 kHz),
+// so CreateVoice, SetFormat, SetPitch and PlaySound refuse rates outside these with INVALID_PARAMETER.
+inline constexpr float MIN_PLAYBACK_RATE = 187.5f;
+inline constexpr float MAX_PLAYBACK_RATE = 191967.6f;
+
+// Whether the APU plays sampleRate x pitch.
+[[nodiscard]] bool PlayableRate(float sampleRate, float pitch);
+
+// Pitch as a multiple of the sample rate (1 the original); INVALID_PARAMETER when sample rate x pitch is outside
+// MIN_PLAYBACK_RATE to MAX_PLAYBACK_RATE.
 [[nodiscard]] Result SetPitch(Voice &voice, float pitch);
 
 // The envelopes, or null to turn one off; turning one on or off needs a stopped voice, changing it does not.

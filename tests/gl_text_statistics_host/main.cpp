@@ -188,15 +188,19 @@ void TestReports()
     period.draws = 300 * 120;
     period.pushBufferWaits = 30;
     period.pushBufferWaitCycles = static_cast<uint64_t>(gl::CPU_CYCLES_PER_MILLISECOND * 150.0);
+    period.stagingWaits = 60;
+    period.stagingWaitCycles = static_cast<uint64_t>(gl::CPU_CYCLES_PER_MILLISECOND * 300.0);
     gl::FrameReport report = gl::MakeFrameReport(period, 5.0, 40u * 1024 * 1024, 9u * 1024 * 1024 + 512 * 1024, 12u * 1024 * 1024);
     Check(Near(report.framesPerSecond, 60.0f) && Near(report.averageFrameMilliseconds, 16.5f) && Near(report.averageCpuMilliseconds, 4.25f),
           "averages of a period", std::to_string(report.framesPerSecond) + " fps, " + std::to_string(report.averageFrameMilliseconds) + " ms");
     Check(Near(report.drawsPerFrame, 120.0f) && Near(report.pushBufferWaitsPerFrame, 0.1f) && Near(report.pushBufferWaitMilliseconds, 0.5f),
           "draws, waits and wait time a frame", std::to_string(report.pushBufferWaitMilliseconds));
+    Check(Near(report.stagingWaitsPerFrame, 0.2f) && Near(report.stagingWaitMilliseconds, 1.0f), "staging waits and their time a frame",
+          std::to_string(report.stagingWaitMilliseconds));
     char line[512];
     gl::FormatFrameReport(report, "title", line, sizeof(line));
     const char *expected = "title: 60.0 fps, frame 16.50 ms (longest 33.40), cpu 4.25 ms (longest 9.50), gpu -, 120 draws, push buffer waits 0.1 (0.50 ms), "
-                           "free memory 40.0 MB, GPU heap 9.5 of 12.0 MB";
+                           "staging waits 0.2 (1.00 ms), free memory 40.0 MB, GPU heap 9.5 of 12.0 MB";
     Check(std::strcmp(line, expected) == 0, "the line without GPU times", line);
 
     period.gpuFrames = 200;
@@ -264,10 +268,12 @@ void TestPasses()
     Check(std::strstr(line, ", gpu 2.00 ms (longest 2.00; floor 1.50, untimed 0.50), ") != nullptr, "a pass that did not run is left off the line", line);
 
     gl::FramePeriod full;
-    const char *names[gl::MAX_FRAME_PASSES + 1] = {"a", "b", "c", "d", "e", "f", "g", "h", "i"};
+    char nameStorage[gl::MAX_FRAME_PASSES + 1][8];
     int last = 0;
-    for (const char *name : names)
-        last = gl::FindPass(full, name);
+    for (int index = 0; index <= gl::MAX_FRAME_PASSES; index++) {
+        std::snprintf(nameStorage[index], sizeof(nameStorage[index]), "p%d", index);
+        last = gl::FindPass(full, nameStorage[index]);
+    }
     Check(full.passCount == gl::MAX_FRAME_PASSES && last == -1, "names past MAX_FRAME_PASSES have no entry", std::to_string(full.passCount));
     const int overlapping[2] = {0, -1};
     const uint64_t overlappingTimes[2] = {3000000, 9000000};

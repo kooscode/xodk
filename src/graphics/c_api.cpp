@@ -4,6 +4,7 @@
 // The graphics area's C API (include/xodk/graphics/*.h): each function is one call into its C++ twin, which link-time
 // optimisation folds (docs/cpp_style.md §8). The C structures carry the C++ ones' layouts, checked here.
 
+#include "graphics/canvas/textures.h"
 #include "graphics/image/image_private.h"
 
 #include <array>
@@ -115,6 +116,11 @@ extern "C" xodk_video_av_pack xodk_video_get_av_pack(void)
 extern "C" const char *xodk_video_describe_av_pack(xodk_video_av_pack pack)
 {
     return video::DescribeAvPack(static_cast<video::AvPack>(pack));
+}
+
+extern "C" bool xodk_video_is_progressive(const xodk_video_mode *mode)
+{
+    return video::IsProgressive(video::VideoMode{mode->width, mode->height, mode->bits_per_pixel, mode->refresh_hz});
 }
 
 extern "C" uint32_t xodk_video_get_encoder_settings(void)
@@ -1004,6 +1010,9 @@ static_assert(sizeof(xodk_canvas_vertex) == sizeof(canvas::Vertex));
 static_assert(sizeof(xodk_canvas_rect) == sizeof(canvas::Rect));
 static_assert(sizeof(xodk_canvas_clip_rect) == sizeof(canvas::ClipRect));
 static_assert(sizeof(xodk_canvas_colour) == sizeof(canvas::Colour));
+static_assert(sizeof(xodk_canvas_open_settings) == sizeof(canvas::OpenSettings));
+static_assert(XODK_CANVAS_PREFERRED_OUTPUT_MODES == canvas::PREFERRED_OUTPUT_MODES);
+static_assert(XODK_CANVAS_OUTPUT_MODE_480I == static_cast<int>(canvas::OutputMode::MODE_480I));
 static_assert(XODK_CANVAS_BLEND_ADD == static_cast<int>(canvas::Blend::ADD));
 static_assert(XODK_CANVAS_FILTER_PIXEL_ART == static_cast<int>(canvas::Filter::PIXEL_ART));
 static_assert(XODK_CANVAS_FONT_MODERN_DOS_8X16 == static_cast<int>(canvas::Font::MODERN_DOS_8X16));
@@ -1020,6 +1029,11 @@ canvas::Colour CanvasColour(xodk_canvas_colour colour)
 extern "C" bool xodk_canvas_open(void)
 {
     return canvas::Open();
+}
+
+extern "C" bool xodk_canvas_open_with_settings(const xodk_canvas_open_settings *settings)
+{
+    return canvas::Open(*reinterpret_cast<const canvas::OpenSettings *>(settings));
 }
 
 extern "C" bool xodk_canvas_open_overlay(void)
@@ -1062,6 +1076,17 @@ extern "C" float xodk_canvas_get_logical_height(void)
     return canvas::GetLogicalHeight();
 }
 
+extern "C" bool xodk_canvas_set_output_insets(int left, int top, int right, int bottom)
+{
+    return canvas::SetOutputInsets(left, top, right, bottom);
+}
+
+extern "C" xodk_canvas_output_insets xodk_canvas_get_output_insets(void)
+{
+    canvas::OutputInsets insets = canvas::GetOutputInsets();
+    return xodk_canvas_output_insets{insets.left, insets.top, insets.right, insets.bottom};
+}
+
 extern "C" void xodk_canvas_set_scale(float scale)
 {
     canvas::SetScale(scale);
@@ -1089,6 +1114,18 @@ extern "C" void xodk_canvas_fill_rects(const xodk_canvas_rect *rects, int count,
     canvas::FillRects(reinterpret_cast<const canvas::Rect *>(rects), count, CanvasColour(colour), static_cast<canvas::Blend>(blend));
 }
 
+extern "C" void xodk_canvas_fill_rects_snapped(const xodk_canvas_rect *rects, int count, xodk_canvas_colour colour, xodk_canvas_blend blend)
+{
+    canvas::FillRectsSnapped(reinterpret_cast<const canvas::Rect *>(rects), count, CanvasColour(colour), static_cast<canvas::Blend>(blend));
+}
+
+extern "C" void xodk_canvas_get_pixels_per_logical_unit(float *x, float *y)
+{
+    canvas::Point pixels = canvas::GetPixelsPerLogicalUnit();
+    *x = pixels.x;
+    *y = pixels.y;
+}
+
 extern "C" void xodk_canvas_draw_line(float x1, float y1, float x2, float y2, xodk_canvas_colour colour, xodk_canvas_blend blend)
 {
     canvas::DrawLine(x1, y1, x2, y2, CanvasColour(colour), static_cast<canvas::Blend>(blend));
@@ -1099,9 +1136,48 @@ extern "C" xodk_canvas_texture *xodk_canvas_create_texture(int width, int height
     return reinterpret_cast<xodk_canvas_texture *>(canvas::CreateTexture(width, height, pixels, static_cast<canvas::Filter>(filter)));
 }
 
+extern "C" bool xodk_canvas_update_texture(xodk_canvas_texture *texture, const uint32_t *pixels)
+{
+    return canvas::UpdateTexture(reinterpret_cast<canvas::Texture *>(texture), pixels);
+}
+
+extern "C" bool xodk_canvas_update_texture_area(xodk_canvas_texture *texture, int x, int y, int width, int height, const uint32_t *pixels)
+{
+    return canvas::UpdateTextureArea(reinterpret_cast<canvas::Texture *>(texture), x, y, width, height, pixels);
+}
+
+extern "C" xodk_canvas_texture *xodk_canvas_create_compressed_texture(const xodk_compressed_image *image)
+{
+    image::CompressedImageView view{image->width,      image->height,      static_cast<image::CompressedFormat>(image->format), image->premultiplied_alpha,
+                                    image->face_count, image->level_count, image->blocks,                                       image->bytes};
+    return reinterpret_cast<xodk_canvas_texture *>(canvas::MakeCompressedTexture(view));
+}
+
+extern "C" bool xodk_canvas_set_texture_repeat(xodk_canvas_texture *texture, bool repeat)
+{
+    return canvas::SetTextureWrap(reinterpret_cast<canvas::Texture *>(texture), repeat ? canvas::Wrap::REPEAT : canvas::Wrap::CLAMP);
+}
+
 extern "C" void xodk_canvas_destroy_texture(xodk_canvas_texture *texture)
 {
     canvas::DestroyTexture(reinterpret_cast<canvas::Texture *>(texture));
+}
+
+extern "C" void xodk_canvas_draw_texture_region(const xodk_canvas_texture *texture, const xodk_canvas_rect *source, const xodk_canvas_rect *destination,
+                                                xodk_canvas_colour colour, xodk_canvas_blend blend)
+{
+    canvas::DrawTextureRegion(reinterpret_cast<const canvas::Texture *>(texture), *reinterpret_cast<const canvas::Rect *>(source),
+                              *reinterpret_cast<const canvas::Rect *>(destination), CanvasColour(colour), static_cast<canvas::Blend>(blend));
+}
+
+extern "C" int xodk_canvas_get_texture_width(const xodk_canvas_texture *texture)
+{
+    return canvas::GetTextureWidth(reinterpret_cast<const canvas::Texture *>(texture));
+}
+
+extern "C" int xodk_canvas_get_texture_height(const xodk_canvas_texture *texture)
+{
+    return canvas::GetTextureHeight(reinterpret_cast<const canvas::Texture *>(texture));
 }
 
 extern "C" void xodk_canvas_draw_texture(const xodk_canvas_texture *texture, const xodk_canvas_rect *destination, xodk_canvas_colour colour,
@@ -1137,6 +1213,54 @@ extern "C" bool xodk_canvas_load_font_file(const char *path, float height, xodk_
     return loaded.has_value();
 }
 
+static_assert(sizeof(xodk_canvas_bitmap_glyph) == sizeof(canvas::BitmapGlyph));
+
+extern "C" bool xodk_canvas_load_bitmap_font(const xodk_canvas_bitmap_font *bitmap, float height, xodk_canvas_font *font)
+{
+    canvas::BitmapFont description{
+        .pixels = bitmap->pixels,
+        .width = bitmap->width,
+        .height = bitmap->height,
+        .glyphs = reinterpret_cast<const canvas::BitmapGlyph *>(bitmap->glyphs),
+        .glyphCount = bitmap->glyph_count,
+        .firstCharacter = bitmap->first_character,
+        .glyphHeight = bitmap->glyph_height,
+        .gap = bitmap->gap,
+        .spaceWidth = bitmap->space_width,
+    };
+    std::optional<canvas::Font> loaded;
+    if (const xodk_compressed_image *picture = bitmap->compressed_picture) {
+        image::CompressedImageView view{picture->width,      picture->height,      static_cast<image::CompressedFormat>(picture->format),
+                                        picture->premultiplied_alpha, picture->face_count, picture->level_count, picture->blocks, picture->bytes};
+        loaded = canvas::AddBitmapFont(canvas::MakeCompressedTexture(view), static_cast<int>(view.width), static_cast<int>(view.height), description, height);
+    } else {
+        loaded = canvas::LoadBitmapFont(description, height);
+    }
+    if (loaded)
+        *font = static_cast<xodk_canvas_font>(*loaded);
+    return loaded.has_value();
+}
+
+extern "C" bool xodk_canvas_set_fallback_font_file(xodk_canvas_font font, const char *path, int glyph_capacity)
+{
+    return canvas::SetFallbackFontFile(static_cast<canvas::Font>(font), path, glyph_capacity);
+}
+
+extern "C" void xodk_canvas_prepare_glyphs(xodk_canvas_font font, const char *text)
+{
+    canvas::PrepareGlyphs(static_cast<canvas::Font>(font), text);
+}
+
+extern "C" bool xodk_canvas_set_letter_spacing(xodk_canvas_font font, float units)
+{
+    return canvas::SetLetterSpacing(static_cast<canvas::Font>(font), units);
+}
+
+extern "C" float xodk_canvas_get_letter_spacing(xodk_canvas_font font)
+{
+    return canvas::GetLetterSpacing(static_cast<canvas::Font>(font));
+}
+
 extern "C" void xodk_canvas_unload_font(xodk_canvas_font font)
 {
     canvas::UnloadFont(static_cast<canvas::Font>(font));
@@ -1163,6 +1287,11 @@ extern "C" void xodk_canvas_get_offset(float *x, float *y)
     canvas::Point offset = canvas::GetOffset();
     *x = offset.x;
     *y = offset.y;
+}
+
+extern "C" bool xodk_canvas_read_frame(uint32_t *pixels, int width, int height)
+{
+    return canvas::ReadFrame(pixels, width, height);
 }
 
 extern "C" void xodk_canvas_present(void)

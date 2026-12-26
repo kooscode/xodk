@@ -77,8 +77,53 @@ enum class Background : uint8_t {
     PICTURE,   // backgroundPicture stretched over the screen
 };
 
+// The surfaces a title may draw itself (Theme::drawSurface).
+enum class Surface : uint32_t {
+    PANEL,          // DrawPanel's glass and a tab view's body
+    DIALOG,         // a dialog's box
+    BUTTON,         // a box button; a menu's items are box buttons
+    TAB,            // a tab of a tab view; LIT for the selected one
+    SELECTION_BAR,  // a list's selection bar (always LIT)
+    KEY,            // a key of the on-screen keyboard
+    CHOICE,         // a pill of DrawChoices; LIT for the chosen one, FOCUSED_NORMAL or FOCUSED_LIT for the highlighted one
+    SELECTOR,       // the plate behind DrawSelector's value, between its arrows; LIT while highlighted (a form's selected row)
+};
+
+enum class SurfaceState : uint32_t {
+    NORMAL,
+    LIT,             // it has the focus or is the selected one
+    FOCUSED_NORMAL,  // a CHOICE not chosen that has the focus: the drawer draws its ring
+    FOCUSED_LIT,     // the chosen CHOICE with the focus
+};
+
+// Draws surface in rect, whose corners have radius, in place of the theme's own glass, plates, edges and glows: with the
+// canvas and the drawing functions below, animated from GetTime, leaving the clip, the scale and the offset as they
+// were. True when it drew the surface; false has the widget draw its own, so a title draws only the kinds it wants.
+// The widget draws its label and marks over it. A choice's pill comes once, in one of four states: the focus is a state
+// of its own there, since the chosen pill and the highlighted one differ, and the drawer that draws a pill draws its
+// focus ring too (the widget then draws no edge and no ring). The two FOCUSED states come with CHOICE alone, so a
+// drawer written for the other surfaces sees the states it knows.
+using SurfaceDrawer = bool (*)(const Rect *rect, float radius, Surface surface, SurfaceState state, void *context);
+
 // Every colour the widgets draw with. One accent in five shades does most of the look; a title changes the look by
 // changing the theme (SetTheme), never the widgets.
+//
+// flatShading draws the widgets flat. Each fill is one colour: the accent where a lit part shades from accentLight to
+// accentDark, the top colour of a pair elsewhere (panelTop, plateTop). Lamps are rings (in the metal when OFF; lit, in
+// litLampRing round a disc in the lamp's colour), round button glyphs plain discs (a dark one in a thin ring in the
+// metal), pill glyphs one grey, a slider's knob one disc; the shines on lit buttons and their sweep are left out;
+// heading, section and divider rules are solid; the selection bar is one strength across its row; a spinner's arc is
+// one strength along its length. A surface the theme's drawSurface draws is the title's, as before. Glows are the
+// theme's glow (0 for none), and the screen's background its own fields.
+//
+// A loaded font's glyphs are made at the height it was loaded at, and text drawn at a scale above 1 stretches them. The
+// parts drawn larger have a font of their own, to be loaded at the size wanted and drawn at scale 1: headingFont,
+// buttonFont (with buttonTextScale 1), menuFont (with menuTextScale 1), dialogTitleFont (with dialogTitleScale 1) and
+// treeLabelFont (a tree's large labels, whatever their labelScale).
+//
+// textShadows puts the dark shadow of DrawShadowedText under the widgets' prominent text: a status block's name, the
+// selected tab's label, a dialog's title, a tree's large labels, a Screen's lines and PlayLaunch's text. Off, that text
+// is plain.
 struct Theme {
     Colour accent;         // edges, rules, the selection, lit lamps
     Colour accentLight;    // headings, lit buttons' tops, labels in the accent
@@ -108,10 +153,38 @@ struct Theme {
     const graphics::canvas::Texture *backgroundPicture;  // PICTURE (made with canvas::CreateTexture); null draws the gradient
     bool scanlines;        // EndFrame: a dark line every third row over everything, as a CRT
     bool darkSides;        // EndFrame: the screen's left and right edges shaded darker
-    float dialogTitleScale;  // a dialog's title and wait body at most this large; 0: 2 at 720p, 1.5 at 480p
-    float menuTextScale;     // DrawMenu's labels at most this large; 0: 3 at 720p, 2 at 480p
+    float dialogTitleScale;  // a dialog's title and wait body at most this large; 0: 2 at 720p, 1.5 at 480p (1 with dialogTitleFont)
+    float menuTextScale;     // DrawMenu's labels at most this large; 0: 3 at 720p, 2 at 480p (1 with menuFont)
     Colour tabText;          // the labels of the tabs not selected
     Colour selectedTabText;  // the selected tab's label
+    SurfaceDrawer drawSurface;  // the title's own panels, buttons, tabs, bars and keys; null: the theme's
+    void *drawSurfaceContext;   // passed to drawSurface
+    bool ownButtonFont;         // box buttons' labels (menus' items) in buttonFont in place of font
+    Font buttonFont;
+    bool ownHeadingFont;        // panels' and sections' headings in headingFont in place of font
+    Font headingFont;
+    Colour buttonText;          // a box button's label; alpha 0: accentLight
+    Colour litButtonText;       // a lit box button's label; alpha 0: textOnAccent
+    bool hideMenuChevron;       // DrawMenu's lit item without the chevron before its label (the surface marks it)
+    bool stillSelection;        // a list's selection bar without its pulse and its chevron without its bob
+    bool hideSelectionChevron;  // a list's selection bar without the chevron left of it (hideMenuChevron is the menu's)
+    float buttonTextScale;      // a box button's label at most this large where its options give no textScale; 0: 2
+    Colour selectorFill;        // the plate behind a selector's value, with no edge; alpha 0: a faint accent with an accent edge
+    Colour selectorText;        // a selector's value; alpha 0: accent
+    Colour selectorArrows;      // a selector's arrows where there is a value that way; alpha 0: accentLight
+    bool flatShading;           // every part a widget draws by itself in one colour: no gradient, highlight, rim or fading rule
+    bool textShadows;           // the widgets' prominent text (a dialog's title, the selected tab) over a dark shadow
+    bool ownMenuFont;           // DrawMenu's labels in menuFont in place of buttonFont (or font)
+    Font menuFont;
+    bool ownDialogTitleFont;    // a dialog's title and wait body in dialogTitleFont in place of font (a title too long for a line: in font)
+    Font dialogTitleFont;
+    Colour litLampRing;         // flatShading: the ring of a lamp that is on, waiting or failed; alpha 0: text
+    Colour onLampFill;          // a lamp that is on, shaded or flat (its rim and highlight shaded from it); alpha 0: accent
+    bool ownTreeLabelFont;      // a tree's large labels (labelScale above 1) in treeLabelFont at scale 1 in place of font stretched
+    Font treeLabelFont;
+    float statusLineGap;        // DrawStatus: the space under the name and under each line; 0: 6 under the name, 4 under a line
+    float statusBlockGap;       // DrawStatus: the space under its last line, before what follows; 0: 6
+    float treeRowHeight;        // DrawTree: its rows this tall (the tallest label where that is more); 0: TREE_ROW_HEIGHT, or that label + 4
 };
 
 // A plain theme: grey-blue glass with a blue accent. The default until SetTheme is called.
@@ -125,7 +198,7 @@ void SetTheme(const Theme &theme);
 // --- The screen and its frames
 
 // Opens the screen for the widgets: the canvas (1280 x 720 when the console offers it, else 640 x 480), a logical size
-// of 854 x 480 units on a wide screen (720p, 1080i, or 480p with the console set to widescreen) and 640 x 480 on a 4:3
+// of 854 x 480 units on a wide screen (720p, or 480 lines with the console set to widescreen) and 640 x 480 on a 4:3
 // one, theme, and the gamepad button events. False when the screen cannot be shown (the debug output says why); the
 // gamepad events run even then, so BACK can still restart. A held D-pad or stick direction repeats (gamepad::SetRepeat
 // 400, 60). Launching a title or rebooting stops the gamepads by itself (xodk::title::AddExitStep); the last frame
@@ -134,6 +207,12 @@ void SetTheme(const Theme &theme);
 // splash) straight away, but the pads are then set up during the next frames' gamepad events, stalling about 0.3 to
 // 0.5 s for each pad and hub (PERFORMANCE.md section 3).
 [[nodiscard]] bool Open(const Theme &theme = PlainTheme(), bool waitForPads = true);
+
+// As Open, with the canvas opened in the first of screen's modes the console offers (canvas::OpenSettings):
+//     ui::Open(theme, true, {.preferredModes = {graphics::canvas::OutputMode::MODE_480P}});
+// The logical size follows the mode set and the console's widescreen setting: 854 x 480 units at 720p; at 480p and
+// 480i 640 x 480, or 854 x 480 (squeezed into the 640 pixels, which the TV stretches to 16:9) with widescreen on.
+[[nodiscard]] bool Open(const Theme &theme, bool waitForPads, const graphics::canvas::OpenSettings &screen);
 
 // Opens the widgets over an OpenGL or SDL frame (canvas::OpenOverlay), for a 3D title's menus and HUD: after the
 // window, with the same logical size and theme as Open. The title keeps its screen, its frames and its input (SDL's
@@ -202,12 +281,28 @@ void FillPolygon(std::initializer_list<Point> points, Colour top, Colour bottom,
 // The band between two closed outlines with as many points (inner inside outer): an outline of any shape.
 void FillBand(std::span<const Point> outer, std::span<const Point> inner, Colour colour, Blend blend = Blend::BLEND);
 
-// A rectangle with rounded corners, filled (shaded from top to bottom) or outlined width thick.
+// A rectangle with rounded corners, filled (shaded from top to bottom) or outlined width thick. Rounded rectangles are
+// put on the output's pixels at render scale 1: each side on the pixel boundary a plain fill of rect ends at, an
+// outline a whole number of pixels wide (one at least, the lower number from halfway: 1 unit is 1 pixel at 720p) and as
+// wide round the corners, and each arc ending on the two sides it joins, so a fill and an outline of one rect cover the
+// same pixels. A corner is drawn in chords within a quarter of a pixel of its arc, as many as its radius in pixels
+// needs (5 for 12 units at 720p, 16 at most), with no anti-aliasing.
 void FillRounded(const Rect &rect, float radius, Colour top, Colour bottom, Blend blend = Blend::BLEND);
 void StrokeRounded(const Rect &rect, float radius, float width, Colour colour, Blend blend = Blend::BLEND);
 
 // The same with only the top corners rounded, as a tab's.
 void FillRoundedTop(const Rect &rect, float radius, Colour top, Colour bottom, Blend blend = Blend::BLEND);
+
+// A texture (canvas::CreateTexture, CreateCompressedTexture) drawn over rect with its corners cut as FillRounded cuts
+// them, its colour times colour: cover art and avatars on rounded panels. The picture is stretched over rect as
+// canvas::DrawTexture stretches it, so it keeps its shape when rect has the texture's proportions. One draw.
+void DrawRoundedTexture(const graphics::canvas::Texture *texture, const Rect &rect, float radius, Colour colour = Colour{1, 1, 1, 1},
+                        Blend blend = Blend::BLEND);
+
+// The same with only the part source of the texture, in texels from its top left (cut to the part inside the texture,
+// as canvas::DrawTextureRegion cuts it), stretched over rect: a cover cropped to fill a box of another shape.
+void DrawRoundedTexture(const graphics::canvas::Texture *texture, const Rect &rect, float radius, const Rect &source,
+                        Colour colour = Colour{1, 1, 1, 1}, Blend blend = Blend::BLEND);
 
 // A soft light around a rounded rectangle, spread units wide, added to what is there.
 void DrawGlow(const Rect &rect, float radius, Colour colour, float spread);
@@ -216,6 +311,15 @@ void FillCircle(float centreX, float centreY, float radius, Colour colour, Blend
 
 // A ring radius across its middle, width thick.
 void StrokeCircle(float centreX, float centreY, float radius, float width, Colour colour, Blend blend = Blend::BLEND);
+
+// A star of five points centred at centreX, centreY, one point up: its points outerRadius from the centre, the
+// corners between them innerRadius (0.4 of outerRadius is the usual star). For ratings and favourites. One draw.
+void DrawStar(float centreX, float centreY, float outerRadius, float innerRadius, Colour colour, Blend blend = Blend::BLEND);
+
+// A busy spinner for work of unknown length: a faint ring radius across its middle with an arc of colour that fades
+// along its tail and turns once a second on the frame's time (GetTime), so it needs no state. Its ring is a quarter of
+// the radius thick (at least 2 units). One draw.
+void DrawSpinner(float centreX, float centreY, float radius, Colour colour);
 
 // --- Clipping
 
@@ -272,6 +376,7 @@ private:
 [[nodiscard]] float MeasureText(std::string_view text, float scale = 1);
 [[nodiscard]] float MeasureText(std::string_view text, float scale, Font font);
 [[nodiscard]] float GetTextHeight(float scale = 1);
+[[nodiscard]] float GetTextHeight(float scale, Font font);
 
 // Text from x, y (its top left) at scale (whole scales stay sharp; 1.5 is fine for titles), in the theme's font.
 void DrawText(float x, float y, std::string_view text, Colour colour, float scale = 1);
@@ -279,7 +384,8 @@ void DrawText(float x, float y, std::string_view text, Colour colour, float scal
 // The same in a given font.
 void DrawTextInFont(float x, float y, std::string_view text, Colour colour, float scale, Font font);
 
-// Text over a dark shadow, readable over anything.
+// Text over a dark shadow, readable over anything. It draws the shadow whatever the theme's textShadows, which is
+// for the widgets' own text.
 void DrawShadowedText(float x, float y, std::string_view text, Colour colour, float scale = 1);
 
 // Text with a faint halo of halo around it.
@@ -318,8 +424,22 @@ void DrawSlantedText(float x, float y, std::string_view text, Colour colour);
 // Text broken into lines at most width units wide at scale, as WrapText breaks it.
 [[nodiscard]] std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale = 1);
 
+// The same two measured in font in place of the theme's, for text in another of the title's loaded fonts or sizes.
+[[nodiscard]] std::string ShortenToWidth(std::string_view text, float width, float scale, Font font);
+[[nodiscard]] std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale, Font font);
+
+// The same in the theme's font, or in font, without a heap allocation in a steady frame, for rows shortened every frame: text itself
+// when it fits, else the shortened text written into storage, which keeps its room from call to call. The result is
+// valid until storage changes.
+[[nodiscard]] std::string_view ShortenToWidth(std::string_view text, float width, float scale, std::string &storage);
+[[nodiscard]] std::string_view ShortenToWidth(std::string_view text, float width, float scale, Font font, std::string &storage);
+
 // text with its small letters made capitals (ASCII, Latin-1, Latin Extended-A, Greek and Cyrillic).
 [[nodiscard]] std::string UpperCase(std::string text);
+
+// The same written into storage, which keeps its room from call to call, so text put in capitals every frame allocates
+// nothing once storage has grown. The result is storage's text.
+[[nodiscard]] std::string_view UpperCase(std::string_view text, std::string &storage);
 
 // A piece of text in a style of its own, for a line that mixes styles (a name in the accent inside dim text, a warning
 // word in amber). It takes the theme's capitals as DrawText does.
@@ -406,11 +526,27 @@ struct FittedText {
 // (FitText then wraps or shortens it). It allocates nothing: the widgets' labels check it first.
 [[nodiscard]] float FitScale(std::string_view text, float width, float largest = 1, float smallest = 1);
 
+// FitScale for a label in a box: the largest whole scale at which text fits width on one line and is at most height
+// tall. A box too low for the text at smallest takes smallest, when the text fits width at it: a label is made no
+// smaller for its box's height than smallest. 0 when the text fits width at none of them.
+[[nodiscard]] float FitScaleInBox(std::string_view text, float width, float height, float largest = 1, float smallest = 1);
+
 // Draws fitted text's lines from x, y (centred on centreX when given), a line every GetTextHeight(scale) + lineGap;
 // returns the height drawn. MeasureFittedHeight gives it first.
 float DrawFittedText(float x, float y, const FittedText &text, Colour colour, float lineGap = 2);
 float DrawFittedTextCentred(float centreX, float y, const FittedText &text, Colour colour, float lineGap = 2);
 [[nodiscard]] float MeasureFittedHeight(const FittedText &text, float lineGap = 2);
+
+// The same in font in place of the theme's: text in another of the title's loaded fonts or sizes (a caption, a
+// heading) is measured, wrapped and shortened by that font's widths, and drawn in it. Draw and measure a fitted text
+// with the font it was fitted in.
+//     const ui::FittedText &caption = ui::FitText(name, box.w, 1, 1, 2, captionFont);
+//     ui::DrawFittedText(box.x, box.y, caption, theme.text, 2, captionFont);
+[[nodiscard]] const FittedText &FitText(std::string_view text, float width, float largest, float smallest, int maxLines, Font font);
+[[nodiscard]] float FitScale(std::string_view text, float width, float largest, float smallest, Font font);
+float DrawFittedText(float x, float y, const FittedText &text, Colour colour, float lineGap, Font font);
+float DrawFittedTextCentred(float centreX, float y, const FittedText &text, Colour colour, float lineGap, Font font);
+[[nodiscard]] float MeasureFittedHeight(const FittedText &text, float lineGap, Font font);
 
 // How far text extra units too wide for its room is scrolled, since seconds after it was selected: it waits, scrolls to
 // its end, waits and scrolls back (a marquee for a long selected name).
@@ -431,6 +567,14 @@ enum class ButtonShape : uint8_t {
     DOWN,
     LEFT_RIGHT,  // a pair of arrows (left and right move a value)
     UP_DOWN,
+    PLAY,        // a player's transport controls, from here on
+    PAUSE,
+    STOP,
+    PREVIOUS,    // to the track before: a bar and an arrow
+    NEXT,
+    REWIND,      // a pair of arrows
+    FAST_FORWARD,
+    REPEAT,      // a ring with an arrow head
 };
 
 // A button as a legend shows it: a grey pill with its name (LT, START, BACK), or a round button in a colour with a
@@ -450,12 +594,20 @@ struct ButtonGlyph {
 // "<> TRAINER".
 [[nodiscard]] ButtonGlyph ArrowGlyph(ButtonShape arrows);
 
+// A grey pill with a transport control on it (PLAY to REPEAT), for a hint such as "[play] RESUME"; ShapeGlyph draws the
+// same shapes on a round button.
+[[nodiscard]] ButtonGlyph MediaGlyph(ButtonShape media);
+
 // The glyph of a controller's button: A, B, X, Y, BLACK and WHITE round in their colours on the controller, the rest
 // pills with their names (START, BACK, LT, RT).
 [[nodiscard]] ButtonGlyph GamepadGlyph(input::gamepad::Button button);
 
 // Draws glyph with its top left at x, y, size units tall (18 is the legend's size). Returns its width.
 float DrawButtonGlyph(float x, float y, const ButtonGlyph &glyph, float size = 18);
+
+// The shape alone (any but LETTER), centred at centreX, centreY and size across, in colour: for a title's own controls
+// (a player's transport bar).
+void DrawButtonShape(ButtonShape shape, float centreX, float centreY, float size, Colour colour);
 
 // One hint: a button and what it does.
 struct Hint {
@@ -469,6 +621,10 @@ float DrawHint(float x, float y, const Hint &hint);
 // Draws hints in a row from x, y; returns the x after the last.
 float DrawHints(float x, float y, std::span<const Hint> hints);
 float DrawHints(float x, float y, std::initializer_list<Hint> hints);
+
+// How tall DrawHint and DrawHints draw: their glyphs' size, 18 units, or the text's height + 2 where that is more, so a
+// pill holds its name in a font taller than the built-in ones. The labels are centred in it.
+[[nodiscard]] float GetHintsHeight();
 
 // How wide DrawHints draws hints.
 [[nodiscard]] float MeasureHints(std::span<const Hint> hints);
@@ -549,10 +705,16 @@ void DrawHeading(float x, float y, float width, std::string_view heading);
 void DrawSectionHeading(float x, float y, float width, std::string_view heading, std::string_view note = {}, std::string_view right = {});
 void DrawDivider(float x, float y, float width);
 
-// The rows a heading, a section heading and a divider take.
+// The rows a heading, a section heading and a divider take in the built-in fonts.
 inline constexpr float HEADING_HEIGHT = 22;
 inline constexpr float SECTION_HEIGHT = 14;
 inline constexpr float DIVIDER_HEIGHT = 8;
+
+// The rows a heading and a section heading take in the theme's font (its headingFont when set): HEADING_HEIGHT and
+// SECTION_HEIGHT, or the text's height + 6 where that is more. DrawPanelHeading moves the cursor by the heading's row
+// and 6 units, DrawPanelSection by the section's row.
+[[nodiscard]] float GetHeadingHeight();
+[[nodiscard]] float GetSectionHeight();
 
 // --- Tabs
 
@@ -567,20 +729,34 @@ struct TabsState {
 // ui::OffsetScope(ui::GetTabSlide(tabs), 0) (and a ui::ClipScope of the panel); 0 once they are in place.
 [[nodiscard]] float GetTabSlide(const TabsState &state);
 
-// The height of the tabs' row.
+// The height of the tabs' row, unless TabsOptions gives another or the theme's font is taller than 16 units, which
+// makes the row the text's height + 6 (GetTabsPanelArea gives the panel under either).
 inline constexpr float TAB_HEIGHT = 22;
+
+// How DrawTabs draws its row; the defaults are folder tabs joined to the panel.
+struct TabsOptions {
+    bool detached = false;  // the row apart from the panel: every tab a whole rounded shape, the panel's edge closed all round
+    float gap = 0;          // detached: the space between the row and the panel
+    float height = 0;       // the row's height; 0: TAB_HEIGHT, or the text's height + 6 where that is more
+};
 
 // Tabs along the top of area as folder tabs, the panel under them filling the rest of area and joined to the selected
 // tab (no edge between them), the selected tab's label in the theme's selectedTabText. The tabs start and end clear of
 // the panel's rounded corners. Labels are never cut: when the tabs need more than the room, the row shows whole tabs
 // only, moving a tab at a time to keep the selected one in view, with a pulsing arrow at each end that has tabs out of
 // view. Returns the panel, to fill as DrawPanel's.
-Panel DrawTabs(const Rect &area, const std::vector<std::string> &labels, int selected, TabsState &state);
+//
+// With options.detached the tabs are separate shapes above a closed panel (pills, with a theme whose buttonRadius is
+// half the row's height or more): each tab is a whole rounded rectangle of the row's height, the selected one in the
+// lit glass and all at one height, the panel starts options.gap under the row and has its whole rounded edge. The row
+// scrolls and the contents slide as they do joined. A theme's drawSurface gets each tab's whole rectangle
+// (Surface::TAB) with the clip open down to the panel, so what it draws round a tab shows in the gap.
+Panel DrawTabs(const Rect &area, const std::vector<std::string> &labels, int selected, TabsState &state, const TabsOptions &options = {});
 // The same for a braced list of words ({"VIDEO", "AUDIO"}), which builds no vector each frame.
-Panel DrawTabs(const Rect &area, std::initializer_list<std::string_view> labels, int selected, TabsState &state);
+Panel DrawTabs(const Rect &area, std::initializer_list<std::string_view> labels, int selected, TabsState &state, const TabsOptions &options = {});
 
 // The panel's rectangle under tabs drawn in area, without drawing anything (for a dialog over it).
-[[nodiscard]] Rect GetTabsPanelArea(const Rect &area);
+[[nodiscard]] Rect GetTabsPanelArea(const Rect &area, const TabsOptions &options = {});
 
 // The selected tab after button: LT the one to the left, RT the one to the right (wrapping), else selected.
 [[nodiscard]] int PressTabs(int selected, int count, input::gamepad::Button button);
@@ -610,7 +786,8 @@ struct ListView {
     graphics::canvas::ClipRect outerClip;
 };
 
-// The selection bar across row: a band fading to the right, a bright edge and a bobbing chevron left of it.
+// The selection bar across row: a pulsing band fading to the right, a bright edge and a bobbing chevron left of it;
+// neither moves with the theme's stillSelection, and the chevron is left out with its hideSelectionChevron.
 void DrawSelectionBar(const Rect &row);
 
 // The same, sliding to row from where state's bar last was: for rows outside a list (a fixed row above its scrolling
@@ -690,7 +867,8 @@ enum class TreeIcon : uint8_t {
 struct TreeNode {
     int depth = 0;
     std::string label;
-    float labelScale = 1;       // larger (1.5) for the rows that matter most, drawn in the text colour with a shadow
+    float labelScale = 1;       // larger (1.5) for the rows that matter most, drawn in the text colour (shadowed with textShadows);
+                                // with the theme's treeLabelFont, any scale above 1 draws the label in that font at scale 1
     TreeIcon icon = TreeIcon::NONE;
     bool expandable = false;    // an arrow: open (pointing down) or closed (pointing right)
     bool open = false;
@@ -701,7 +879,10 @@ struct TreeNode {
     bool infoInAccent = false;
 };
 
-// The height of a tree's rows.
+// The height of a tree's rows, at the least: a tree whose tallest label (the font's height times its labelScale, or
+// the height of the theme's treeLabelFont for a large label) and 4 units need more has rows that tall. The theme's
+// treeRowHeight sets the rows' height in its place, for a denser tree: the rows are then that tall, or as tall as the
+// tallest label where that is more.
 inline constexpr float TREE_ROW_HEIGHT = 20;
 
 // A tree's nodes as rows in area, the selected one under the selection bar, scrolled to stay in view; a selected label
@@ -726,10 +907,15 @@ enum class Lamp : uint8_t {
 // A round lamp centred at x, y.
 void DrawLamp(float x, float y, Lamp lamp);
 
+// A lamp's size across, its rim included (14 units; its halo reaches further): to centre one in a row of the title's.
+[[nodiscard]] float GetLampSize();
+
 // The colour of text under a lamp: the lamp's.
 [[nodiscard]] Colour GetLampTextColour(Lamp lamp);
 
-// A lamp, a name and lines under them (a service's state); returns the y after them.
+// A lamp, a name and lines under them (a service's state); returns the y after them. The name starts 4 units under y
+// with the lamp centred on its line, and the lines follow 6 units under it, a line every text height + 4, with 6 units
+// under the last; the theme's statusLineGap and statusBlockGap set those spaces for a denser card.
 struct StatusLine {
     std::string text;
     Colour colour;
@@ -741,35 +927,70 @@ float DrawStatus(float x, float y, float width, std::string_view name, Lamp lamp
 // greyed when not usable; on in the accent, or in grey when accentWhenOn is false (an OFF choice). Returns the x after.
 float DrawRadio(float x, float y, std::string_view label, bool on, bool highlighted, bool usable = true, bool accentWhenOn = true);
 
+// The radio button's mark's size across (12 units), which is centred on its label's line: a radio button is as tall as
+// the larger of the mark and the text, so in a row of the title's give DrawRadio the top that centres the text
+// (CentreIn(row, GetTextHeight())). The highlighted one's ring reaches 3 units further.
+[[nodiscard]] float GetRadioMarkSize();
+
+// How DrawChoices draws its pills; a field left at 0 keeps the size it names.
+struct ChoicesOptions {
+    float height = 0;          // a pill's height; 0: the labels' text height + 10
+    std::optional<Font> font;  // the labels' font; none: the theme's
+    float gap = 0;             // the space between two pills; 0: 12
+    bool hideBorder = false;   // the pills not chosen without their edge
+    bool stillRing = false;    // the highlighted pill's ring and glow at full strength, without their pulse
+};
+
 // Choices as pills in a row at x, y (the row's top): the chosen one lit, the highlighted one ringed (-1: none). Returns
-// the x after them.
-float DrawChoices(float x, float y, const std::vector<std::string> &labels, int chosen, int highlighted);
-float DrawChoices(float x, float y, std::initializer_list<std::string_view> labels, int chosen, int highlighted);
+// the x after them. A pill starts 3 units below y, which is the room the highlighted one's ring takes around it; its
+// label is centred in its height. A theme's drawSurface draws the pills in its place (Surface::CHOICE).
+float DrawChoices(float x, float y, const std::vector<std::string> &labels, int chosen, int highlighted, const ChoicesOptions &options = {});
+float DrawChoices(float x, float y, std::initializer_list<std::string_view> labels, int chosen, int highlighted, const ChoicesOptions &options = {});
+
+// The height a row of choices takes from the y DrawChoices is given: a pill and the ring's room above and below it
+// (the text height + 16 by default), to reserve the row in a layout.
+[[nodiscard]] float GetChoicesHeight(const ChoicesOptions &options = {});
 
 // How a box button looks.
 struct BoxButtonOptions {
-    float textScale = 0;   // 0: 2 when the label fits, else 1
+    float textScale = 0;   // the label's largest scale; 0: the theme's buttonTextScale (2 unless set)
     bool shine = false;    // when lit: a sweeping shine and a chevron before the label (a large menu button)
     bool chevron = false;  // the chevron before the label lit or not (a play button), not only with shine
+    ButtonShape symbol = ButtonShape::LETTER;  // a shape before the label in its colour (PLAY, PAUSE, an arrow); LETTER: none
 };
 
 // A button in a box: lit and pulsing while highlighted, else an edge in the accent. The label always fits: drawn
-// smaller than its scale when the button is too narrow for it, down to scale 1, then shortened.
+// smaller than its scale when the button is too narrow or too low for it (it keeps 3 units clear above and below),
+// down to scale 1, then shortened.
 void DrawBoxButton(const Rect &button, std::string_view label, bool lit, const BoxButtonOptions &options = {});
+
+// The width a box button height tall takes for label at the largest scale its height allows: the label, the room each
+// side of it and the room of its chevron or symbol. For a button as wide as its label rather than its column.
+[[nodiscard]] float MeasureBoxButton(std::string_view label, float height, const BoxButtonOptions &options = {});
 
 // A progress bar or a meter: fraction (0 to 1) of it filled in the accent, or in the warning colour.
 void DrawProgressBar(const Rect &bar, float fraction, bool warning = false);
 
+// A progress bar for work of unknown length: a band sweeping across the empty bar on the frame's time (GetTime), as a
+// WAIT dialog's sweep draws it. It needs no state.
+void DrawSweepBar(const Rect &bar);
+
 // A badge: text on a small rounded plate in colour (DEFAULT, ACTIVE, NEW), its top left at x, y; returns its width.
 float DrawBadge(float x, float y, std::string_view text, Colour colour);
 
-// How wide DrawBadge draws text (to place a badge by its right end).
+// How wide DrawBadge draws text (to place a badge by its right end), and how tall it draws (the text's height + 6: to
+// centre it in a row).
 [[nodiscard]] float MeasureBadge(std::string_view text);
+[[nodiscard]] float GetBadgeHeight();
 
 // A check box with its label at x, y (its text's top): ticked when checked, ringed when highlighted, greyed when not
 // usable; the label in labelColour when given (a warning in amber). Returns the x after it.
 float DrawCheckBox(float x, float y, std::string_view label, bool checked, bool highlighted, bool usable = true,
                    std::optional<Colour> labelColour = std::nullopt);
+
+// The side of the check box's mark (12 units), which is centred on its label's line as a radio button's is
+// (GetRadioMarkSize). The highlighted one's ring reaches 3 units further.
+[[nodiscard]] float GetCheckBoxMarkSize();
 
 // An on and off switch at x, y (its top): a pill with a knob, at the right in the accent when on, at the left in grey
 // when off; ringed when highlighted, greyed when not usable. Returns its width.
@@ -780,7 +1001,7 @@ float DrawSwitch(float x, float y, bool on, bool highlighted = false, bool usabl
 [[nodiscard]] float GetSwitchHeight();
 
 // A slider across track (its rectangle; about 12 units tall reads well): a groove filled in the accent up to fraction
-// (0 to 1) and a knob there; the knob ringed when highlighted, all greyed when not usable.
+// (0 to 1) and a knob there, as tall as the track; the knob ringed when highlighted, all greyed when not usable.
 void DrawSlider(const Rect &track, float fraction, bool highlighted = false, bool usable = true);
 
 // A value between arrows, as "< 2 OF 8 >": text on a badge at x, y (its top), each arrow lit while there is a value that
@@ -792,10 +1013,23 @@ float DrawSelector(float x, float y, std::string_view text, bool previous, bool 
 [[nodiscard]] float MeasureSelector(std::string_view text);
 [[nodiscard]] float GetSelectorHeight();
 
+// How DrawSelector draws.
+struct SelectorOptions {
+    std::optional<Colour> colour;  // the plate, the value and the lit arrows in this colour (a warning in amber); none: the theme's
+    float height = 0;              // the plate's height; 0: the text's height + 6
+    bool highlighted = false;      // it has the focus: a theme's drawSurface gets its plate as LIT (the theme's own look is the same)
+};
+
+// DrawSelector with options. The value's plate is the theme's: a faint accent with an accent edge, or selectorFill
+// without an edge, the value in selectorText and the arrows in selectorArrows where those are set; a theme's
+// drawSurface draws the plate in its place (Surface::SELECTOR), and the value and the arrows are drawn over it.
+float DrawSelector(float x, float y, std::string_view text, bool previous, bool next, const SelectorOptions &options);
+[[nodiscard]] float GetSelectorHeight(const SelectorOptions &options);
+
 // Text centred on centreX, its top at y (a list's "NO FILES", a title).
 void DrawCentredText(float centreX, float y, std::string_view text, Colour colour, float scale = 1);
 
-// A warning sign: a triangle in colour with a "!", width wide, its top at x, y.
+// A warning sign: a triangle in colour with a "!" sized to it in any font, width wide, its top at x, y.
 void DrawWarningSign(float x, float y, float width, Colour colour);
 
 // --- Menus and navigation
@@ -847,7 +1081,8 @@ enum class MenuResult : uint8_t {
 MenuResult PressMenu(MenuState &menu, int count, input::gamepad::Button button, bool repeat = false);
 
 // Draws the menu's items as large box buttons centred in area, buttonHeight tall with a gap of half that, the selected
-// one lit with a shine; labels at the theme's menuTextScale, smaller where a button is too narrow for one.
+// one lit with a shine; labels at the theme's menuTextScale, smaller where a button is too narrow for one, in the
+// theme's menuFont where set (else its buttonFont, else its font).
 void DrawMenu(const Rect &area, const std::vector<std::string> &items, const MenuState &menu, float buttonHeight = 46);
 void DrawMenu(const Rect &area, std::initializer_list<std::string_view> items, const MenuState &menu, float buttonHeight = 46);
 
@@ -874,10 +1109,12 @@ enum class DialogAnswer : uint8_t {
     NONE,     // not answered (yet)
     CONFIRM,  // A: yes, or ok
     CANCEL,   // B: no, or closed
+    ALTERNATIVE,  // X or Y: the third answer of a QUESTION or WARNING that has one (Dialog::alternative)
 };
 
 // A dialog. The box grows to what it holds: a title too wide for the box is drawn smaller, down to scale 1, then over
-// several lines; the detail and the alert wrap; nothing is cut. "\n" in them starts a new line. A WAIT shows its
+// several lines; the detail and the alert wrap; nothing is cut. "\n" in them starts a new line. The title and a wait's
+// body are in the theme's dialogTitleFont where set. A WAIT shows its
 // title, detail, alert and body like the others, with a progress bar or a sweep under them instead of hints.
 struct Dialog {
     DialogKind kind = DialogKind::QUESTION;
@@ -903,12 +1140,15 @@ struct Dialog {
     std::vector<input::gamepad::Button> closeButtons;  // NOTICE: more buttons that close it as A does (START, say)
     float appear = 1;        // how far it has come in (0 to 1): the veil darkens and the box rises into place; Ask,
                              // Notify and Wait bring it in by themselves
+    std::string alternative;  // QUESTION and WARNING: the label of a third answer ("DON'T SAVE"), ALTERNATIVE; empty: none
+    input::gamepad::Button alternativeButton = input::gamepad::Button::X;  // the button that gives it: X or Y
 };
 
 // A dialog box centred in area, which is dimmed under it.
 void DrawDialog(const Rect &area, const Dialog &dialog);
 
-// The answer a button press gives dialog: A confirms (a QUESTION or WARNING only while canConfirm), B cancels; on a
+// The answer a button press gives dialog: A confirms (a QUESTION or WARNING only while canConfirm), B cancels, and
+// alternativeButton gives ALTERNATIVE on a QUESTION or WARNING with an alternative; on a
 // NOTICE A and its closeButtons close it, and B too while closeWithB; a WAIT takes B only while cancellable.
 [[nodiscard]] DialogAnswer PressDialog(const Dialog &dialog, input::gamepad::Button button);
 
@@ -923,6 +1163,10 @@ void GetDialogHints(const Dialog &dialog, std::vector<Hint> &hints);
 // (a tab's panel, say; the whole screen when not given). Owns the frames meanwhile: BeginFrame, behind, the dialog,
 // EndFrame. Needs Open.
 [[nodiscard]] bool Ask(const Dialog &dialog, const DrawBehind &behind = {}, std::optional<Rect> area = std::nullopt);
+
+// The same, returning the answer itself, for a dialog with a third answer (Dialog::alternative): CONFIRM, CANCEL or
+// ALTERNATIVE. Ask returns false for ALTERNATIVE as for CANCEL.
+[[nodiscard]] DialogAnswer AskForAnswer(const Dialog &dialog, const DrawBehind &behind = {}, std::optional<Rect> area = std::nullopt);
 
 // The same for a NOTICE: returns once it is closed (or its time runs out).
 void Notify(const Dialog &dialog, const DrawBehind &behind = {}, std::optional<Rect> area = std::nullopt);
@@ -949,7 +1193,8 @@ void DrawTextBox(const Rect &box, const TextBoxState &state, bool focused, std::
 // --- Forms
 
 // A form: a screen of settings described once as fields, drawn and answered by the widgets, with the values kept by the
-// title (each field points at its own). One row a field: its label in the left third, its control in the rest.
+// title (each field points at its own). One row a field: its label in the left third, its control in the rest; a
+// BUTTON is as wide as its label needs (MeasureBoxButton), the control's column at most.
 enum class FieldKind : uint8_t {
     SWITCH,  // on and off: left off, right on, A turns it over
     CHOICE,  // one of choices between arrows: left and right step, A takes the next (round)
@@ -991,9 +1236,21 @@ struct FormPress {
     int field = -1;  // the field the press was on
 };
 
+// How DrawForm draws its rows.
+struct FormOptions {
+    float selectorHeight = 0;   // a CHOICE's selector this tall; 0: the text's height + 6
+    bool controlRings = false;  // the selected row's switch or slider ringed as well as its row lit
+    std::optional<float> labelIndent;  // how far in from a row's left its label starts; none: 28, clear of the selection
+                                       // bar's chevron, or 12 where the theme's hideSelectionChevron leaves it out
+    float labelShare = 0;       // the label column's share of a row's width, the control's column taking the rest
+                                // (0.5: halves); 0: a third
+};
+
 // Draws fields as rows in area, scrolling when they do not fit; the selected one under the selection bar unless
-// selection is false (the focus is elsewhere on the screen).
-void DrawForm(const Rect &area, std::span<const Field> fields, FormState &state, float rowHeight = 36, bool selection = true);
+// selection is false (the focus is elsewhere on the screen). The selection bar is the selected row's one highlight:
+// its switch or slider is drawn without the pulsing ring of its own unless options.controlRings is set.
+void DrawForm(const Rect &area, std::span<const Field> fields, FormState &state, float rowHeight = 36, bool selection = true,
+              const FormOptions &options = {});
 
 // What button does in the form: up and down move between the usable fields, left, right and A change the selected one.
 [[nodiscard]] FormPress PressForm(std::span<const Field> fields, FormState &state, input::gamepad::Button button);
@@ -1009,6 +1266,7 @@ enum class KeyboardLayout : uint8_t {
     IPV4,    // a keypad of digits with a dot
     ACCENTS, // TEXT's page of accented letters, Latin-1 and Central European (its page key shows it with a loaded font)
     LATIN1_ACCENTS,  // the same with Latin-1's only (its page key shows it with the built-in fonts, which have no others)
+    ALPHANUMERIC,    // letters and digits only: no punctuation and no space, on the keys or on X
 };
 
 // The keyboard's layout, its selected key and its shift.
@@ -1017,6 +1275,13 @@ struct KeyboardState {
     int row = 0;
     int column = 0;
     bool shifted = false;
+    // The word on the enter key and in START's hint in place of ENTER ("SEND", "SIGN IN"), through the translator;
+    // null for ENTER. It must stay valid while the keyboard is used. The key keeps its width: the word is drawn at
+    // twice the size where it fits the key, else at the font's own size, and shortened past that.
+    const char *enterLabel = nullptr;
+    // B cancels, as BACK does, in place of deleting: for a short entry on a keypad, where a player expects B to leave.
+    // Deleting is then the DEL key's, and the hints show B CANCEL in place of B DELETE and BACK CANCEL.
+    bool cancelWithB = false;
 };
 
 // Opens the keyboard on layout: the layout's first key selected, shifted when capitals is true (on the layouts with
@@ -1032,7 +1297,7 @@ enum class KeyboardResult : uint8_t {
 
 // Feeds a button press to the keyboard, typing into box: the D-pad or the left stick moves over the keys, A presses the
 // selected key, B deletes before the caret, X types a space (a dot on the address and IPv4 layouts), Y shifts, START
-// enters, BACK cancels, the triggers move the caret.
+// enters, BACK cancels, the triggers move the caret. With the keyboard's cancelWithB, B cancels and deletes nothing.
 KeyboardResult PressKeyboard(KeyboardState &keyboard, TextBoxState &box, input::gamepad::Button button);
 
 // Where the keyboard goes: centred in within with its top at y, as wide as its layout needs (620 units for letters, 280
@@ -1060,8 +1325,29 @@ struct Toast {
 // Shows text for seconds from now (replacing what the toast showed).
 void ShowToast(Toast &toast, const std::string &text, float seconds = 3);
 
-// Draws the toast centred on centreX with its top at y, while it shows; nothing once it is over.
-void DrawToast(const Toast &toast, float centreX, float y);
+// How DrawToast draws its plate and its text; every field at its default keeps the plain toast.
+struct ToastOptions {
+    std::optional<Colour> fillTop;     // the plate's colour at its top; none: the theme's plateTop
+    std::optional<Colour> fillBottom;  // at its bottom; none: fillTop when that is set, else the theme's plateBottom (plateTop when flat)
+    std::optional<Colour> edge;        // the plate's edge; none: the theme's accentLight at 0.8
+    float edgeWidth = 0;               // the edge's width; 0: 1
+    std::optional<Colour> text;        // the text's colour; none: the theme's
+    std::optional<Font> font;          // the text's font; none: the theme's
+    float textScale = 1;               // the text's scale
+    float height = 0;                  // the plate's height; 0: the text's height + 16
+    float sidePadding = 0;             // the room each side of the text; 0: 16
+    float cornerRadius = -1;           // the plate's corner radius; negative: half its height (a pill)
+    float fadeInSeconds = -1;          // the time the toast takes to appear; negative: 0.25
+    float fadeOutSeconds = -1;         // the time it takes to go, at the end of its seconds; negative: 0.25
+    bool hideGlow = false;             // without the glow round the plate
+};
+
+// Draws the toast centred on centreX with its top at y, while it shows; nothing once it is over. The text is centred
+// in the plate's height.
+void DrawToast(const Toast &toast, float centreX, float y, const ToastOptions &options = {});
+
+// The plate's height, to place a toast in a layout.
+[[nodiscard]] float GetToastHeight(const ToastOptions &options = {});
 
 // --- Screens for tools
 

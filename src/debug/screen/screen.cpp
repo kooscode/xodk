@@ -57,10 +57,11 @@ int cursorY = MARGIN;
 uint32_t textColor = 0xFFFFFF;
 int textScale = 1;
 
-Screen CurrentScreen()
+// The screen in the mode's framebuffer, which use keeps from being released while the text is drawn.
+Screen CurrentScreen(const graphics::video::FramebufferUse &use)
 {
-    graphics::video::VideoMode mode = graphics::video::GetMode();
-    return Screen{graphics::video::GetFramebuffer(), mode.width, mode.height, mode.bitsPerPixel};
+    graphics::video::VideoMode mode = use.Mode();
+    return Screen{use.Pixels(), mode.width, mode.height, mode.bitsPerPixel};
 }
 
 // textColor in the screen's pixel format (black is zero in each).
@@ -122,7 +123,13 @@ void PrintArguments(const char *format, va_list arguments)
 {
     char message[MESSAGE_BYTES];
     vsnprintf(message, sizeof(message), format, arguments);
-    Screen screen = CurrentScreen();
+    PrintText(message);
+}
+
+void PrintText(const char *message)
+{
+    graphics::video::FramebufferUse use;
+    Screen screen = CurrentScreen(use);
     if (screen.pixels == nullptr)
         return;
     uint32_t foreground = TextColorOf(screen);
@@ -156,7 +163,8 @@ void Print(const char *format, ...)
 
 void Clear()
 {
-    Screen screen = CurrentScreen();
+    graphics::video::FramebufferUse use;
+    Screen screen = CurrentScreen(use);
     if (screen.pixels == nullptr)
         return;
     ClearScreen(screen);
@@ -164,10 +172,10 @@ void Clear()
 
 void MoveCursor(int x, int y)
 {
-    Screen screen = CurrentScreen();
-    if (x < MARGIN || x > screen.width - MARGIN - FONT_WIDTH)
+    graphics::video::VideoMode mode = graphics::video::GetMode();
+    if (x < MARGIN || x > mode.width - MARGIN - FONT_WIDTH)
         return;
-    if (y < MARGIN || y > screen.height - MARGIN - FONT_HEIGHT)
+    if (y < MARGIN || y > mode.height - MARGIN - FONT_HEIGHT)
         return;
     cursorX = x;
     cursorY = y;

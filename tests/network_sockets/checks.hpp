@@ -31,6 +31,9 @@ inline constexpr uint16_t TLS_EXPIRED_PORT = 5514;
 inline constexpr uint16_t TLS_OTHER_NAME_PORT = 5515;
 inline constexpr uint16_t TLS_UNTRUSTED_PORT = 5516;
 inline constexpr uint16_t HTTPS_PORT = 5517;
+// Where the first run tells the random generator to keep its seed (main.cpp, before anything seeds it).
+inline constexpr const char *RANDOM_SEED_FOLDER = "E:\\XODK\\network_sockets";
+inline constexpr const char *RANDOM_SEED_PATH = "E:\\XODK\\network_sockets\\random_seed.bin";
 // The name the test certificates are for.
 inline constexpr const char *TEST_SERVER_NAME = "xodk-test.example";
 
@@ -46,6 +49,7 @@ void Skip(const std::string &check, const std::string &detail);
 void TestPosixSockets();
 void TestWinsock();
 void TestTls();
+void TestRSA();
 void BenchmarkCryptography();
 
 }  // namespace tests::network

@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // The screen and its frames (ui.hpp): opening the canvas and the gamepads for the widgets, the frame's time, the
-// theme's background and overlay. The grid, the sparks and the scanlines are XODK Dash's, from OXOS's trainers menu.
+// theme's background and overlay. The grid, the sparks and the scanlines were XODK Dash's first look,
+// from OXOS's trainers menu.
 
 #include <xodk/ui/ui.hpp>
 
@@ -14,6 +15,7 @@
 #include <vector>
 #include <xodk/debug/output.hpp>
 #include <xodk/graphics/video.hpp>
+#include <xodk/profile/profile.hpp>
 
 namespace xodk::ui {
 
@@ -43,8 +45,8 @@ Clock::time_point frameBegan;
 FrameStatistics lastFrame{};
 bool opened = false;
 
-// The logical width: 854 on a wide screen (720p, 1080i, 720 x 480, or 480 lines with the console set to widescreen,
-// which the TV stretches to 16:9), else 640.
+// The logical width: 854 on a wide screen (an output wider than 640 pixels: 720p, or an overlay over a 720 x 480 or
+// 1080i window; or 480 lines with the console set to widescreen, which the TV stretches to 16:9), else 640.
 float ChooseScreenWidth()
 {
     bool wideOutput = canvas::GetOutputWidth() > static_cast<int>(NARROW_SCREEN_WIDTH);
@@ -148,9 +150,14 @@ void DrawOverlay()
 
 bool Open(const Theme &theme, bool waitForPads)
 {
+    return Open(theme, waitForPads, canvas::OpenSettings{});
+}
+
+bool Open(const Theme &theme, bool waitForPads, const canvas::OpenSettings &screen)
+{
     if (opened)
         return true;
-    if (!canvas::Open()) {
+    if (!canvas::Open(screen)) {
         // The controllers still run, so the title can still be left (BACK, a reboot).
         debug::output::Print("ui: the screen did not open\n");
         input::gamepad::Start(waitForPads);
@@ -197,8 +204,12 @@ Rect GetScreenArea()
 
 // --- Frames
 
+// The profiler's span for the widgets' frame, from BeginFrame to the end of its drawing (not Present's wait).
+constexpr const char *UI_SPAN = "ui";
+
 void BeginFrame()
 {
+    profile::BeginScope(UI_SPAN);
     Clock::time_point now = Clock::now();
     frameBegan = now;
     if (!frameTime.started) {
@@ -218,6 +229,7 @@ void EndFrame()
     DrawOverlay();
     // The frame's work, before Present waits for the vertical blank.
     float milliseconds = std::chrono::duration<float, std::milli>(Clock::now() - frameBegan).count();
+    profile::EndScope(UI_SPAN);
     canvas::Present();
     canvas::FrameStatistics drawn = canvas::GetFrameStatistics();
     lastFrame = FrameStatistics{drawn.draws, drawn.vertices, milliseconds};

@@ -222,6 +222,8 @@ struct ProgramInformation {
     uint16_t attributes = 0;
     uint16_t addressRegisters = 0;
     uint16_t attributesRead = 0;  // one bit per attribute register (v0 to v15)
+    uint16_t outputsWritten = 0;  // one bit per NV2A output number (oPos 0, oD0 3, oD1 4, oFog 5, oPts 6, oB0 7, oB1 8, oT0-3 9-12)
+    uint8_t constantsRead = 0;    // distinct constant registers read (0 to 192)
     bool positionInvariant = false;  // OPTION ARB_position_invariant: oPos as the fixed-function pipeline computes it
 };
 

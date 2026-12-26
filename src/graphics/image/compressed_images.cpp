@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <new>
 
 namespace xodk::graphics::image {
 
@@ -193,8 +194,10 @@ CompressedFormat ChooseCompressedFormat(const Image &image)
     return ChooseCompressedFormat(image.pixels.data(), image.pixels.size());
 }
 
-bool CompressPixels(std::span<const uint32_t *const> faces, uint32_t width, uint32_t height, CompressedFormat format, Mipmaps mipmaps,
-                    CompressionQuality quality, CompressedImage *compressed)
+namespace {
+
+bool CompressPixelsOrThrow(std::span<const uint32_t *const> faces, uint32_t width, uint32_t height, CompressedFormat format, Mipmaps mipmaps,
+                           CompressionQuality quality, CompressedImage *compressed)
 {
     if (width == 0 || height == 0 || (faces.size() != 1 && faces.size() != 6) || (faces.size() == 6 && width != height))
         return false;
@@ -213,6 +216,20 @@ bool CompressPixels(std::span<const uint32_t *const> faces, uint32_t width, uint
     }
     *compressed = std::move(result);
     return true;
+}
+
+}  // namespace
+
+bool CompressPixels(std::span<const uint32_t *const> faces, uint32_t width, uint32_t height, CompressedFormat format, Mipmaps mipmaps,
+                    CompressionQuality quality, CompressedImage *compressed)
+{
+    // Without memory for the blocks or a level the compression fails like any other: false, never an exception (titles
+    // build without exceptions, and C callers cannot take one).
+    try {
+        return CompressPixelsOrThrow(faces, width, height, format, mipmaps, quality, compressed);
+    } catch (const std::bad_alloc &) {
+        return false;
+    }
 }
 
 bool Compress(const Image &image, CompressedFormat format, Mipmaps mipmaps, CompressionQuality quality, CompressedImage *compressed)

@@ -39,6 +39,8 @@ struct FramePeriod {
     uint64_t draws = 0;
     uint64_t pushBufferWaits = 0;
     uint64_t pushBufferWaitCycles = 0;
+    uint64_t stagingWaits = 0;
+    uint64_t stagingWaitCycles = 0;
     int passCount = 0;
     PassPeriod passes[MAX_FRAME_PASSES];
 };

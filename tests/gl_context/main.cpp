@@ -15,11 +15,13 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <malloc.h>
+#include <thread>
 #include <xodk.hpp>
 
 #include "test_status.hpp"
@@ -429,6 +431,28 @@ bool SwapsWithoutWaiting(int interval, int swaps)
     return gpu::GetVerticalBlankCount() == start;
 }
 
+// The turns a lower-priority thread gets while the main thread swaps empty frames at interval 0 for about a second: every
+// back buffer is then queued and each swap waits for a vertical blank, a wait that must leave the processor to others.
+uint64_t WorkerTurnsWhileSwapsWait(int frames)
+{
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> turns{0};
+    std::thread worker([&stop, &turns] {
+        static_cast<void>(xodk::runtime::threads::SetCurrentThreadPriority(xodk::runtime::threads::Priority::BELOW_NORMAL));
+        while (!stop.load(std::memory_order_relaxed))
+            turns.fetch_add(1, std::memory_order_relaxed);
+    });
+    SDL_GL_SetSwapInterval(0);
+    for (int frame = 0; frame < frames; frame++) {
+        glClear(GL_COLOR_BUFFER_BIT);
+        SDL_GL_SwapWindow(SDL_GL_GetCurrentWindow());
+    }
+    stop = true;
+    worker.join();
+    SDL_GL_SetSwapInterval(1);
+    return turns.load();
+}
+
 void TestSwapIntervals()
 {
     constexpr int FRAMES = 30;
@@ -444,6 +468,10 @@ void TestSwapIntervals()
     Report(SwapsWithoutWaiting(0, 1), "swap interval 0: a swap with a free back buffer does not wait");
     Report(!SwapsWithoutWaiting(1, 2), "swap interval 1: the second swap waits for a vertical blank");
     SDL_GL_SetSwapInterval(1);
+    uint64_t turns = WorkerTurnsWhileSwapsWait(FRAMES * 2);
+    std::snprintf(detail, sizeof(detail), "%llu turns in %d frames", static_cast<unsigned long long>(turns), FRAMES * 2);
+    std::printf("gl_context: a lower-priority worker while swaps wait: %s\n", detail);
+    Report(turns >= 1000000, "a lower-priority thread runs while swaps wait for a back buffer", detail);
 }
 
 // --- Windows made and destroyed
@@ -707,7 +735,14 @@ void TestSixteenBitDither(SDL_Window *window)
     std::snprintf(detail, sizeof(detail), "vertical steps: %d dithered, %d with GL_DITHER off", dithered, flat);
     std::printf("gl_context: 16-bit dither: %s\n", detail);
     Report(flat == 0, "a 16-bit gradient without GL_DITHER has identical rows", detail);
-    Report(dithered > SAMPLE_WIDTH, "a 16-bit gradient with GL_DITHER (the default) is dithered", detail);
+    // xemu does not dither (sdk/PERFORMANCE.md, section 1): rows that are all alike with GL_DITHER on are its deviation,
+    // while some dithering that is too little is a failure anywhere.
+    if (dithered == 0) {
+        status::Report(status::Verdict::DEVIATION, "gl_context: DEVIATION a 16-bit gradient with GL_DITHER (the default) is not dithered (%s; xemu does not dither)\n",
+                       detail);
+    } else {
+        Report(dithered > SAMPLE_WIDTH, "a 16-bit gradient with GL_DITHER (the default) is dithered", detail);
+    }
 
     std::printf("gl_context: 16-bit gradients on screen for 4 seconds: dithered above, GL_DITHER off below\n");
     Uint64 end = SDL_GetTicks() + 4000;

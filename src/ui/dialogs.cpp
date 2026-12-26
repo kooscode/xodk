@@ -7,6 +7,7 @@
 #include <xodk/ui/ui.hpp>
 
 #include "ui/scratch_text.h"
+#include "ui/theme_private.h"
 
 #include <algorithm>
 #include <array>
@@ -23,11 +24,20 @@ using input::gamepad::Button;
 constexpr float DIALOG_WIDTH = 400;
 constexpr float DIALOG_MARGIN = 12;
 constexpr float SIGN_WIDTH = 22;
-// The rows of a dialog: the space above the title, between its parts, and the hints' row with the space under it.
+// The title's height the warning sign's place was set for: the built-in 8 x 8 font at scale 2.
+constexpr float SIGN_TITLE_HEIGHT = 16;
+// The rows of a dialog: the space above the title, between its parts, the room the hints' row has over the hints'
+// own height (the space under them), and the bar's row.
 constexpr float TOP_SPACE = 14;
 constexpr float PART_GAP = 8;
-constexpr float HINTS_ROW = 30;
+constexpr float HINTS_ROW_ROOM = 12;
 constexpr float BAR_ROW = 18;
+
+// The hints' row with the space under it.
+float HintsRow()
+{
+    return GetHintsHeight() + HINTS_ROW_ROOM;
+}
 
 // The lines of a dialog laid out in its box's width: the title's scale and lines, the detail's lines, the box's height.
 struct DialogLayout {
@@ -39,7 +49,20 @@ struct DialogLayout {
     std::vector<std::string> alertLines;
     float bodyScale;
     std::vector<std::string> bodyLines;
+    bool titleInTextFont;   // the title in the theme's font: it needs more than one line in the larger dialogTitleFont
+    float titleLineHeight;  // a line of the title and of the body, in the title's font at their scales
+    float bodyLineHeight;
     float height;
+};
+
+// While it lives, the theme's font is its dialogTitleFont where set: the title and a wait's body are fitted, measured
+// and drawn in it.
+class TitleFontScope {
+public:
+    TitleFontScope() : font(GetTheme().ownDialogTitleFont, GetTheme().dialogTitleFont) {}
+
+private:
+    RoleFontScope font;
 };
 
 // The largest scale a dialog's title and wait body take: the theme's, else 2 at 720p and 1.5 at 480p.
@@ -57,6 +80,8 @@ struct LayoutKey {
     float areaWidth = -1;
     float titleScale = 0;
     Font font{};
+    bool ownTitleFont = false;
+    Font titleFont{};
     bool capitals = false;
     DialogKind kind = DialogKind::QUESTION;
     std::string title;
@@ -90,18 +115,33 @@ DialogLayout LayOut(const Rect &area, const Dialog &dialog)
     float signRoom = dialog.kind == DialogKind::WARNING ? SIGN_WIDTH + 10 : 0;
     // Large, smaller when a long title needs it, down to scale 1; past that over several lines, never cut (FitText).
     constexpr int NEVER_CUT = 1000;
-    const FittedText &title = FitText(dialog.title, inner - signRoom, TitleScale(), 1, NEVER_CUT);
-    layout.titleScale = title.scale;
-    layout.titleLines = dialog.title.empty() ? std::vector<std::string>{} : title.lines;
+    const Theme &theme = GetTheme();
+    const Font textFont = theme.font;
+    {
+        TitleFontScope titleFont;
+        const FittedText &title = FitText(dialog.title, inner - signRoom, TitleScale(), 1, NEVER_CUT);
+        layout.titleScale = title.scale;
+        layout.titleLines = dialog.title.empty() ? std::vector<std::string>{} : title.lines;
+        layout.titleLineHeight = GetTextHeight(layout.titleScale);
+        layout.titleInTextFont = theme.ownDialogTitleFont && title.lines.size() > 1 && GetTextHeight(1, textFont) < GetTextHeight();
+        // A wait's body as large as the title, smaller to fit, over more lines past scale 1.
+        const FittedText &body = FitText(dialog.body, inner, layout.titleScale, 1, NEVER_CUT);
+        layout.bodyScale = body.scale;
+        layout.bodyLines = dialog.kind == DialogKind::WAIT && !dialog.body.empty() ? body.lines : std::vector<std::string>{};
+        layout.bodyLineHeight = GetTextHeight(layout.bodyScale);
+    }
+    // A title too long for one line in a dialogTitleFont larger than the theme's font goes down to the theme's font, as
+    // a stretched title goes down a scale, before it takes more lines.
+    if (layout.titleInTextFont) {
+        layout.titleLines = FitText(dialog.title, inner - signRoom, 1, 1, NEVER_CUT).lines;
+        layout.titleScale = 1;
+        layout.titleLineHeight = GetTextHeight();
+    }
     layout.detailLines = dialog.detailRuns.empty() ? WrapToWidth(dialog.detail, inner) : std::vector<std::string>{};
     layout.detailRunLines = WrapRuns(dialog.detailRuns, inner);
     layout.alertLines = WrapToWidth(dialog.alert, inner);
-    // A wait's body as large as the title, smaller to fit, over more lines past scale 1.
-    const FittedText &body = FitText(dialog.body, inner, layout.titleScale, 1, NEVER_CUT);
-    layout.bodyScale = body.scale;
-    layout.bodyLines = dialog.kind == DialogKind::WAIT && !dialog.body.empty() ? body.lines : std::vector<std::string>{};
     float lineHeight = GetTextHeight() + 3;
-    float height = TOP_SPACE + static_cast<float>(layout.titleLines.size()) * (GetTextHeight(layout.titleScale) + 4);
+    float height = TOP_SPACE + static_cast<float>(layout.titleLines.size()) * (layout.titleLineHeight + 4);
     size_t detailCount = layout.detailLines.size() + layout.detailRunLines.size();
     if (detailCount != 0)
         height += PART_GAP + static_cast<float>(detailCount) * lineHeight;
@@ -109,12 +149,12 @@ DialogLayout LayOut(const Rect &area, const Dialog &dialog)
         height += (detailCount == 0 ? PART_GAP : 0) + static_cast<float>(layout.alertLines.size()) * lineHeight;
     if (dialog.kind == DialogKind::WAIT) {
         if (!layout.bodyLines.empty())
-            height += PART_GAP + static_cast<float>(layout.bodyLines.size()) * (GetTextHeight(layout.bodyScale) + 4);
+            height += PART_GAP + static_cast<float>(layout.bodyLines.size()) * (layout.bodyLineHeight + 4);
         if (dialog.progress >= 0 || dialog.sweep)
             height += BAR_ROW;
-        height += dialog.cancellable ? PART_GAP + HINTS_ROW : DIALOG_MARGIN + 4;
+        height += dialog.cancellable ? PART_GAP + HintsRow() : DIALOG_MARGIN + 4;
     } else {
-        height += PART_GAP + HINTS_ROW;
+        height += PART_GAP + HintsRow();
     }
     layout.height = std::max(height, 84.0f);
     return layout;
@@ -141,6 +181,7 @@ const DialogLayout &LayOutOnce(const Rect &area, const Dialog &dialog)
     for (KeptLayout &entry : kept) {
         const LayoutKey &key = entry.key;
         bool same = entry.lastUse != 0 && key.areaWidth == area.w && key.titleScale == TitleScale() && key.font == theme.font
+                    && key.ownTitleFont == theme.ownDialogTitleFont && (!theme.ownDialogTitleFont || key.titleFont == theme.dialogTitleFont)
                     && key.capitals == theme.capitals && key.kind == dialog.kind && key.title == dialog.title && key.detail == dialog.detail
                     && SameRuns(key.detailRuns, dialog.detailRuns) && key.alert == dialog.alert && key.body == dialog.body
                     && key.bar == (dialog.progress >= 0 || dialog.sweep) && key.cancellable == dialog.cancellable;
@@ -151,8 +192,9 @@ const DialogLayout &LayOutOnce(const Rect &area, const Dialog &dialog)
         if (entry.lastUse < oldest->lastUse)
             oldest = &entry;
     }
-    oldest->key = LayoutKey{area.w,       TitleScale(),        theme.font,   theme.capitals, dialog.kind, dialog.title, dialog.detail, dialog.detailRuns,
-                            dialog.alert, dialog.body, dialog.progress >= 0 || dialog.sweep, dialog.cancellable};
+    oldest->key = LayoutKey{area.w,        TitleScale(), theme.font,    theme.ownDialogTitleFont, theme.dialogTitleFont, theme.capitals,
+                            dialog.kind,   dialog.title, dialog.detail, dialog.detailRuns,        dialog.alert,          dialog.body,
+                            dialog.progress >= 0 || dialog.sweep, dialog.cancellable};
     oldest->layout = LayOut(area, dialog);
     oldest->lastUse = uses;
     return oldest->layout;
@@ -170,6 +212,17 @@ void SetHint(Hint &hint, const Dialog &dialog, Button button, const std::string 
     }
 }
 
+// Whether dialog has a third answer, and the button that gives it: Y when asked for, else X.
+bool HasAlternative(const Dialog &dialog)
+{
+    return dialog.kind != DialogKind::WAIT && dialog.kind != DialogKind::NOTICE && !dialog.alternative.empty();
+}
+
+Button AlternativeButtonOf(const Dialog &dialog)
+{
+    return dialog.alternativeButton == Button::Y ? Button::Y : Button::X;
+}
+
 }  // namespace
 
 namespace {
@@ -180,10 +233,13 @@ void FindDialogHints(const Dialog &dialog, std::vector<Hint> &hints)
 {
     bool confirm = dialog.kind == DialogKind::NOTICE || (dialog.kind != DialogKind::WAIT && dialog.canConfirm);
     bool cancel = dialog.kind == DialogKind::WAIT ? dialog.cancellable : dialog.kind != DialogKind::NOTICE;
-    hints.resize((confirm ? 1 : 0) + (cancel ? 1 : 0));
+    bool alternative = HasAlternative(dialog);
+    hints.resize((confirm ? 1 : 0) + (alternative ? 1 : 0) + (cancel ? 1 : 0));
     size_t next = 0;
     if (confirm)
         SetHint(hints[next++], dialog, Button::A, dialog.kind == DialogKind::NOTICE ? dialog.ok : dialog.confirm, DialogAnswer::CONFIRM);
+    if (alternative)
+        SetHint(hints[next++], dialog, AlternativeButtonOf(dialog), dialog.alternative, DialogAnswer::ALTERNATIVE);
     if (cancel)
         SetHint(hints[next], dialog, Button::B, dialog.cancel, DialogAnswer::CANCEL);
 }
@@ -261,21 +317,28 @@ void DrawDialog(const Rect &area, const Dialog &dialog)
     bool asks = dialog.kind == DialogKind::QUESTION;
     Colour edge = destructive ? theme.error : asks ? theme.warning : theme.accent;
     float pulse = 0.7f + 0.3f * std::sin(GetTime() * 3.2f);
-    DrawGlow(box, theme.panelRadius, FadeColour(edge, 0.22f * pulse), 14);
-    FillRounded(box, theme.panelRadius, MixColours(MakeColour(0x000000, 0.97f), FadeColour(edge, 0.97f), 0.10f),
-                MixColours(MakeColour(0x000000, 0.97f), FadeColour(edge, 0.97f), 0.04f));
-    StrokeRounded(box, theme.panelRadius, 2, FadeColour(edge, 0.85f));
+    if (!DrawThemeSurface(box, theme.panelRadius, Surface::DIALOG, SurfaceState::NORMAL)) {
+        DrawGlow(box, theme.panelRadius, FadeColour(edge, 0.22f * pulse), 14);
+        Colour boxTop = MixColours(MakeColour(0x000000, 0.97f), FadeColour(edge, 0.97f), 0.10f);
+        FillRounded(box, theme.panelRadius, boxTop, ShadeTo(boxTop, MixColours(MakeColour(0x000000, 0.97f), FadeColour(edge, 0.97f), 0.04f)));
+        StrokeRounded(box, theme.panelRadius, 2, FadeColour(edge, 0.85f));
+    }
 
     // The title, centred, after a warning sign when destructive.
     float signRoom = destructive ? SIGN_WIDTH + 10 : 0;
-    float titleHeight = GetTextHeight(layout.titleScale);
+    float titleHeight = layout.titleLineHeight;
     float y = box.y + TOP_SPACE;
     for (size_t index = 0; index < layout.titleLines.size(); index++) {
+        std::optional<TitleFontScope> titleFont;
+        if (!layout.titleInTextFont)
+            titleFont.emplace();
         const std::string &line = layout.titleLines[index];
         float lineX = box.x + (box.w - MeasureText(line, layout.titleScale) - (index == 0 ? signRoom : 0)) / 2;
+        // The sign stands 2 units above a title 16 units tall, its middle on the title's; a taller title has it lower by
+        // half the difference, so it stays on the title's middle in any font.
         if (index == 0 && destructive)
-            DrawWarningSign(lineX, y - 2, SIGN_WIDTH, edge);
-        DrawShadowedText(lineX + (index == 0 ? signRoom : 0), y, line, destructive ? theme.error : theme.accentPale, layout.titleScale);
+            DrawWarningSign(lineX, y - 2 + std::max(0.0f, titleHeight - SIGN_TITLE_HEIGHT) / 2, SIGN_WIDTH, edge);
+        DrawProminentText(lineX + (index == 0 ? signRoom : 0), y, line, destructive ? theme.error : theme.accentPale, layout.titleScale);
         y += titleHeight + 4;
     }
     float lineHeight = GetTextHeight() + 3;
@@ -301,34 +364,28 @@ void DrawDialog(const Rect &area, const Dialog &dialog)
         if (!layout.bodyLines.empty())
             y += PART_GAP;
         for (const std::string &line : layout.bodyLines) {
+            TitleFontScope titleFont;
             DrawText(box.x + (box.w - MeasureText(line, layout.bodyScale)) / 2, y, line, theme.dimText, layout.bodyScale);
-            y += GetTextHeight(layout.bodyScale) + 4;
+            y += layout.bodyLineHeight + 4;
         }
         if (dialog.cancellable) {
             static Hint hint;
             SetHint(hint, dialog, Button::B, dialog.cancel, DialogAnswer::CANCEL);
-            DrawHint(box.x + (box.w - MeasureHints(std::span<const Hint>(&hint, 1))) / 2, box.y + box.h - HINTS_ROW, hint);
+            DrawHint(box.x + (box.w - MeasureHints(std::span<const Hint>(&hint, 1))) / 2, box.y + box.h - HintsRow(), hint);
         }
-        float barBottom = dialog.cancellable ? box.y + box.h - HINTS_ROW - PART_GAP : box.y + box.h - DIALOG_MARGIN;
+        float barBottom = dialog.cancellable ? box.y + box.h - HintsRow() - PART_GAP : box.y + box.h - DIALOG_MARGIN;
         Rect bar{box.x + DIALOG_MARGIN * 2, barBottom - 10, box.w - DIALOG_MARGIN * 4, 8};
         if (dialog.progress >= 0) {
             DrawProgressBar(bar, dialog.progress);
         } else if (dialog.sweep) {
-            // Work of unknown length: a band sweeping across the bar.
-            DrawProgressBar(bar, 0);
-            float band = bar.w / 4;
-            float position = std::fmod(GetTime() * 0.8f, 1.0f) * (bar.w + band) - band;
-            float left = std::max(bar.x, bar.x + position);
-            float right = std::min(bar.x + bar.w, bar.x + position + band);
-            if (right - left >= bar.h)
-                FillRounded(Rect{left, bar.y, right - left, bar.h}, bar.h / 2, theme.accentLight, theme.accentDark);
+            DrawSweepBar(bar);
         }
         return;
     }
     // Kept from frame to frame, so a dialog that stays up allocates nothing for its hints.
     static std::vector<Hint> hints;
     FindDialogHints(dialog, hints);
-    DrawHints(box.x + (box.w - MeasureHints(hints)) / 2, box.y + box.h - HINTS_ROW, hints);
+    DrawHints(box.x + (box.w - MeasureHints(hints)) / 2, box.y + box.h - HintsRow(), hints);
 }
 
 DialogAnswer PressDialog(const Dialog &dialog, Button button)
@@ -342,15 +399,21 @@ DialogAnswer PressDialog(const Dialog &dialog, Button button)
     }
     if (button == Button::A && dialog.canConfirm)
         return DialogAnswer::CONFIRM;
+    if (HasAlternative(dialog) && button == AlternativeButtonOf(dialog))
+        return DialogAnswer::ALTERNATIVE;
     return button == Button::B ? DialogAnswer::CANCEL : DialogAnswer::NONE;
+}
+
+DialogAnswer AskForAnswer(const Dialog &dialog, const DrawBehind &behind, std::optional<Rect> area)
+{
+    return RunDialog(dialog, behind, area, [](Dialog &, DialogAnswer taken) {
+        return taken != DialogAnswer::NONE;
+    });
 }
 
 bool Ask(const Dialog &dialog, const DrawBehind &behind, std::optional<Rect> area)
 {
-    DialogAnswer answer = RunDialog(dialog, behind, area, [](Dialog &, DialogAnswer taken) {
-        return taken != DialogAnswer::NONE;
-    });
-    return answer == DialogAnswer::CONFIRM;
+    return AskForAnswer(dialog, behind, area) == DialogAnswer::CONFIRM;
 }
 
 void Notify(const Dialog &dialog, const DrawBehind &behind, std::optional<Rect> area)

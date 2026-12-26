@@ -1,19 +1,42 @@
 # The toolchain: finds LLVM 21 and sets the target flags. Included by XODK's own Makefile and, in the SDK as it ships, by
 # xodk.mk (titles).
 
+# --- The host system
+
+# XODK_HOST is linux, darwin (macOS) or windows. On Windows the build runs under native GNU make with a POSIX shell
+# (sh.exe) on the PATH: programs carry .exe, paths are written C:/folder, and Python is python (python3 is the
+# Microsoft Store's stub there).
+ifeq ($(OS),Windows_NT)
+XODK_HOST := windows
+XODK_EXE := .exe
+XODK_PYTHON ?= python
+else
+XODK_HOST := $(shell uname -s | tr A-Z a-z)
+XODK_EXE :=
+XODK_PYTHON ?= python3
+endif
+
 # --- Finding LLVM
 
 # XODK_LLVM is the folder that holds bin/clang. The default is the release unpacked to /opt, then the
 # distribution's LLVM 21 (Ubuntu 26.04: apt install clang-21 lld-21 llvm-21), then Homebrew's llvm@21 on macOS.
-# Set it in the environment or on the make command line to use another one.
+# Set it in the environment or on the make command line to use another one (on Windows always: no folder is searched).
 ifeq ($(XODK_LLVM),)
 XODK_LLVM := $(firstword $(foreach folder,/opt/llvm-21.1.8 /usr/lib/llvm-21 /opt/homebrew/opt/llvm@21 /usr/local/opt/llvm@21, \
-    $(if $(wildcard $(folder)/bin/clang),$(folder))))
+    $(if $(wildcard $(folder)/bin/clang$(XODK_EXE)),$(folder))))
 endif
 ifeq ($(XODK_LLVM),)
+ifeq ($(XODK_HOST),darwin)
+$(error XODK needs LLVM 21: brew install llvm@21 lld@21, or set XODK_LLVM to the folder that holds bin/clang)
+else ifeq ($(XODK_HOST),windows)
+$(error XODK needs LLVM 21. Unpack LLVM's 21.1.8 release (clang+llvm-21.1.8-x86_64-pc-windows-msvc.tar.xz from \
+github.com/llvm/llvm-project/releases/tag/llvmorg-21.1.8) to a folder without spaces and set XODK_LLVM to it, \
+written with forward slashes (C:/llvm-21.1.8))
+else
 $(error XODK needs LLVM 21. Unpack LLVM's 21.1.8 release (LLVM-21.1.8-Linux-X64.tar.xz from \
 github.com/llvm/llvm-project/releases/tag/llvmorg-21.1.8) to /opt/llvm-21.1.8, \
 install the distribution's clang-21, lld-21 and llvm-21, or set XODK_LLVM to the folder that holds bin/clang)
+endif
 endif
 
 XODK_CLANG_VERSION := $(shell $(XODK_LLVM)/bin/clang -dumpversion)
@@ -26,7 +49,11 @@ endif
 
 CC := $(XODK_LLVM)/bin/clang
 CXX := $(XODK_LLVM)/bin/clang++
-LINKER := $(XODK_LLVM)/bin/lld-link
+# lld-link sits beside clang, except in Homebrew, where lld is a formula of its own (lld@21).
+LINKER := $(firstword $(wildcard $(XODK_LLVM)/bin/lld-link$(XODK_EXE) /opt/homebrew/opt/lld@21/bin/lld-link /usr/local/opt/lld@21/bin/lld-link))
+ifeq ($(LINKER),)
+$(error $(XODK_LLVM)/bin has no lld-link$(if $(filter darwin,$(XODK_HOST)), (brew install lld@21)); XODK links with LLVM 21's lld)
+endif
 ARCHIVER := $(XODK_LLVM)/bin/llvm-ar
 OBJCOPY := $(XODK_LLVM)/bin/llvm-objcopy
 NM := $(XODK_LLVM)/bin/llvm-nm
@@ -80,6 +107,12 @@ XODK_ASFLAGS = $(XODK_TARGET_FLAGS) $(XODK_SYSTEM_INCLUDES) $(XODK_DEFINES) $(XO
 # section that is not a COMDAT one, and only -ffunction-sections and -fdata-sections make COMDAT ones.
 XODK_LINKFLAGS := -lldmingw -machine:x86 -subsystem:windows -fixed -base:0x00010000 -entry:xodk_entry \
     -nodefaultlib -debug:dwarf -opt:ref -opt:safeicf -merge:.CRT=.rdata
+# A build with SOURCE_DATE_EPOCH set (https://reproducible-builds.org/specs/source-date-epoch/) stamps that time instead of the
+# clock: lld-link puts it in the PE header and the debug directory, cxbe in the XBE header and certificate, isonator in the
+# disc image's volume descriptor, so two builds of the same sources are byte-identical.
+ifneq ($(SOURCE_DATE_EPOCH),)
+XODK_LINKFLAGS += -timestamp:$(SOURCE_DATE_EPOCH)
+endif
 
 # --- Output
 

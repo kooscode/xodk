@@ -96,6 +96,12 @@ enum class StartPicture : uint8_t {
 // the console's); false when there are no more.
 [[nodiscard]] bool NextMode(ModeListPosition &position, int bitsPerPixel, int refreshHz, VideoMode *mode);
 
+// Whether mode (one NextMode listed, or GetMode's) is shown progressively on this console's AV pack and settings: 720p,
+// the VGA modes, and the 480-line modes on the high definition AV pack of an NTSC console with 480p on. False for the
+// interlaced ones (480 lines on every other AV pack, on a PAL console or with 480p off; 1080i) and for a mode the
+// console does not offer.
+[[nodiscard]] bool IsProgressive(const VideoMode &mode);
+
 // The TV encoder's settings word (ENCODER_...).
 [[nodiscard]] uint32_t GetEncoderSettings();
 
@@ -103,8 +109,35 @@ enum class StartPicture : uint8_t {
 [[nodiscard]] uint32_t GetAvMode();
 
 // The framebuffer the display scans out, or the mode's once the GPU shows its own (made again after ReleaseFramebuffer;
-// null when that cannot be done, in a DPC, or there is no memory).
+// null when that cannot be done, in a DPC, or there is no memory). Its lines are packed: the pitch is the mode's width
+// times its bytes a pixel, in every mode.
 [[nodiscard]] uint8_t *GetFramebuffer();
+
+// Keeps the mode's framebuffer from being freed while it lives (by ReleaseFramebuffer, or by SetMode, which waits for it),
+// for drawing into it from a thread other than the one that swaps or sets modes (the debug screen does, from a test's
+// status thread, say): Pixels is GetFramebuffer's buffer (null as GetFramebuffer gives it) and Mode the mode it was made
+// for, read together.
+class FramebufferUse {
+public:
+    FramebufferUse();
+    ~FramebufferUse();
+    FramebufferUse(const FramebufferUse &) = delete;
+    FramebufferUse &operator=(const FramebufferUse &) = delete;
+
+    [[nodiscard]] uint8_t *Pixels() const
+    {
+        return pixels;
+    }
+
+    [[nodiscard]] VideoMode Mode() const
+    {
+        return mode;
+    }
+
+private:
+    uint8_t *pixels = nullptr;
+    VideoMode mode{};
+};
 
 // Makes the display scan out framebuffer, which must be in contiguous memory below 2 GB.
 void SetFramebuffer(uint8_t *framebuffer);
@@ -112,8 +145,8 @@ void SetFramebuffer(uint8_t *framebuffer);
 // Gives the mode's framebuffer back to the system while the display shows other buffers (the GPU's: an OpenGL context
 // releases it, 1.2 MB at 640 x 480, 3.5 MB at 720p and 7.9 MB at 1080i at 32 bits a pixel). GetFramebuffer makes a new,
 // black one when it is next called (by the debug screen, or the GPU's shutdown showing it again). Does nothing while the
-// display scans it out (a picture kept until the GPU's first frame), and returns false then, to be called again later;
-// nothing to do when a title's own framebuffer (SetFramebuffer) is set.
+// display scans it out (a picture kept until the GPU's first frame) or a FramebufferUse holds it, and returns false
+// then, to be called again later; nothing to do when a title's own framebuffer (SetFramebuffer) is set.
 bool ReleaseFramebuffer();
 
 // Makes the processor's writes to the framebuffer (write-combined memory) reach it.

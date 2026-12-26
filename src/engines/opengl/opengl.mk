@@ -14,7 +14,7 @@ GL_SOURCES := $(wildcard $(GL_ENGINE)/*.cpp) $(GL_CORE_SOURCES)
 GL_PROCEDURE_TABLE := build/generated/$(GL_ENGINE)/procedure_table.cpp
 $(XODK)/$(GL_PROCEDURE_TABLE): $(addprefix $(XODK)/,$(filter %.cpp,$(GL_SOURCES))) $(XODK)/tools/generate_gl_procedure_table.py
 	@echo "[ GEN  ] $(GL_PROCEDURE_TABLE)"
-	$(QUIET)python3 -I $(XODK)/tools/generate_gl_procedure_table.py $@ $(filter %.cpp,$^)
+	$(QUIET)$(XODK_PYTHON) -I $(XODK)/tools/generate_gl_procedure_table.py $@ $(filter %.cpp,$^)
 GL_SOURCES += $(GL_PROCEDURE_TABLE)
 
 GL_ARCHIVE := $(LIBRARIES)/libxodk_opengl.a

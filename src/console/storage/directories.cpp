@@ -72,7 +72,18 @@ std::optional<DriveSpace> GetDriveSpace(const char *path)
     ULARGE_INTEGER totalBytes;
     if (!GetDiskFreeSpaceExA(folder.c_str(), &freeBytes, &totalBytes, nullptr))
         return std::nullopt;
-    return DriveSpace{freeBytes.QuadPart, totalBytes.QuadPart};
+    // The cluster's size is the drive's, asked of its top folder.
+    DWORD sectorsPerCluster = 0;
+    DWORD bytesPerSector = 0;
+    DWORD freeClusters = 0;
+    DWORD totalClusters = 0;
+    char fullPath[MAX_PATH];
+    char root[4] = "?:\\";
+    if (GetFullPathNameA(folder.c_str(), sizeof(fullPath), fullPath, nullptr) != 0 && fullPath[1] == ':')
+        root[0] = fullPath[0];
+    if (!GetDiskFreeSpaceA(root, &sectorsPerCluster, &bytesPerSector, &freeClusters, &totalClusters))
+        sectorsPerCluster = 0;
+    return DriveSpace{freeBytes.QuadPart, totalBytes.QuadPart, sectorsPerCluster * bytesPerSector};
 }
 
 const char *DescribeListResult(ListResult result)

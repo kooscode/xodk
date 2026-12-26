@@ -23,6 +23,10 @@ void Print(const char *format, ...) __attribute__((format(printf, 1, 2)));
 // Print with its arguments in a va_list.
 void PrintArguments(const char *format, va_list arguments) __attribute__((format(printf, 1, 0)));
 
+// Prints text as it is, without formatting or the C library: usable at any IRQL, an interrupt handler's included, where
+// Print's vsnprintf would reach thread-local state the interrupted context may not have.
+void PrintText(const char *text);
+
 // Blanks the screen and puts the cursor at the top left.
 void Clear();
 

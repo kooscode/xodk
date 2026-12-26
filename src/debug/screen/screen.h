@@ -12,6 +12,8 @@ extern "C" {
 #endif
 
 void xodk_debug_screen_print(const char *format, ...) __attribute__((format(printf, 1, 2)));
+// Text as it is, without formatting: usable at any IRQL (xodk::debug::screen::PrintText).
+void xodk_debug_screen_print_text(const char *text);
 void xodk_debug_screen_clear(void);
 void xodk_debug_screen_move_cursor(int x, int y);
 void xodk_debug_screen_reset_cursor(void);

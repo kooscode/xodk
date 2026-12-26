@@ -13,20 +13,27 @@
 // drawn in parts, each from its own lowest index, or gathered (every array staged in the indices' order).
 
 #include "engines/opengl/geometry/geometry.h"
+#include "engines/opengl/statistics/automatic_pass.h"
 
 #include "engines/opengl/emit/emit_vertex_program.h"
+#include "engines/opengl/emit/emitter.h"
 #include "engines/opengl/emit/emitter.h"
 #include "engines/opengl/emit/fixed_function.h"
 #include "engines/opengl/framebuffer/framebuffers.h"
 #include "engines/opengl/geometry/buffers.h"
 #include "engines/opengl/state/display_lists.h"
 #include "engines/opengl/state/resources.h"
+#include "engines/opengl/statistics/draw_measure.h"
 #include "engines/opengl/texture/textures.h"
+#include "runtime/kernel/kernel.h"
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <xodk/debug/output.hpp>
 #include <utility>
 #include <vector>
+#include <xmmintrin.h>
+#include <xodk/profile/profile.hpp>
 
 namespace xodk::graphics::gl {
 
@@ -262,8 +269,8 @@ void CopyElements(uint8_t *destination, uint32_t stride, const uint8_t *source, 
         std::memcpy(destination + size_t{element} * stride, source + size_t{element} * sourceStride, BYTES);
 }
 
-// Copies the elements of array to destination (staging memory).
-ArraySource StageArray(const ClientArray &array, const uint8_t *data, bool normalized, const Elements &elements, uint8_t *destination)
+// Copies the elements of array to destination (staging memory, at the physical address given).
+ArraySource StageArray(const ClientArray &array, const uint8_t *data, bool normalized, const Elements &elements, uint8_t *destination, uint32_t address)
 {
     auto size = static_cast<uint32_t>(array.size);
     GLsizei componentBytes = ComponentBytes(array.type);
@@ -289,7 +296,7 @@ ArraySource StageArray(const ClientArray &array, const uint8_t *data, bool norma
                 std::memcpy(destination + size_t{element} * stride, from + size_t{element} * static_cast<uint32_t>(sourceStride), nativeBytes);
             break;
         }
-        return ArraySource{*native, size, stride, gpu::PhysicalAddressOf(destination)};
+        return ArraySource{*native, size, stride, address};
     }
     for (uint32_t element = 0; element < elements.count; element++) {
         uint8_t *target = destination + size_t{element} * stride;
@@ -304,7 +311,7 @@ ArraySource StageArray(const ClientArray &array, const uint8_t *data, bool norma
             std::memcpy(target + component * sizeof(float), &value, sizeof(value));
         }
     }
-    return ArraySource{native.value_or(gpu::VertexFormat::FLOAT), size, stride, gpu::PhysicalAddressOf(destination)};
+    return ArraySource{native.value_or(gpu::VertexFormat::FLOAT), size, stride, address};
 }
 
 // --- Setting up the arrays
@@ -342,6 +349,32 @@ ArraySet FindArrays(Context &context)
     return set;
 }
 
+// The profiler's DRAW_PIPELINE source facts for an array draw: the largest enabled array's stride (the bytes from one
+// vertex to the next in an interleaved layout), and buffer or client arrays.
+uint32_t ArrayVertexBytes(const ArraySet &set)
+{
+    uint32_t largest = 0;
+    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
+        if ((set.enabled & MaskOf(static_cast<Attribute>(index))) == 0 || set.arrays[index] == nullptr)
+            continue;
+        const ClientArray &array = *set.arrays[index];
+        uint32_t stride = array.stride > 0 ? static_cast<uint32_t>(array.stride)
+                                           : static_cast<uint32_t>(array.size) * static_cast<uint32_t>(ComponentBytes(array.type));
+        largest = std::max(largest, stride);
+    }
+    return largest;
+}
+
+void NoteDrawSource(Context &context, gpu::Primitive primitive, bool indexed, const ArraySet &set)
+{
+    if (!context.drawMeasure.on)
+        return;
+    context.drawMeasure.primitiveKind = PrimitiveKindOf(primitive);
+    context.drawMeasure.indexed = indexed ? 1 : 0;
+    context.drawMeasure.vertexSource = (set.enabled & ~set.direct) != 0 ? 1 : 0;
+    context.drawMeasure.vertexBytes = ArrayVertexBytes(set);
+}
+
 // Whether a draw of the arrays stages any.
 bool StagesAny(const ArraySet &set)
 {
@@ -354,18 +387,213 @@ BufferObject *DirectBuffer(const ArraySet &set, uint32_t index, bool gathered)
     return gathered ? nullptr : set.buffers[index];
 }
 
+// --- Staging in blocks
+
+// The most bytes from one element to the next a staged block keeps (the NV2A's vertex stride field has 8 bits).
+constexpr uint32_t BLOCK_STRIDE_LIMIT = 252;
+
+// A run of client memory that one or more staged arrays read (an interleaved layout, or one array with a padded stride),
+// copied as it is in one piece: a single long copy into write-combined memory instead of one small copy an element,
+// the GPU reading each array at its offset in the copy with the source's stride. Taken when the arrays use at least
+// half of each element's bytes.
+struct StagedBlock {
+    const uint8_t *low = nullptr;
+    const uint8_t *high = nullptr;
+    uint32_t stride = 0;
+    uint32_t usedBytes = 0;
+};
+
+// Which staged arrays of a draw go in blocks, and where each staged array's data is: found once, for the draw's size,
+// its stack check and its copies. Only the entries of the draw's enabled arrays are set (block[index]: the block's
+// number, or -1 for an array staged on its own, packed and converted; data[index]: null for an array read where it is
+// in its buffer, or without data).
+struct StagingPlan {
+    StagedBlock blocks[ATTRIBUTES];
+    // The arrays that stay in each block (none: the block is not staged).
+    uint8_t blockArrays[ATTRIBUTES];
+    int blockCount = 0;
+    int8_t block[ATTRIBUTES];
+    const uint8_t *data[ATTRIBUTES];
+};
+
+// The lowest attribute of mask (which is not empty).
+uint32_t FirstAttribute(AttributeMask mask)
+{
+    return static_cast<uint32_t>(std::countr_zero(mask));
+}
+
+// The plan for the staged arrays of set (none in blocks for a gathered draw, whose elements go in the indices' order).
+void PlanStaging(Context &context, const ArraySet &set, bool gathered, StagingPlan &plan)
+{
+    plan.blockCount = 0;
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        plan.block[index] = -1;
+        plan.data[index] = nullptr;
+        if (DirectBuffer(set, index, gathered) != nullptr)
+            continue;
+        const ClientArray &array = *set.arrays[index];
+        const uint8_t *data = ArrayData(context, array);
+        plan.data[index] = data;
+        if (gathered || data == nullptr || !NativeFormat(array, array.normalized))
+            continue;
+        auto stride = static_cast<uint32_t>(SourceStride(array));
+        uint32_t elementBytes = static_cast<uint32_t>(array.size * ComponentBytes(array.type));
+        if (stride % 4 != 0 || stride > BLOCK_STRIDE_LIMIT || reinterpret_cast<uintptr_t>(data) % 4 != 0)
+            continue;
+        // Joins a block of the same stride whose elements it shares.
+        int joined = -1;
+        for (int number = 0; number < plan.blockCount && joined < 0; number++) {
+            StagedBlock &block = plan.blocks[number];
+            const uint8_t *low = std::min(block.low, data);
+            const uint8_t *high = std::max(block.high, data + elementBytes);
+            if (block.stride == stride && static_cast<uint32_t>(high - low) <= stride) {
+                block.low = low;
+                block.high = high;
+                block.usedBytes += elementBytes;
+                plan.blockArrays[number]++;
+                joined = number;
+            }
+        }
+        if (joined < 0) {
+            joined = plan.blockCount++;
+            plan.blocks[joined] = StagedBlock{data, data + elementBytes, stride, elementBytes};
+            plan.blockArrays[joined] = 1;
+        }
+        plan.block[index] = static_cast<int8_t>(joined);
+    }
+    if (plan.blockCount == 0)
+        return;
+    // A block of mostly unread bytes is staged array by array instead.
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        int number = plan.block[index];
+        if (number >= 0 && plan.blocks[number].usedBytes * 2 < plan.blocks[number].stride) {
+            plan.block[index] = -1;
+            plan.blockArrays[number]--;
+        }
+    }
+}
+
+// Copies bytes from source to destination (16-byte aligned, in write-combined GPU memory) with SSE's non-temporal
+// stores, 64 bytes a step: they go to memory in whole lines without reading it or filling the caches, which a
+// byte-wise copy into write-combined memory does not manage as well (sdk/PERFORMANCE.md). The push buffer's kick fences
+// them (gpu::EndPush).
+void StreamCopy(uint8_t *destination, const uint8_t *source, size_t bytes)
+{
+    size_t steps = bytes / 64;
+    for (size_t step = 0; step < steps; step++) {
+        const auto *from = reinterpret_cast<const float *>(source + step * 64);
+        auto *to = reinterpret_cast<float *>(destination + step * 64);
+        __m128 first = _mm_loadu_ps(from);
+        __m128 second = _mm_loadu_ps(from + 4);
+        __m128 third = _mm_loadu_ps(from + 8);
+        __m128 fourth = _mm_loadu_ps(from + 12);
+        _mm_stream_ps(to, first);
+        _mm_stream_ps(to + 4, second);
+        _mm_stream_ps(to + 8, third);
+        _mm_stream_ps(to + 12, fourth);
+    }
+    std::memcpy(destination + steps * 64, source + steps * 64, bytes - steps * 64);
+}
+
+// The calling thread's stack, from its limit up to its base.
+struct StackBounds {
+    uintptr_t limit;
+    uintptr_t base;
+};
+
+StackBounds CurrentStack()
+{
+    auto *thread = KeGetCurrentThread();
+    return StackBounds{reinterpret_cast<uintptr_t>(thread->StackLimit), reinterpret_cast<uintptr_t>(thread->StackBase)};
+}
+
+// Whether bytes from source, in an array on the calling thread's stack, run past the stack's top: a draw's range larger than a
+// stack array, or an array pointer left on a frame that has returned. Reading on would stop the console with a bug check
+// (0x1E) inside the copy, far from the call that caused it.
+bool RunsOffStack(const StackBounds &stack, const uint8_t *array, const uint8_t *source, size_t bytes)
+{
+    auto pointer = reinterpret_cast<uintptr_t>(array);
+    // The array is on the stack; the part of the draw read now (a split draw's later parts start further on) ends past
+    // the stack's top.
+    return pointer >= stack.limit && pointer < stack.base && reinterpret_cast<uintptr_t>(source) + bytes > stack.base;
+}
+
+// The bytes block number of plan takes in staging memory for count elements.
+size_t BlockBytes(const StagingPlan &plan, int number, uint32_t count)
+{
+    const StagedBlock &block = plan.blocks[number];
+    size_t bytes = size_t{block.stride} * (count - 1) + static_cast<size_t>(block.high - block.low);
+    return (bytes + STAGING_ALIGNMENT - 1) & ~(STAGING_ALIGNMENT - 1);
+}
+
+// Whether a staged array of the draw reads a stack array past the stack's top (RunsOffStack), named on the debug output.
+// Checked before staging memory is taken, so that a refused draw leaves nothing behind.
+bool ReadsPastStack(const ArraySet &set, const StagingPlan &plan, const Elements &elements, bool gathered)
+{
+    // Gathered draws read only the elements their indices name.
+    if (gathered)
+        return false;
+    auto report = [&elements](const uint8_t *source, size_t bytes, size_t stride) {
+        debug::output::Print("OpenGL: a draw reads %u vertices (%u bytes from %p, stride %u) of a client array on the stack, past the "
+                             "stack's top: the draw's range is larger than the array, or the array pointer is on a frame that "
+                             "returned; the draw is skipped\n",
+                             elements.count, static_cast<unsigned>(bytes), static_cast<const void *>(source), static_cast<unsigned>(stride));
+        return true;
+    };
+    StackBounds stack = CurrentStack();
+    for (int number = 0; number < plan.blockCount; number++) {
+        if (plan.blockArrays[number] == 0)
+            continue;
+        const StagedBlock &block = plan.blocks[number];
+        size_t bytes = size_t{block.stride} * (elements.count - 1) + static_cast<size_t>(block.high - block.low);
+        const uint8_t *source = block.low + static_cast<ptrdiff_t>(elements.first) * block.stride;
+        if (RunsOffStack(stack, block.low, source, bytes))
+            return report(source, bytes, block.stride);
+    }
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        const uint8_t *data = plan.data[index];
+        if (data == nullptr || plan.block[index] >= 0)
+            continue;
+        const ClientArray &array = *set.arrays[index];
+        auto stride = static_cast<size_t>(SourceStride(array));
+        const uint8_t *source = data + static_cast<ptrdiff_t>(elements.first) * static_cast<ptrdiff_t>(stride);
+        size_t bytes = stride * (elements.count - 1) + static_cast<size_t>(array.size) * static_cast<size_t>(ComponentBytes(array.type));
+        if (RunsOffStack(stack, data, source, bytes))
+            return report(source, bytes, stride);
+    }
+    return false;
+}
+
 // Sets up the arrays for elements: buffers in place (offset by elements.first elements when rebase), the others staged
 // (all of them for a gathered draw); false (with the error recorded) when the staging ring cannot hold them.
-bool SetUpArrays(Context &context, const ArraySet &set, const Elements &elements, bool rebase, VertexSetup &setup)
+bool SetUpArraysUnmeasured(Context &context, const ArraySet &set, const Elements &elements, bool rebase, VertexSetup &setup)
 {
     bool gathered = elements.indices != nullptr;
+    StagingPlan plan;
+    PlanStaging(context, set, gathered, plan);
+    uint32_t blockOffsets[ATTRIBUTES];
     size_t stagedBytes = 0;
-    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
-        if ((set.enabled & MaskOf(static_cast<Attribute>(index))) != 0 && DirectBuffer(set, index, gathered) == nullptr)
+    for (int number = 0; number < plan.blockCount; number++) {
+        blockOffsets[number] = static_cast<uint32_t>(stagedBytes);
+        if (plan.blockArrays[number] != 0)
+            stagedBytes += BlockBytes(plan, number, elements.count);
+    }
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        if (DirectBuffer(set, index, gathered) == nullptr && plan.block[index] < 0)
             stagedBytes += StagedBytes(*set.arrays[index], set.arrays[index]->normalized, elements.count);
     }
+    if (ReadsPastStack(set, plan, elements, gathered)) {
+        RecordError(context, GL_INVALID_OPERATION);
+        return false;
+    }
+    context.drawMeasure.stagedBytes += static_cast<uint32_t>(stagedBytes);
     // Every staged array in one allocation, so that a wrap of the ring cannot come between them.
     uint8_t *staging = nullptr;
+    uint32_t stagingAddress = 0;
     if (stagedBytes > 0) {
         staging = AllocateStaging(context, stagedBytes);
         if (staging == nullptr) {
@@ -373,12 +601,22 @@ bool SetUpArrays(Context &context, const ArraySet &set, const Elements &elements
             RecordError(context, GL_OUT_OF_MEMORY);
             return false;
         }
+        // The ring is one block of contiguous memory: an address in it is the ring's plus the offset.
+        stagingAddress = context.staging.physicalAddress + static_cast<uint32_t>(staging - context.staging.memory);
+    }
+    // The blocks first, each in one copy.
+    uint8_t *packed = staging;
+    for (int number = 0; number < plan.blockCount; number++) {
+        if (plan.blockArrays[number] == 0)
+            continue;
+        const StagedBlock &block = plan.blocks[number];
+        size_t bytes = size_t{block.stride} * (elements.count - 1) + static_cast<size_t>(block.high - block.low);
+        StreamCopy(staging + blockOffsets[number], block.low + static_cast<ptrdiff_t>(elements.first) * block.stride, bytes);
+        packed = staging + blockOffsets[number] + BlockBytes(plan, number, elements.count);
     }
     setup.carried = 0;
-    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
-        auto attribute = static_cast<Attribute>(index);
-        if ((set.enabled & MaskOf(attribute)) == 0)
-            continue;
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
         const ClientArray &array = *set.arrays[index];
         bool normalized = array.normalized;
         if (BufferObject *buffer = DirectBuffer(set, index, gathered)) {
@@ -387,16 +625,32 @@ bool SetUpArrays(Context &context, const ArraySet &set, const Elements &elements
             setup.sources[index] = ArraySource{*NativeFormat(array, normalized), static_cast<uint32_t>(array.size), stride,
                                                gpu::PhysicalAddressOf(buffer->memory) + offset};
             MarkUsed(context, buffer->use);
+        } else if (int number = plan.block[index]; number >= 0) {
+            const StagedBlock &block = plan.blocks[number];
+            setup.sources[index] = ArraySource{*NativeFormat(array, normalized), static_cast<uint32_t>(array.size), block.stride,
+                                               stagingAddress + blockOffsets[number] + static_cast<uint32_t>(plan.data[index] - block.low)};
         } else {
-            const uint8_t *data = ArrayData(context, array);
+            const uint8_t *data = plan.data[index];
             if (data == nullptr)
                 continue;
-            setup.sources[index] = StageArray(array, data, normalized, elements, staging);
-            staging += StagedBytes(array, normalized, elements.count);
+            setup.sources[index] = StageArray(array, data, normalized, elements, packed, stagingAddress + static_cast<uint32_t>(packed - staging));
+            packed += StagedBytes(array, normalized, elements.count);
         }
-        setup.carried |= MaskOf(attribute);
+        setup.carried |= MaskOf(static_cast<Attribute>(index));
     }
     return (setup.carried & MaskOf(Attribute::POSITION)) != 0;
+}
+
+// SetUpArrays, with the profiler's measure of the draw while it records draws: the time the arrays take. Measured
+// apart, so that draws run the plain code when nothing records.
+bool SetUpArrays(Context &context, const ArraySet &set, const Elements &elements, bool rebase, VertexSetup &setup)
+{
+    if (!context.drawMeasure.on) [[likely]]
+        return SetUpArraysUnmeasured(context, set, elements, rebase, setup);
+    uint64_t start = __builtin_ia32_rdtsc();
+    bool done = SetUpArraysUnmeasured(context, set, elements, rebase, setup);
+    context.drawMeasure.arrays += __builtin_ia32_rdtsc() - start;
+    return done;
 }
 
 // --- Emitting
@@ -410,7 +664,7 @@ public:
     gpu::PushBuffer &Room(size_t words)
     {
         if (words > left) {
-            gpu::EndPush(push);
+            gpu::EndPushBatched(push);
             left = std::max(words, CHUNK_WORDS);
             push = gpu::Reserve(left);
         }
@@ -418,9 +672,10 @@ public:
         return push;
     }
 
+    // The GPU starts on draws in batches (gpu::EndPushBatched): the swap, fences and waits start it on the rest.
     void Finish()
     {
-        gpu::EndPush(push);
+        gpu::EndPushBatched(push);
     }
 
 private:
@@ -433,8 +688,19 @@ private:
 DrawWriter BeginDraw(Context &context, const VertexSetup &setup, AttributeMask unused, size_t bodyWords)
 {
     size_t room = std::min(bodyWords, CHUNK_WORDS);
+    uint64_t lap = DrawLapStart(context);
     gpu::PushBuffer push = gpu::Reserve(DirtyStateWords(context) + DRAW_SETUP_WORDS + room);
-    WriteDirtyState(context, push);
+    if (context.drawMeasure.on)
+        context.drawMeasure.pushBufferOffset = gpu::GetPushBufferBlockOffset();
+    DrawLapEnd(context, lap, &DrawMeasure::block);
+    if (!context.drawMeasure.on) [[likely]] {
+        WriteDirtyState(context, push);
+    } else {
+        uint64_t stateStart = __builtin_ia32_rdtsc();
+        WriteDirtyState(context, push);
+        context.drawMeasure.state += __builtin_ia32_rdtsc() - stateStart;
+    }
+    lap = DrawLapStart(context);
     MarkTexturesUsed(context);
     MarkAttachmentsUsed(context);
     NoteStencilWrites(context);
@@ -454,6 +720,7 @@ DrawWriter BeginDraw(Context &context, const VertexSetup &setup, AttributeMask u
     WriteVertexSetup(context, push, formats, offsets, offsetSlots, context.state.current, setup.carried, unused);
     // The vertex cache is keyed by index, and draws start at index 0 again (the NV2A keeps it from one draw to the next).
     WriteVertexCacheBreak(push);
+    DrawLapEnd(context, lap, &DrawMeasure::vertexSetup);
     return DrawWriter(push, room);
 }
 
@@ -473,7 +740,9 @@ void DrawInPasses(Context &context, gpu::Primitive primitive, const VertexSetup 
         writer.Room(2).End();
     }
     EndDrawPlan(context, plan);
+    uint64_t lap = DrawLapStart(context);
     writer.Finish();
+    DrawLapEnd(context, lap, &DrawMeasure::block);
 }
 
 // NV097_DRAW_ARRAYS words for vertices start to start + count, several under each header.
@@ -595,12 +864,20 @@ uint32_t SplitOverlap(GLenum mode)
     }
 }
 
-// The bytes a vertex of the enabled arrays takes in staging memory (every array's, for a gathered draw).
-size_t StagedVertexBytes(const ArraySet &set, bool gathered)
+// The bytes a vertex of the enabled arrays takes in staging memory (every array's, for a gathered draw), with room for
+// each staged piece's alignment.
+size_t StagedVertexBytes(Context &context, const ArraySet &set, bool gathered)
 {
+    StagingPlan plan;
+    PlanStaging(context, set, gathered, plan);
     size_t bytes = 0;
-    for (uint32_t index = 0; index < ATTRIBUTES; index++) {
-        if ((set.enabled & MaskOf(static_cast<Attribute>(index))) != 0 && DirectBuffer(set, index, gathered) == nullptr)
+    for (int number = 0; number < plan.blockCount; number++) {
+        if (plan.blockArrays[number] != 0)
+            bytes += plan.blocks[number].stride + STAGING_ALIGNMENT;
+    }
+    for (AttributeMask left = set.enabled; left != 0; left &= left - 1) {
+        uint32_t index = FirstAttribute(left);
+        if (DirectBuffer(set, index, gathered) == nullptr && plan.block[index] < 0)
             bytes += StagedStride(*set.arrays[index], set.arrays[index]->normalized) + STAGING_ALIGNMENT;
     }
     return bytes;
@@ -608,9 +885,9 @@ size_t StagedVertexBytes(const ArraySet &set, bool gathered)
 
 // The most vertices one draw (or one part of a split draw) takes: what the indices reach, and half the staging ring when
 // arrays are staged.
-uint32_t MostVerticesPerDraw(const Context &context, const ArraySet &set, bool gathered)
+uint32_t MostVerticesPerDraw(Context &context, const ArraySet &set, bool gathered)
 {
-    size_t vertexBytes = StagedVertexBytes(set, gathered);
+    size_t vertexBytes = StagedVertexBytes(context, set, gathered);
     if (vertexBytes == 0)
         return gpu::VERTEX_INDEX_LIMIT;
     return static_cast<uint32_t>(std::min<size_t>(context.staging.bytes / 2 / vertexBytes, gpu::VERTEX_INDEX_LIMIT));
@@ -623,6 +900,8 @@ void DrawGathered(Context &context, GLenum mode, const ArraySet &set, const uint
     std::optional<gpu::Primitive> primitive = ToPrimitive(mode);
     if (!primitive || count < MinimumVertices(mode))
         return;
+    if (context.drawMeasure.on)
+        context.drawMeasure.vertexSource = 1;
     DrawPlan plan = PlanDraw(context, mode);
     if (plan.count == 0)
         return;
@@ -701,6 +980,25 @@ void DrawIndexedInParts(Context &context, GLenum mode, const ArraySet &set, cons
     }
 }
 
+// The triangles count vertices of primitive make, for DRAW_GEOMETRY's misses per triangle (0 for points and lines).
+uint32_t PrimitiveTriangles(gpu::Primitive primitive, uint32_t vertices)
+{
+    switch (primitive) {
+    case gpu::Primitive::TRIANGLES:
+        return vertices / 3;
+    case gpu::Primitive::TRIANGLE_STRIP:
+    case gpu::Primitive::TRIANGLE_FAN:
+    case gpu::Primitive::POLYGON:
+        return vertices >= 3 ? vertices - 2 : 0;
+    case gpu::Primitive::QUADS:
+        return (vertices / 4) * 2;
+    case gpu::Primitive::QUAD_STRIP:
+        return vertices >= 4 ? ((vertices - 2) / 2) * 2 : 0;
+    default:
+        return 0;
+    }
+}
+
 // Draws count indices of type at indices (in CPU memory), lowest to highest; the indices are lowered by the lowest (and
 // the buffers' offsets moved to it) when arrays are staged or the highest is beyond gpu::VERTEX_INDEX_LIMIT.
 void DrawIndexed(Context &context, GLenum mode, const ArraySet &set, const uint8_t *indices, GLenum type, uint32_t count, uint32_t lowest,
@@ -713,16 +1011,28 @@ void DrawIndexed(Context &context, GLenum mode, const ArraySet &set, const uint8
         DrawIndexedInParts(context, mode, set, indices, type, count);
         return;
     }
+    uint64_t lap = DrawLapStart(context);
     bool rebase = StagesAny(set) || highest >= gpu::VERTEX_INDEX_LIMIT;
     uint32_t base = rebase ? lowest : 0;
     uint32_t vertices = highest - base + 1;
     DrawPlan plan = PlanDraw(context, mode);
     if (plan.count == 0)
         return;
+    DrawLapEnd(context, lap, &DrawMeasure::checks);
+    lap = DrawLapStart(context);
     ClaimGpu(context);
+    DrawLapEnd(context, lap, &DrawMeasure::claim);
     VertexSetup setup;
     if (!SetUpArrays(context, set, Elements{static_cast<GLint>(base), vertices}, rebase, setup))
         return;
+    if (context.drawMeasure.on && profile::CapturesFrame()) {
+        uint32_t triangles = PrimitiveTriangles(*primitive, count);
+        if (triangles > 0) {
+            context.drawMeasure.geometryMisses += ModelVertexCache(context, indices, type, count);
+            context.drawMeasure.geometryTriangles += triangles;
+            context.drawMeasure.geometryCacheSize = static_cast<uint16_t>(std::clamp(context.vertexCacheSize, 1u, PROFILE_VERTEX_CACHE_MAX));
+        }
+    }
     DrawInPasses(context, *primitive, setup, set.unused, plan, IndexWords(count), [=](DrawWriter &writer) {
         WriteIndices(writer, indices, type, count, base);
     });
@@ -732,13 +1042,17 @@ void DrawIndexed(Context &context, GLenum mode, const ArraySet &set, const uint8
 
 // --- Draws
 
-void DrawArrays(Context &context, GLenum mode, GLint first, GLsizei count)
+namespace {
+
+void DrawArraysUnmeasured(Context &context, GLenum mode, GLint first, GLsizei count)
 {
+    uint64_t lap = DrawLapStart(context);
     std::optional<gpu::Primitive> primitive = ToPrimitive(mode);
     auto vertices = static_cast<uint32_t>(count);
     ArraySet set = FindArrays(context);
     if ((set.enabled & MaskOf(Attribute::POSITION)) == 0 || !primitive || vertices < MinimumVertices(mode) || !CanDraw(context))
         return;
+    NoteDrawSource(context, *primitive, false, set);
     // More vertices than one draw takes (more than the indices reach, staged arrays larger than half the ring) go in parts.
     uint32_t most = MostVerticesPerDraw(context, set, false);
     if (vertices > most) {
@@ -759,7 +1073,10 @@ void DrawArrays(Context &context, GLenum mode, GLint first, GLsizei count)
     DrawPlan plan = PlanDraw(context, mode);
     if (plan.count == 0)
         return;
+    DrawLapEnd(context, lap, &DrawMeasure::checks);
+    lap = DrawLapStart(context);
     ClaimGpu(context);
+    DrawLapEnd(context, lap, &DrawMeasure::claim);
     VertexSetup setup;
     if (!SetUpArrays(context, set, Elements{first, vertices}, rebase, setup))
         return;
@@ -769,13 +1086,32 @@ void DrawArrays(Context &context, GLenum mode, GLint first, GLsizei count)
     });
 }
 
-void DrawElements(Context &context, GLenum mode, GLsizei count, GLenum type, const void *indices, GLuint start, GLuint end)
+}  // namespace
+
+void DrawArrays(Context &context, GLenum mode, GLint first, GLsizei count)
 {
+    if (WhatIfSkipsDraw(context))
+        return;
+    AutomaticPass(context);
+    if (!profile::RecordsDraws()) [[likely]] {
+        DrawArraysUnmeasured(context, mode, first, count);
+        return;
+    }
+    DrawMeasureScope measured(context, static_cast<uint32_t>(std::max(count, 0)));
+    DrawArraysUnmeasured(context, mode, first, count);
+}
+
+namespace {
+
+void DrawElementsUnmeasured(Context &context, GLenum mode, GLsizei count, GLenum type, const void *indices, GLuint start, GLuint end)
+{
+    uint64_t lap = DrawLapStart(context);
     std::optional<gpu::Primitive> primitive = ToPrimitive(mode);
     auto indexCount = static_cast<uint32_t>(count);
     ArraySet set = FindArrays(context);
     if ((set.enabled & MaskOf(Attribute::POSITION)) == 0 || !primitive || indexCount < MinimumVertices(mode) || !CanDraw(context))
         return;
+    NoteDrawSource(context, *primitive, true, set);
     const uint8_t *indexData = static_cast<const uint8_t *>(indices);
     BufferObject *elements = BoundBuffer(context, GL_ELEMENT_ARRAY_BUFFER);
     if (elements != nullptr) {
@@ -790,10 +1126,28 @@ void DrawElements(Context &context, GLenum mode, GLsizei count, GLenum type, con
         range = BufferIndexRange(*elements, reinterpret_cast<uintptr_t>(indices), type, indexCount);
     else if (end < start)
         range = IndexRange(indexData, type, indexCount);
+    DrawLapEnd(context, lap, &DrawMeasure::checks);
     DrawIndexed(context, mode, set, indexData, type, indexCount, range.first, range.second);
 }
 
-void DrawStoredGeometry(Context &context, StoredGeometry &geometry)
+}  // namespace
+
+void DrawElements(Context &context, GLenum mode, GLsizei count, GLenum type, const void *indices, GLuint start, GLuint end)
+{
+    if (WhatIfSkipsDraw(context))
+        return;
+    AutomaticPass(context);
+    if (!profile::RecordsDraws()) [[likely]] {
+        DrawElementsUnmeasured(context, mode, count, type, indices, start, end);
+        return;
+    }
+    DrawMeasureScope measured(context, static_cast<uint32_t>(std::max(count, 0)));
+    DrawElementsUnmeasured(context, mode, count, type, indices, start, end);
+}
+
+namespace {
+
+void DrawStoredGeometryUnmeasured(Context &context, StoredGeometry &geometry)
 {
     std::optional<gpu::Primitive> primitive = ToPrimitive(geometry.mode);
     if (!primitive || geometry.memory == nullptr || geometry.count < MinimumVertices(geometry.mode) || !CanDraw(context))
@@ -801,6 +1155,12 @@ void DrawStoredGeometry(Context &context, StoredGeometry &geometry)
     DrawPlan plan = PlanDraw(context, geometry.mode);
     if (plan.count == 0)
         return;
+    if (context.drawMeasure.on) {
+        context.drawMeasure.primitiveKind = PrimitiveKindOf(*primitive);
+        context.drawMeasure.indexed = 0;
+        context.drawMeasure.vertexSource = 3;
+        context.drawMeasure.vertexBytes = geometry.vertexBytes;
+    }
     ClaimGpu(context);
     VertexSetup setup;
     setup.carried = geometry.carried;
@@ -818,6 +1178,21 @@ void DrawStoredGeometry(Context &context, StoredGeometry &geometry)
     DrawInPasses(context, *primitive, setup, UnusedAttributes(context), plan, DrawArraysWords(count), [count](DrawWriter &writer) {
         WriteDrawArrays(writer, 0, count);
     });
+}
+
+}  // namespace
+
+void DrawStoredGeometry(Context &context, StoredGeometry &geometry)
+{
+    if (WhatIfSkipsDraw(context))
+        return;
+    AutomaticPass(context);
+    if (!profile::RecordsDraws()) [[likely]] {
+        DrawStoredGeometryUnmeasured(context, geometry);
+        return;
+    }
+    DrawMeasureScope measured(context, geometry.count);
+    DrawStoredGeometryUnmeasured(context, geometry);
 }
 
 bool ReadArrayElement(Context &context, Attribute attribute, GLint index, float (&value)[4])

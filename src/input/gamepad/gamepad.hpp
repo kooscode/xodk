@@ -13,6 +13,8 @@
 //         if (event.pressed && event.button == gamepad::Button::A)
 //             ...
 //     }
+//     if (gamepad::IsHeld(gamepad::Button::BACK) && gamepad::IsHeld(gamepad::Button::START))
+//         ...                                      // a chord: what is held now, whatever events were read
 //     ...before launching another title:
 //     gamepad::Stop();                             // leaves the USB controllers stopped for it
 //
@@ -83,6 +85,25 @@ void Stop();
 // one every intervalMilliseconds, so a list scrolls while the button is held. 0 turns it off (the default; ui::Open
 // sets 400 and 60).
 void SetRepeat(int delayMilliseconds, int intervalMilliseconds);
+
+// A button's bit in the masks GetHeldButtons returns.
+[[nodiscard]] constexpr uint32_t MakeButtonMask(Button button)
+{
+    return 1u << static_cast<uint32_t>(button);
+}
+
+// The buttons held now, a bit each (MakeButtonMask), on any pad or on the pad of one controller port (1 to 4): for
+// chords (BACK and START together) and for a button held while the title starts. They come from each pad's newest
+// report, by the thresholds the events use, without taking it from the events: so they are right as soon as the
+// pads are there (after Start with waitForPads, before any event was read), and NextButtonEvent still gives every
+// press and release. 0 before Start, and for a pad that has sent no report yet. A pad plugged in later counts once
+// NextButtonEvent or CountControllers has found it.
+[[nodiscard]] uint32_t GetHeldButtons();
+[[nodiscard]] uint32_t GetHeldButtons(int port);
+
+// Whether button is held now, on any pad or on the pad of one controller port (GetHeldButtons).
+[[nodiscard]] bool IsHeld(Button button);
+[[nodiscard]] bool IsHeld(Button button, int port);
 
 // How many game controllers are plugged in (the pads' hubs are walked first when it is time to).
 [[nodiscard]] int CountControllers();

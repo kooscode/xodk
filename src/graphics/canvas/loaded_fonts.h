@@ -7,8 +7,10 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
+#include <algorithm>
 #include <vector>
 #include <xodk/graphics/canvas.hpp>
 
@@ -43,6 +45,15 @@ struct LoadedGlyph {
     float advance;
 };
 
+// Glyphs made on demand from another font file, for the characters a loaded font has none for (font_loading.cpp).
+struct FallbackGlyphs;
+
+// A fallback glyph and the atlas it is in; atlas null when only its advance was asked for.
+struct FallbackGlyph {
+    const Texture *atlas;
+    LoadedGlyph glyph;
+};
+
 // A loaded font: its atlas, how many output pixels it was drawn at per canvas unit, its ascent and line height in
 // canvas units, and its glyphs.
 struct LoadedFont {
@@ -54,7 +65,48 @@ struct LoadedFont {
     // The glyphs past Latin-1 the font has, by code point in increasing order.
     std::vector<uint32_t> extraCharacters;
     std::vector<LoadedGlyph> extraGlyphs;
+    // The font's fallback (SetFallbackFontFile) and font_loading.cpp's functions for it, set together, so that
+    // canvas.cpp names no FreeType code and a title that loads no font links none. findFallbackGlyph gives character's
+    // glyph, made now when needed and marked as used in frame (draw), or only its advance (not draw); false when the
+    // fallback has no such glyph or no room for it in this frame.
+    // The size in pixels the font's glyphs were drawn at (0: not from a font file), which its fallback's are drawn at too.
+    float sizePixels = 0;
+    // The space added after each glyph, in whole output pixels (SetLetterSpacing).
+    float letterSpacing = 0;
+    FallbackGlyphs *fallback = nullptr;
+    bool (*findFallbackGlyph)(FallbackGlyphs *fallback, uint32_t character, uint32_t frame, bool draw, FallbackGlyph *found) = nullptr;
+    void (*freeFallbackGlyphs)(FallbackGlyphs *fallback) = nullptr;
 };
+
+// Whether font itself has a glyph for character (the fallback is asked for the others past Latin-1).
+[[nodiscard]] inline bool HasOwnGlyph(const LoadedFont &font, uint32_t character)
+{
+    if (character <= LAST_LOADED_CHARACTER)
+        return true;
+    return std::binary_search(font.extraCharacters.begin(), font.extraCharacters.end(), character);
+}
+
+// A letter spacing of units canvas units as output pixels: whole pixels, so glyphs drawn one texel a pixel stay on
+// the pixels they were made for.
+[[nodiscard]] inline float SnapLetterSpacing(float units, float pixelsPerUnit)
+{
+    return std::round(units * pixelsPerUnit);
+}
+
+// How far glyph moves the pen in font, in canvas units: its advance as FreeType gives it and the font's letter spacing.
+[[nodiscard]] inline float GetPenStep(const LoadedFont &font, const LoadedGlyph &glyph)
+{
+    return (glyph.advance + font.letterSpacing) / font.pixelsPerUnit;
+}
+
+// The loaded font font names, to change it, or null (canvas.cpp).
+[[nodiscard]] LoadedFont *FindLoadedFontToChange(Font font);
+
+// The frames presented so far: a fallback glyph drawn in this frame or the one before is not replaced (canvas.cpp).
+[[nodiscard]] uint32_t GetFrameNumber();
+
+// Writes width x height pixels of 0xAARRGGBB into texture at (x, y), inside it (canvas.cpp).
+void WriteTexels(Texture *texture, int x, int y, int width, int height, const uint32_t *pixels);
 
 // Output pixels per canvas unit, down the screen (1.5 for 480 units on 720 lines).
 [[nodiscard]] float GetPixelsPerUnit();

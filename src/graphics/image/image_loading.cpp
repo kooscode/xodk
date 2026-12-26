@@ -9,6 +9,7 @@
 #include <bit>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <xodk/graphics/gpu.hpp>
 #include <xodk/graphics/swizzle.hpp>
 
@@ -73,9 +74,15 @@ LoadResult LoadFromMemory(const void *data, size_t bytes, Image *image)
     if (rgba == nullptr)
         return std::strcmp(stbi_failure_reason(), "outofmem") == 0 ? LoadResult::OUT_OF_MEMORY : LoadResult::UNREADABLE;
     size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+    // With the memory gone the load says so; the exception would end the title (titles build without exceptions, and C
+    // callers cannot take one).
+    try {
+        image->pixels.resize(pixelCount);
+    } catch (const std::bad_alloc &) {
+        return LoadResult::OUT_OF_MEMORY;
+    }
     image->width = static_cast<uint32_t>(width);
     image->height = static_cast<uint32_t>(height);
-    image->pixels.resize(pixelCount);
     for (size_t pixel = 0; pixel < pixelCount; pixel++)
         image->pixels[pixel] = ToArgb(rgba.get() + pixel * BYTES_PER_PIXEL);
     return LoadResult::SUCCESS;

@@ -64,8 +64,13 @@ void ResumeTransfers();
 // The NIC's 6-byte MAC address.
 [[nodiscard]] const uint8_t *GetMacAddress();
 
+// How long a sender waits for transmit descriptors at most: a card that sends nothing any more (no link partner
+// taking frames, a debugger that completes none) must not stop its sender, which holds the network stack's lock.
+inline constexpr uint32_t TRANSMIT_WAIT_MILLISECONDS = 1000;
+
 // Reserves count (1 to MAX_BUFFERS_PER_PACKET) transmit descriptors for SubmitTransmitBuffers, waiting until they are
-// free. False when the NIC is stopped. Thread-safe.
+// free, TRANSMIT_WAIT_MILLISECONDS at most. False when none came free in that time or the NIC is stopped: the packet
+// is not sent. Thread-safe.
 [[nodiscard]] bool ReserveTransmitBuffers(size_t count);
 
 // Queues a packet of count reserved buffers. Thread-safe.

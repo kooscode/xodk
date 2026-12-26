@@ -7,7 +7,8 @@
 // glCopyTexSubImage2D, the image the right way up when sampled on the window, a render-to-texture feedback loop between
 // two textures of each kind, depth, stencil and depth-stencil renderbuffers, depth textures as attachments (a
 // depth-only framebuffer), mipmap level and cube map face attachments, glGenerateMipmapEXT, culling, scissoring and a
-// 16-bit colour target inside framebuffer objects, and the window still drawing after them. Each check prints
+// 16-bit colour target inside framebuffer objects, the window still drawing after them, and the window's back buffer
+// sampled as a texture (gl::UseBackBufferAsTexture). Each check prints
 // "gl_framebuffers: PASS ..." or "gl_framebuffers: FAIL ..." to the debug output; before the first draw into each kind
 // of target it prints "gl_framebuffers: running ...", so a check that stops the GPU on hardware is named. The title
 // then keeps showing the last scene.
@@ -695,6 +696,92 @@ void TestWindowAfter()
     CheckError("no error left", GL_NO_ERROR);
 }
 
+// The window's back buffer as a texture (gl::UseBackBufferAsTexture): a pass into a framebuffer object samples what the
+// window holds, row 0 at the top of the screen, and the texture is the next back buffer after a swap.
+void TestBackBufferTexture()
+{
+    Running("the window's back buffer as a texture");
+    ResetState(WIDTH, HEIGHT);
+    ClearTo(BLACK);
+    SetColor(RED);
+    Quad(0.0f, 0.0f, 320.0f, 360.0f);
+    SetColor(GREEN);
+    Quad(320.0f, 0.0f, 640.0f, 360.0f);
+    SetColor(BLUE);
+    Quad(0.0f, 360.0f, 640.0f, 480.0f);
+
+    GLuint window = 0;
+    glGenTextures(1, &window);
+    glBindTexture(GL_TEXTURE_RECTANGLE_ARB, window);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    Report(gl::UseBackBufferAsTexture(), "a rectangle texture becomes the back buffer");
+    GLint size = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_RECTANGLE_ARB, 0, GL_TEXTURE_WIDTH, &size);
+    Report(size == WIDTH, "the texture is the window's width");
+    glGetTexLevelParameteriv(GL_TEXTURE_RECTANGLE_ARB, 0, GL_TEXTURE_HEIGHT, &size);
+    Report(size == HEIGHT, "the texture is the window's height");
+
+    GLuint target = NewColorTexture(GL_TEXTURE_2D, 64, 64);
+    GLuint framebuffer = NewFramebuffer();
+    glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, target, 0);
+    CheckStatus("a framebuffer object to sample the window into", GL_FRAMEBUFFER_COMPLETE_EXT);
+    // The whole window onto the whole target: the quad's lower edge takes row 0, the top of the screen.
+    auto sampleWindow = [window]() {
+        ResetState(64, 64);
+        ClearTo(BLACK);
+        glBindTexture(GL_TEXTURE_RECTANGLE_ARB, window);
+        glEnable(GL_TEXTURE_RECTANGLE_ARB);
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+        Quad(0.0f, 0.0f, 64.0f, 64.0f, 0.0f, 0.0f, 0.0f, static_cast<float>(WIDTH), static_cast<float>(HEIGHT));
+        glDisable(GL_TEXTURE_RECTANGLE_ARB);
+    };
+    sampleWindow();
+    CheckPixel("row 0 of the back buffer texture is the top of the screen", 16, 8, BLUE);
+    CheckPixel("the back buffer texture's left half", 16, 56, RED);
+    CheckPixel("the back buffer texture's right half", 48, 56, GREEN);
+
+    // After a swap the texture is the buffer the new frame is drawn into.
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
+    gl::SwapBuffers();
+    ResetState(WIDTH, HEIGHT);
+    ClearTo(Color{200, 100, 50, 255});
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, framebuffer);
+    sampleWindow();
+    CheckPixel("the texture follows the back buffer after a swap", 32, 32, Color{200, 100, 50, 255});
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
+    gl::SwapBuffers();
+    ResetState(WIDTH, HEIGHT);
+    ClearTo(Color{30, 60, 90, 255});
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, framebuffer);
+    sampleWindow();
+    CheckPixel("and after a second swap", 32, 32, Color{30, 60, 90, 255});
+
+    // The window's memory is the GPU's to write: uploads are refused, and a new image gives the texture its own storage.
+    CheckError("no error from sampling the window", GL_NO_ERROR);
+    glBindTexture(GL_TEXTURE_RECTANGLE_ARB, window);
+    const uint8_t texel[4] = {255, 255, 255, 255};
+    glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, texel);
+    CheckError("glTexSubImage2D into the back buffer texture", GL_INVALID_OPERATION);
+    glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, texel);
+    CheckError("glTexImage2D gives the texture its own storage", GL_NO_ERROR);
+    Report(gl::UseBackBufferAsTexture(), "the texture becomes the back buffer a second time");
+    DeleteFramebuffer(framebuffer);
+    glDeleteTextures(1, &target);
+    glDeleteTextures(1, &window);
+    glBindTexture(GL_TEXTURE_RECTANGLE_ARB, 0);
+    Report(!gl::UseBackBufferAsTexture(), "texture 0 is refused");
+    ResetState(WIDTH, HEIGHT);
+    ClearTo(BLACK);
+    SetColor(Color{10, 220, 120, 255});
+    Quad(100.0f, 100.0f, 200.0f, 200.0f);
+    CheckPixel("the window draws after its texture is deleted", 150, 150, Color{10, 220, 120, 255});
+    CheckError("no error left by the back buffer texture", GL_NO_ERROR);
+}
+
 // The scene the title keeps showing: a texture drawn into each frame, on a spinning quad.
 void DrawShowcase(GLuint texture, GLuint framebuffer, int frame)
 {
@@ -752,6 +839,7 @@ int main()
     TestCubeFaces();
     TestCopiesAndFormats();
     TestWindowAfter();
+    TestBackBufferTexture();
     std::printf("gl_framebuffers: done, %d passed, %d failed\n", passed, failed);
 
     GLuint texture = NewColorTexture(GL_TEXTURE_2D, 64, 64);

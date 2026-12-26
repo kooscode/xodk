@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
-// The dash's screen, in the look of OXOS's trainers menu (the XODK logo over "DEBUG DASHBOARD", a green CRT style with a
-// sliding grid and sparks, rounded panels, status lamps and the button legend at the bottom), drawn on the GPU with the
-// SDK's canvas and widgets (<xodk/ui/ui.hpp>) in the Modern DOS 8 x 8 font, on a canvas 480 units tall: 640 wide at 480p,
-// 854 at 720p (when the console offers it).
+// The dash's screen: the XODK logo over "DEBUG DASHBOARD", flat panels with one-unit edges on a plain dark green
+// background, status lamps and the button legend at the bottom, drawn on the GPU with the SDK's canvas and widgets
+// (<xodk/ui/ui.hpp>) in Vegur Regular, on a canvas 480 units tall: 640 wide at 480p, 854 at 720p (when the console
+// offers it).
 //
-// Under the logo, the console's address (FTP) and the debugger's (DEBUGGER); under them five tabs, each with the rest of the
-// screen to itself: TITLES (each title folder's titles), IP ADDRESS (the console's network settings and the debugger's
-// address, typed on the on-screen keyboard), EXTENSIONS (OXOS's kernel extensions and their states, each turned on or off with its
-// radio buttons), ACTIVITY LOG and EXIT (dashboard, reboot, power off); the console card with its lamps beside them all,
-// and the dash's version under the tabs' box.
+// Under the logo, a panel with the console's address (FTP) and the debugger's (DEBUGGER); under it five tabs, each with
+// the rest of the screen to itself: TITLES (each title folder's titles), IP ADDRESS (the console's network settings and
+// the debugger's address, typed on the on-screen keyboard), EXTENSIONS (OXOS's kernel extensions and their states, each
+// turned on or off with its radio buttons), ACTIVITY LOG and EXIT (dashboard, reboot, power off); the console card with
+// its lamps beside them all, and the dash's version under the tabs' box.
 
 #pragma once
 

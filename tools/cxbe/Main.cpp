@@ -9,6 +9,8 @@
 #include "Exe.h"
 #include "Xbe.h"
 
+#include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 // program entry point
@@ -24,7 +26,9 @@ int main(int argc, char *argv[])
     char szDebugPath[OPTION_LEN + 1] = "";
     char szTitleId[OPTION_LEN + 1] = "";
     char szLimit64MB[OPTION_LEN + 1] = "yes";
+    char szTitleVersion[OPTION_LEN + 1] = "";
     uint32 titleId = 0xFFFF0002;
+    uint32 titleVersion = 0;
     bool bRetail;
     bool bLimit64MB;
 
@@ -35,7 +39,7 @@ int main(int argc, char *argv[])
         { szDumpFilename, "DUMPINFO", "filename" }, { szXbeTitle, "TITLE", "title" },
         { szMode, "MODE", "{debug|retail}" },       { szLogo, "LOGO", "filename" },
         { szDebugPath, "DEBUGPATH", "path" },       { szTitleId, "TITLEID", "{XX-NNN|hex}" },
-        { szLimit64MB, "LIMIT64MB", "{yes|no}" },
+        { szLimit64MB, "LIMIT64MB", "{yes|no}" },   { szTitleVersion, "TITLEVERSION", "number" },
         { NULL }
     };
 
@@ -82,6 +86,20 @@ int main(int argc, char *argv[])
         }
     }
 
+    // a title version is a number of 32 bits, decimal or hexadecimal ("3", "0x00010002")
+    if(szTitleVersion[0] != '\0')
+    {
+        char *end = nullptr;
+        errno = 0;
+        unsigned long long number = strtoull(szTitleVersion, &end, 0);
+        if(errno != 0 || end == szTitleVersion || *end != '\0' || szTitleVersion[0] == '-' || number > 0xFFFFFFFFull)
+        {
+            strncpy(szErrorMessage, "invalid TITLEVERSION", ERROR_LEN);
+            goto cleanup;
+        }
+        titleVersion = (uint32)number;
+    }
+
     if(strlen(szXbeTitle) > 40)
     {
         printf("WARNING: Title too long, trimming\n");
@@ -124,7 +142,7 @@ int main(int argc, char *argv[])
             LogoPtr = &logo;
         }
 
-        Xbe *XbeFile = new Xbe(ExeFile, szXbeTitle, titleId, bRetail, LogoPtr, szDebugPath, bLimit64MB);
+        Xbe *XbeFile = new Xbe(ExeFile, szXbeTitle, titleId, bRetail, LogoPtr, szDebugPath, bLimit64MB, titleVersion);
 
         if(XbeFile->GetError() != 0)
         {

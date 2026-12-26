@@ -8,6 +8,7 @@
 #include "network/network_start.h"
 #include "network/nic/lwip_interface.h"
 
+#include <array>
 #include <atomic>
 #include <charconv>
 #include <cstdio>
@@ -63,13 +64,39 @@ Ipv4Address AddressOf(const ip4_addr_t *value)
     return address;
 }
 
-void SetDnsServer(uint8_t index, Ipv4Address value)
+// --- The DNS servers
+
+constexpr int DNS_SERVER_COUNT = 2;
+
+// The servers the title chose (Initialize's settings, SetDnsServers; ANY_ADDRESS: none chosen) and the ones DHCP gave
+// (ANY_ADDRESS: none). lwIP looks names up with the title's where there is one, else DHCP's. Read and written with
+// lwIP's core lock held.
+std::array<Ipv4Address, DNS_SERVER_COUNT> chosenDnsServers{};
+std::array<Ipv4Address, DNS_SERVER_COUNT> dhcpDnsServers{};
+
+// The servers the network started with (the console's settings' or Initialize's; ANY_ADDRESS: none named, so DHCP's):
+// what SetDnsServers goes back to for ANY_ADDRESS. Written by Initialize and read by SetDnsServers under startLock.
+std::array<Ipv4Address, DNS_SERVER_COUNT> startDnsServers{};
+
+// Gives lwIP the server of each index. The caller holds lwIP's core lock.
+void ApplyDnsServers()
 {
-    if (value == ANY_ADDRESS)
-        return;
-    ip_addr_t server;
-    ip_addr_copy_from_ip4(server, AddressOf(value));
-    dns_setserver(index, &server);
+    for (int index = 0; index < DNS_SERVER_COUNT; index++) {
+        Ipv4Address value = chosenDnsServers[index] != ANY_ADDRESS ? chosenDnsServers[index] : dhcpDnsServers[index];
+        ip_addr_t server;
+        ip_addr_copy_from_ip4(server, AddressOf(value));
+        dns_setserver(static_cast<u8_t>(index), &server);
+    }
+}
+
+// Takes the title's servers, with the cache of names looked up with the old ones emptied.
+void ChooseDnsServers(Ipv4Address primary, Ipv4Address secondary)
+{
+    LOCK_TCPIP_CORE();
+    chosenDnsServers = {primary, secondary};
+    ApplyDnsServers();
+    dns_clear_cache();
+    UNLOCK_TCPIP_CORE();
 }
 
 // The plan from the console's settings; false when they cannot be read.
@@ -171,12 +198,16 @@ void StartStack()
 // Takes the interface out of lwIP and stops the NIC, so the next Initialize starts from nothing: DHCP stopped, the
 // NIC's receiver paused, the frames lwIP's thread still holds processed (while their buffers exist), then the NIC
 // stopped (interrupt disconnected, rings freed) and the interface removed.
-void StopInterface()
+void StopInterface(bool releaseLease = false)
 {
     if (!interfaceAdded)
         return;
     if (dhcpRunning) {
-        netifapi_dhcp_stop(&interface);
+        // The release is one message with no answer to wait for; it leaves with the frames drained below.
+        if (releaseLease)
+            netifapi_dhcp_release_and_stop(&interface);
+        else
+            netifapi_dhcp_stop(&interface);
         dhcpRunning = false;
     }
     netifapi_netif_set_down(&interface);
@@ -192,6 +223,9 @@ void StopInterface()
     netifapi_netif_remove(&interface);
     interface = netif{};
     interfaceAdded = false;
+    LOCK_TCPIP_CORE();
+    dhcpDnsServers = {};
+    UNLOCK_TCPIP_CORE();
 }
 
 }  // namespace
@@ -246,16 +280,16 @@ InitializeResult Initialize(const Ipv4Settings *settings)
             KeDelayExecutionThread(KernelMode, FALSE, &second);
         }
     }
-    SetDnsServer(0, plan.addresses.primaryDns);
-    SetDnsServer(1, plan.addresses.secondaryDns);
+    startDnsServers = {plan.addresses.primaryDns, plan.addresses.secondaryDns};
+    ChooseDnsServers(plan.addresses.primaryDns, plan.addresses.secondaryDns);
     networkStarted = true;
     return InitializeResult::SUCCESS;
 }
 
-void Shutdown()
+void Shutdown(bool releaseLease)
 {
     std::lock_guard<std::mutex> locked(startLock);
-    StopInterface();
+    StopInterface(releaseLease);
     networkStarted = false;
 }
 
@@ -285,7 +319,40 @@ InterfaceAddresses GetAddresses()
     addresses.secondaryDns = AddressOf(ip_2_ip4(dns_getserver(1)));
     std::memcpy(addresses.macAddress.data(), nic::GetMacAddress(), addresses.macAddress.size());
     addresses.linkUp = nic::IsLinkUp();
+    addresses.usesDhcp = dhcpRunning;
     return addresses;
 }
 
+// --- The DNS servers while the network runs
+
+bool SetDnsServers(Ipv4Address primary, Ipv4Address secondary)
+{
+    std::lock_guard<std::mutex> locked(startLock);
+    if (!networkStarted)
+        return false;
+    ChooseDnsServers(primary != ANY_ADDRESS ? primary : startDnsServers[0], secondary != ANY_ADDRESS ? secondary : startDnsServers[1]);
+    return true;
+}
+
+void ClearNameCache()
+{
+    if (!stackStarted)
+        return;
+    LOCK_TCPIP_CORE();
+    dns_clear_cache();
+    UNLOCK_TCPIP_CORE();
+}
+
 }  // namespace xodk::network
+
+// What lwIP's DHCP client calls with each DNS server of a lease (network.mk builds dhcp.c with dns_setserver under this
+// name): the server is kept and used where the title chose none, so a lease's renewal leaves the title's servers in
+// place. Runs on lwIP's thread with the core lock held.
+extern "C" void xodk_network_set_dhcp_dns_server(u8_t index, const ip_addr_t *server)
+{
+    using namespace xodk::network;
+    if (index >= DNS_SERVER_COUNT)
+        return;
+    dhcpDnsServers[index] = server != nullptr ? AddressOf(ip_2_ip4(server)) : ANY_ADDRESS;
+    ApplyDnsServers();
+}

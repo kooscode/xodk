@@ -124,9 +124,16 @@ void CheckDebuggerAddress()
     Check("a section's key is not the top's", GetValue("[other]\nstatic_ip = 192.0.2.1\n", "", "static_ip"), "missing");
 }
 
+// The debugger's line for facts, as Describe writes it.
+std::string Describe(const dash::debugger_line::Facts &facts)
+{
+    std::string line = "what the string held before";
+    dash::debugger_line::Describe(facts, line);
+    return line;
+}
+
 void CheckDebuggerLine()
 {
-    using dash::debugger_line::Describe;
     using dash::debugger_line::Facts;
     Check("not loaded", Describe(Facts{false, "oxos-gdb.local 192.0.2.10:2159", "oxos-gdb", ""}), "DEBUGGER: DISABLED");
     Check("an address", Describe(Facts{true, "oxos-gdb.local 192.0.2.10:2159", "oxos-gdb", ""}), "DEBUGGER: oxos-gdb.local / 192.0.2.10");
@@ -140,7 +147,8 @@ void CheckDebuggerLine()
 // A Transports in one line, for comparing: "ADDRESS|serial|attached OVER".
 std::string Summarise(const dash::debugger_line::Transports &transports)
 {
-    return transports.address + "|" + (transports.serial ? "serial" : "") + "|" + (transports.attached ? "attached " : "") + transports.attachedOver;
+    return std::string(transports.address) + "|" + (transports.serial ? "serial" : "") + "|" + (transports.attached ? "attached " : "") +
+           std::string(transports.attachedOver);
 }
 
 void CheckDebuggerTransports()
@@ -160,15 +168,15 @@ void CheckDebuggerTransports()
     Check("both, over the network", Summarise(DescribeTransports(Facts{true, status, "oxos-gdb", "", both | bits::GDB_ON_NETWORK})),
           "192.0.2.10|serial|attached LAN");
     Check("both, a kernel that does not tell", Summarise(DescribeTransports(Facts{true, status, "oxos-gdb", "", both})), "192.0.2.10|serial|attached ");
-    Check("another port", DescribeTransports(Facts{true, "kit.local 192.0.2.10:3000", "kit", "", bits::GDB_NETWORK}).address, "192.0.2.10:3000");
+    Check("another port", std::string(DescribeTransports(Facts{true, "kit.local 192.0.2.10:3000", "kit", "", bits::GDB_NETWORK}).address), "192.0.2.10:3000");
     Check("no address yet", Summarise(DescribeTransports(Facts{true, "oxos-gdb.local", "oxos-gdb", "", bits::GDB_NETWORK})), "||");
-    Check("an older kernel: the fixed address", DescribeTransports(Facts{true, "", "kit", "192.0.2.10/24", 0}).address, "192.0.2.10");
+    Check("an older kernel: the fixed address", std::string(DescribeTransports(Facts{true, "", "kit", "192.0.2.10/24", 0}).address), "192.0.2.10");
     uint32_t serialHost = bits::GDB_NETWORK | bits::GDB_SERIAL | bits::GDB_SERIAL_HOST;
     Check("a PC on the serial port", DescribeTransports(Facts{true, status, "oxos-gdb", "", serialHost}).serialHost);
     Check("serial on, nobody talking", !DescribeTransports(Facts{true, status, "oxos-gdb", "", bits::GDB_NETWORK | bits::GDB_SERIAL}).serialHost);
-    Check("cable out: no address", DescribeTransports(Facts{true, status, "oxos-gdb", "", bits::GDB_NETWORK, true}).address, "");
-    Check("cable out, the line", dash::debugger_line::Describe(Facts{true, status, "oxos-gdb", "", bits::GDB_NETWORK, true}), "DEBUGGER: NO CABLE");
-    Check("cable out, serial on, the line", dash::debugger_line::Describe(Facts{true, status, "oxos-gdb", "", bits::GDB_NETWORK | bits::GDB_SERIAL, true}),
+    Check("cable out: no address", std::string(DescribeTransports(Facts{true, status, "oxos-gdb", "", bits::GDB_NETWORK, true}).address), "");
+    Check("cable out, the line", Describe(Facts{true, status, "oxos-gdb", "", bits::GDB_NETWORK, true}), "DEBUGGER: NO CABLE");
+    Check("cable out, serial on, the line", Describe(Facts{true, status, "oxos-gdb", "", bits::GDB_NETWORK | bits::GDB_SERIAL, true}),
           "DEBUGGER: SERIAL");
 }
 

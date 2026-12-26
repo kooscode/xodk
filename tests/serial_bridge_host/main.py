@@ -85,30 +85,35 @@ try:
             answer += gdb.recv(64)
         check(answer == b"+" + packet(b"S05"), "the console's ack and packet reach gdb, without the log line")
     check(bridge.stdout.readline().strip() == "console: booting", "the console's log line is printed")
-    # The keepalive: a NUL every few seconds, nothing else of the bridge's own.
-    time.sleep(tool.KEEPALIVE_SECONDS * 2 + 0.5)
+    # The keepalive: a NUL every few seconds, nothing else of the bridge's own. Two of them, with 3 s to spare: a loaded
+    # machine wakes the bridge late.
     os.set_blocking(console, False)
-    try:
-        extra = os.read(console, 64)
-    except BlockingIOError:
-        extra = b""
+    extra = b""
+    deadline = time.monotonic() + tool.KEEPALIVE_SECONDS * 2 + 3
+    while len(extra) < 2 and time.monotonic() < deadline:
+        try:
+            extra += os.read(console, 64)
+        except BlockingIOError:
+            time.sleep(0.05)
     check(len(extra) >= 2 and extra == tool.KEEPALIVE * len(extra), f"the bridge sends the console only its keepalive ({extra!r})")
 finally:
     bridge.terminate()
     bridge.wait(timeout=10)
     os.close(console)
 
-# A port another process holds is refused, naming it.
-console, name = serial_port()
-holder = subprocess.Popen(["sleep", "30"], stdin=open(name))
-try:
-    refused = subprocess.run([sys.executable, "-I", TOOL, "serial-bridge", name, "--port", "0"], capture_output=True,
-                             text=True, timeout=20)
-    check(refused.returncode != 0 and f"in use by process {holder.pid} (sleep 30)" in refused.stdout, f"a held port is refused ({refused.stdout.strip()})")
-finally:
-    holder.kill()
-    holder.wait(timeout=10)
-    os.close(console)
+# A port another process holds is refused, naming it (the tool finds the holder through /proc: Linux only).
+if sys.platform.startswith("linux"):
+    console, name = serial_port()
+    holder = subprocess.Popen(["sleep", "30"], stdin=open(name))
+    try:
+        refused = subprocess.run([sys.executable, "-I", TOOL, "serial-bridge", name, "--port", "0"], capture_output=True,
+                                 text=True, timeout=20)
+        check(refused.returncode != 0 and f"in use by process {holder.pid} (sleep 30)" in refused.stdout,
+              f"a held port is refused ({refused.stdout.strip()})")
+    finally:
+        holder.kill()
+        holder.wait(timeout=10)
+        os.close(console)
 
 # A boot: gdb's bytes wait from the kernel's banner until the debugger says it is ready, then go.
 console, name = serial_port()

@@ -13,9 +13,10 @@ make -C sdk/tools/xodk_dash [iso]           # in the tree, as a sample builds: b
 ## The screen
 
 720p when the console offers it, else 480p. It is built with XODK's widgets (`xodk::ui`, [`docs/ui.md`](../../docs/ui.md))
-in the dash's own green theme, and reads the controllers as gamepad button events (`xodk::input::gamepad`).
+in the dash's own theme (flat surfaces in one green on a plain dark background, the text in Vegur Regular, the SDK's
+`share/fonts/vegur_regular.otf`), and reads the controllers as gamepad button events (`xodk::input::gamepad`).
 
-- **Header:** the XODK logo and DEBUG DASHBOARD banner, then two lines: `FTP: ADDRESS`, the console's own address, and
+- **Header:** the XODK logo and DEBUG DASHBOARD banner, then a panel across the screen with two lines: `FTP: ADDRESS`, the console's own address, and
   `DEBUGGER: NAME.local / ADDRESS`, the debugger's (it has a network card address of its own), `DEBUGGER: SERIAL` without
   its network transport, or `DEBUGGER: DISABLED` when oxos_gdb is not loaded. Until the console has an address, a flashing WAITING
   FOR DHCP... (APPLYING STATIC ADDRESS... for a fixed address) instead. The debugger's address comes from its status line
@@ -39,8 +40,9 @@ in the dash's own green theme, and reads the controllers as gamepad button event
     yes, B no), and the log says so. Titles in other title folders and the dash's own folder are never deleted. The
     list is read again a moment after a client stops changing files.
   - **IP ADDRESS:** FTP SERVER: DHCP or STATIC (left and right highlight one, A picks it), and for STATIC the address,
-    subnet mask, gateway and two DNS servers. A opens an address: left and right pick the octet, up and down change it
-    (repeating when held), A keeps it, B puts it back. With changes pending, APPLY writes them as the console's own
+    subnet mask, gateway and two DNS servers. A opens an address in a text box with the IPv4 keypad under it: A presses the
+    selected key (DEL deletes), X types a dot, the triggers move the caret, START enters the address, and B or BACK
+    cancels and leaves it as it was; the legend names each. With changes pending, APPLY writes them as the console's own
     network settings (the hard disk's network config sector, signed as the dashboard expects, through
     `xodk::network::SaveNetworkSettings`), so titles get them too, and restarts the dash's network; RESET puts back the
     saved ones. Without changes the button is RESTART NETWORK. When oxos_gdb is installed, a DEBUGGER section
@@ -164,6 +166,8 @@ starts itself again and its log says so.
 ## Origin and licence
 
 MIT. The FTP server, its transfers and SITE commands come from OXOS's `apps/oxos_ftp` (with `tools/sdl_screen` and
-`tools/nxdk_app.mk`), and the look, the drawing helpers and the logo's OXOS letters from OXOS's trainers menu
+`tools/nxdk_app.mk`), and the drawing helpers and the logo's OXOS letters from OXOS's trainers menu
 (`kernel/extensions/oxos_trainers/app`), all in github.com/kooscode/oxos; their author, the only one, relicensed them under
-MIT for XODK on 2026-11-28. Rewritten for XODK's SDK (SDL3, XODK's network, sockets, title and storage APIs).
+MIT for XODK on 2026-11-28. Rewritten for XODK's SDK (SDL3, XODK's network, sockets, title and storage APIs). The flat
+look is the one of OXOS's Boot Manager, written here from its colours and layout rules. The font is Vegur Regular by Sora
+Sagano (CC0-1.0, `THIRD_PARTY.md`).

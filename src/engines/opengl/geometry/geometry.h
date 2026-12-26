@@ -19,6 +19,10 @@ struct StoredGeometry;
 // The NV2A primitive of a GL primitive mode (every GL 1.5 mode has one); empty for a value that is not a mode.
 [[nodiscard]] std::optional<gpu::Primitive> ToPrimitive(GLenum mode);
 
+// The primitive kind number the profiler's DRAW_PIPELINE record uses: its @Primitive declaration order, points 0 to
+// polygon 9.
+[[nodiscard]] uint8_t PrimitiveKindOf(gpu::Primitive primitive);
+
 // The fewest vertices a primitive of mode draws anything with.
 [[nodiscard]] uint32_t MinimumVertices(GLenum mode);
 

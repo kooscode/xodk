@@ -278,6 +278,58 @@ extern "C" void *APIENTRY glMapBuffer(GLenum target, GLenum access)
     });
 }
 
+// ARB_map_buffer_range's access bits.
+constexpr GLbitfield MAP_BITS = GL_MAP_READ_BIT | GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT
+                                | GL_MAP_FLUSH_EXPLICIT_BIT | GL_MAP_UNSYNCHRONIZED_BIT;
+constexpr GLbitfield MAP_WRITE_ONLY_BITS = GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT | GL_MAP_UNSYNCHRONIZED_BIT;
+
+// ARB_map_buffer_range: a range of the buffer, for titles streaming vertices into one buffer a batch at a time
+// (geometry/buffers.h, MapBufferRange). The errors are GL 3.0's.
+extern "C" void *APIENTRY glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access)
+{
+    return GuardAllocations<void *>(nullptr, [&]() -> void * {
+        Context *context = ContextForCommand();
+        if (context == nullptr)
+            return nullptr;
+        if ((access & ~MAP_BITS) != 0 || offset < 0 || length <= 0) {
+            RecordError(*context, GL_INVALID_VALUE);
+            return nullptr;
+        }
+        bool reads = (access & GL_MAP_READ_BIT) != 0;
+        bool writes = (access & GL_MAP_WRITE_BIT) != 0;
+        if ((!reads && !writes) || (reads && (access & MAP_WRITE_ONLY_BITS) != 0) || ((access & GL_MAP_FLUSH_EXPLICIT_BIT) != 0 && !writes)) {
+            RecordError(*context, GL_INVALID_OPERATION);
+            return nullptr;
+        }
+        BufferObject *buffer = BufferForCommand(*context, target, false);
+        if (buffer == nullptr)
+            return nullptr;
+        if (offset + length > buffer->size) {
+            RecordError(*context, GL_INVALID_VALUE);
+            return nullptr;
+        }
+        return MapBufferRange(*context, *buffer, offset, access);
+    });
+}
+
+// Writes to a mapped range go straight to the memory the GPU reads (or reach it at glUnmapBuffer through the cached
+// copy), so there is nothing to flush; the arguments are checked.
+extern "C" void APIENTRY glFlushMappedBufferRange(GLenum target, GLintptr offset, GLsizeiptr length)
+{
+    Context *context = ContextForCommand();
+    if (context == nullptr)
+        return;
+    BufferObject *buffer = BufferForCommand(*context, target, true);
+    if (buffer == nullptr)
+        return;
+    if (!buffer->mapped) {
+        RecordError(*context, GL_INVALID_OPERATION);
+        return;
+    }
+    if (offset < 0 || length < 0 || offset + length > buffer->size)
+        RecordError(*context, GL_INVALID_VALUE);
+}
+
 extern "C" GLboolean APIENTRY glUnmapBuffer(GLenum target)
 {
     return GuardAllocations<GLboolean>(GL_FALSE, [&]() -> GLboolean {

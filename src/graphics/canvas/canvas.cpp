@@ -12,8 +12,11 @@
 #include <xodk/graphics/canvas.hpp>
 
 #include "graphics/canvas/loaded_fonts.h"
+#include "graphics/canvas/textures.h"
+#include "graphics/image/image_private.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -22,6 +25,7 @@
 #include <vector>
 #include <xodk/debug/output.hpp>
 #include <xodk/graphics/gpu.hpp>
+#include <xodk/profile/profile.hpp>
 #include <xodk/graphics/gpu/push_buffer.hpp>
 #include <xodk/graphics/swizzle.hpp>
 #include <xodk/graphics/video.hpp>
@@ -36,8 +40,13 @@ namespace {
 // The vertex arena grows in blocks of this size, and keeps at most this many spare blocks for reuse.
 constexpr size_t VERTEX_BLOCK_BYTES = 128 * 1024;
 constexpr size_t MAXIMUM_SPARE_VERTEX_BLOCKS = 8;
-// A block of methods is ended (and the GPU started on it) past this many words.
+// A block of methods is ended (and the GPU started on it) past this many words, where the arena's page ends, or past
+// BLOCK_KICK_LIMIT_WORDS wherever the arena is.
 constexpr ptrdiff_t BLOCK_KICK_WORDS = 80;
+constexpr ptrdiff_t BLOCK_KICK_LIMIT_WORDS = 4 * BLOCK_KICK_WORDS;
+// Vertices are never written into a page of memory that draws the GPU was started on read (AllocateVertices).
+constexpr size_t VERTEX_PAGE_BYTES = 4096;
+static_assert(VERTEX_BLOCK_BYTES % VERTEX_PAGE_BYTES == 0);
 // The most vertical blanks Present waits for a free back buffer, and for the new one to be on screen.
 constexpr int MAXIMUM_FLIP_WAIT = 3;
 // How long the CPU waits for the GPU to finish with memory before it writes it anyway.
@@ -106,13 +115,17 @@ struct PixelArtTable {
 
 }  // namespace
 
-// A linear A8R8G8B8 texture; texture coordinates are in texels.
+// A texture: linear A8R8G8B8 texels in pitched rows, or DXT blocks with their mipmap levels (levels above 0), whose
+// sides are powers of two. Texture coordinates are in texels for both.
 struct Texture {
     int width = 0;
     int height = 0;
     int pitch = 0;
     Filter filter = Filter::LINEAR;
     GpuBlock texels;
+    gpu::TextureFormat format = gpu::TextureFormat::A8R8G8B8;
+    uint32_t levels = 0;
+    bool repeats = false;
 };
 
 namespace {
@@ -144,6 +157,11 @@ struct State {
     bool frameResolved = false;  // an overlay's frame: the other client's frame put into the back buffer (gpu::ResolveFrame)
     int outputWidth = 0;
     int outputHeight = 0;
+    // The logical size (the output's until SetLogicalSize), the output pixels left out at each edge (SetOutputInsets),
+    // and the pixels a logical unit takes in the rectangle between them, which the logical size is stretched over.
+    float logicalWidth = 0;
+    float logicalHeight = 0;
+    OutputInsets insets{};
     float logicalScaleX = 1.0f;
     float logicalScaleY = 1.0f;
     float renderScale = 1.0f;
@@ -163,23 +181,32 @@ struct State {
     const PixelArtTable *activePixelArtTable = nullptr;
     // The pixel sizes whose table and texture matrices stages 0 and 1 hold (BindPixelArt), or none.
     std::optional<std::pair<int, int>> pixelArtMatrices;
+    // The texture whose size stage 0's texture matrix divides texel coordinates by (a compressed one), or none.
+    const Texture *texelScaleOf = nullptr;
     std::array<PixelArtTable, PIXEL_ART_TABLES> pixelArtTables{};
     uint32_t pixelArtUses = 0;
     // The vertex arena: the block being filled, blocks filled this frame, and spare blocks for later frames.
     GpuBlock vertexBlock;
     size_t vertexBlockUsed = 0;
+    // Draws from the arena were written into the block of methods since the GPU was last started; the GPU was started
+    // on draws that read the arena's last page, so the next vertices go to the page after it; and the fence behind
+    // every draw sent (0 while draws were sent after the last one): once it has passed, the GPU reads no page of the
+    // arena and the next vertices may follow on the same page.
+    bool arenaDrawsWritten = false;
+    bool arenaPageSent = false;
+    uint32_t arenaFence = 0;
     std::vector<GpuBlock> retiredVertexBlocks;
     std::vector<GpuBlock> spareVertexBlocks;
-    // The textures drawn with this frame, which take its fence.
+    // The textures drawn with this frame, which take its fence, and the memory of those destroyed since: the frame's
+    // draws still read it, so it is freed once the GPU has passed the fence.
     std::vector<GpuBlock *> frameBlocks;
+    std::vector<GpuBlock> retiredBlocks;
     Texture *fontAtlases[FONT_COUNT] = {};  // by Font
     // The built-in fonts' glyphs drawn at the pixel scales text is drawn at (ScaledAtlasFor), the least recently used
     // replaced; an empty one has no texture.
     std::array<ScaledAtlas, SCALED_ATLASES> scaledAtlases{};
     uint32_t scaledAtlasUses = 0;
     uint32_t frames = 0;  // frames presented, so an atlas drawn with this frame is never replaced in it
-    // Scaled atlases replaced this frame, freed once the frame's fence covers what drew with them (Present).
-    std::vector<Texture *> retiredTextures;
     // The draws and vertices sent this frame, and those of the last finished frame (GetFrameStatistics).
     FrameStatistics thisFrame{};
     FrameStatistics lastFrame{};
@@ -196,6 +223,14 @@ const LoadedFont *FindLoadedFont(Font font)
     if (index < FONT_COUNT || index - FONT_COUNT >= loadedFonts.size() || !loadedFonts[index - FONT_COUNT])
         return nullptr;
     return &*loadedFonts[index - FONT_COUNT];
+}
+
+// The fallback's glyph for a character font has none of its own for; false when there is no fallback or it has none.
+bool FindFallbackGlyph(const LoadedFont &font, uint32_t character, bool draw, FallbackGlyph *found)
+{
+    if (font.fallback == nullptr || HasOwnGlyph(font, character))
+        return false;
+    return font.findFallbackGlyph(font.fallback, character, state.frames, draw, found);
 }
 
 // A loaded font's glyph for character; '?' for one it has none for.
@@ -227,6 +262,8 @@ struct PendingDraw {
 PendingDraw pendingDraw;
 
 void FlushPendingDraw();
+void BeginMethods();
+void EndMethods();
 
 // --- GPU memory
 
@@ -241,10 +278,20 @@ GpuBlock AllocateBlock(size_t bytes, size_t alignment)
     return block;
 }
 
+// Frees a block's memory once the GPU is done with it. A block drawn with this frame has no fence for those draws yet
+// (some are not even in the push buffer): its memory waits for the frame's fence (FenceFrame), so nothing else is
+// given it while they can still read it.
 void FreeBlock(GpuBlock *block)
 {
     if (block->memory == nullptr)
         return;
+    auto used = std::find(state.frameBlocks.begin(), state.frameBlocks.end(), block);
+    if (used != state.frameBlocks.end()) {
+        state.frameBlocks.erase(used);
+        state.retiredBlocks.push_back(*block);
+        *block = GpuBlock{};
+        return;
+    }
     if (block->fence != 0)
         gpu::FreeMemoryAfter(block->memory, block->fence);
     else
@@ -271,7 +318,9 @@ bool TakeVertexBlock(size_t bytes)
             return true;
         }
     }
-    GpuBlock block = AllocateBlock(std::max(bytes, VERTEX_BLOCK_BYTES), 64);
+    // Whole pages of its own: nothing else is written into a page the GPU reads vertices from.
+    size_t pages = (std::max(bytes, VERTEX_BLOCK_BYTES) + VERTEX_PAGE_BYTES - 1) / VERTEX_PAGE_BYTES;
+    GpuBlock block = AllocateBlock(pages * VERTEX_PAGE_BYTES, VERTEX_PAGE_BYTES);
     if (block.memory == nullptr && !state.spareVertexBlocks.empty() && bytes <= VERTEX_BLOCK_BYTES) {
         block = state.spareVertexBlocks.front();
         state.spareVertexBlocks.erase(state.spareVertexBlocks.begin());
@@ -286,17 +335,37 @@ bool TakeVertexBlock(size_t bytes)
 
 // Room for count records of recordBytes, aligned to recordBytes from the block's start; *address is the first record's
 // physical address.
+//
+// Once the GPU was started on draws, the vertices that follow begin on a new page, unless the fence behind those draws
+// has passed already (a new frame's first vertices, as a rule): the page those draws read is not written while the
+// GPU may read it. xemu 0.8.136 copies a draw's vertex pages when it reaches the draw,
+// on its own thread, and learns of later writes to a page from a dirty bit it clears then; a write to that page at
+// that moment can go unrecorded, and every draw from the page then shows what it held before, for one frame or for
+// seconds. A console's GPU reads the vertices themselves, so the rule costs it only the rest of a page a start: the
+// GPU is started where a page ends (the next vertices would not fit in it), so that rest is small.
 void *AllocateVertices(size_t count, size_t recordBytes, uint32_t *address)
 {
     size_t bytes = count * recordBytes;
+    // The page after the last record's, when that record ends within a record of its page's end: xemu takes an
+    // attribute's memory as whole records from the attribute's own offset, so it copies that page as well.
+    size_t pageEnd = (state.vertexBlockUsed + sizeof(TexturedVertex) + VERTEX_PAGE_BYTES - 1) / VERTEX_PAGE_BYTES * VERTEX_PAGE_BYTES;
+    if (!state.arenaPageSent && pushOpen && push.Cursor() - blockStart > BLOCK_KICK_WORDS && state.vertexBlockUsed + recordBytes + bytes > pageEnd) {
+        EndMethods();
+        BeginMethods();
+    }
+    if (state.arenaPageSent) {
+        if (state.arenaFence == 0 || !gpu::HasPassed(state.arenaFence))
+            state.vertexBlockUsed = pageEnd;
+        state.arenaPageSent = false;
+    }
     size_t remainder = state.vertexBlockUsed % recordBytes;
     size_t aligned = state.vertexBlockUsed + (remainder != 0 ? recordBytes - remainder : 0);
-    if (state.vertexBlock.memory == nullptr || aligned + bytes > state.vertexBlock.bytes) {
+    if (state.vertexBlock.memory == nullptr || aligned + bytes + sizeof(TexturedVertex) > state.vertexBlock.bytes) {
         if (state.vertexBlock.memory != nullptr)
             state.retiredVertexBlocks.push_back(state.vertexBlock);
         state.vertexBlock = GpuBlock{};
         state.vertexBlockUsed = 0;
-        if (!TakeVertexBlock(bytes))
+        if (!TakeVertexBlock(bytes + sizeof(TexturedVertex)))
             return nullptr;
         aligned = 0;
     }
@@ -305,14 +374,18 @@ void *AllocateVertices(size_t count, size_t recordBytes, uint32_t *address)
     return state.vertexBlock.memory + aligned;
 }
 
-// One fence after the frame's methods covers its vertex blocks and the textures it drew with.
+// One fence after the frame's methods covers its vertex blocks, the textures it drew with and those destroyed in it.
 void FenceFrame()
 {
     uint32_t fence = gpu::InsertFence();
     for (GpuBlock *used : state.frameBlocks)
         used->fence = fence;
     state.frameBlocks.clear();
+    for (GpuBlock &retired : state.retiredBlocks)
+        gpu::FreeMemoryAfter(retired.memory, fence);
+    state.retiredBlocks.clear();
     state.vertexBlock.fence = fence;
+    state.arenaFence = fence;
     for (GpuBlock &block : state.retiredVertexBlocks) {
         block.fence = fence;
         if (block.bytes == VERTEX_BLOCK_BYTES && state.spareVertexBlocks.size() < MAXIMUM_SPARE_VERTEX_BLOCKS)
@@ -346,12 +419,18 @@ void EndMethods()
 {
     FlushPendingDraw();
     gpu::EndPush(push);
+    if (state.arenaDrawsWritten) {
+        state.arenaPageSent = true;
+        state.arenaFence = 0;
+    }
+    state.arenaDrawsWritten = false;
 }
 
-// Ends the block and starts another once it holds BLOCK_KICK_WORDS, so the GPU starts on it.
+// Ends the block and starts another once it holds BLOCK_KICK_LIMIT_WORDS, so the GPU starts on it: the block of many
+// draws with few vertices, which AllocateVertices does not end because the arena's page never fills.
 void KickIfLong()
 {
-    if (push.Cursor() - blockStart <= BLOCK_KICK_WORDS)
+    if (push.Cursor() - blockStart <= BLOCK_KICK_LIMIT_WORDS)
         return;
     EndMethods();
     BeginMethods();
@@ -377,15 +456,18 @@ void PushScissor(int x, int y, int width, int height)
         .Method(NV097_SET_WINDOW_CLIP_VERTICAL, (static_cast<uint32_t>(y + height - 1) << 16) | static_cast<uint32_t>(y));
 }
 
-// The screen cut by the clip rectangle. The hardware has no empty scissor, so draws are skipped while it is empty.
+// The output inside the insets, cut by the clip rectangle. The hardware has no empty scissor, so draws are skipped
+// while it is empty.
 void PushCurrentScissor()
 {
-    ClipRect rectangle{0, 0, state.outputWidth, state.outputHeight};
+    ClipRect area{state.insets.left, state.insets.top, state.outputWidth - state.insets.left - state.insets.right,
+                  state.outputHeight - state.insets.top - state.insets.bottom};
+    ClipRect rectangle = area;
     if (state.clipEnabled) {
-        int left = std::max(0, state.pixelClip.x);
-        int top = std::max(0, state.pixelClip.y);
-        int right = std::min(state.outputWidth, state.pixelClip.x + state.pixelClip.w);
-        int bottom = std::min(state.outputHeight, state.pixelClip.y + state.pixelClip.h);
+        int left = std::max(area.x, state.pixelClip.x);
+        int top = std::max(area.y, state.pixelClip.y);
+        int right = std::min(area.x + area.w, state.pixelClip.x + state.pixelClip.w);
+        int bottom = std::min(area.y + area.h, state.pixelClip.y + state.pixelClip.h);
         rectangle = ClipRect{left, top, std::max(0, right - left), std::max(0, bottom - top)};
         if (state.pixelClip.w <= 0 || state.pixelClip.h <= 0)
             rectangle = ClipRect{0, 0, 0, 0};
@@ -395,13 +477,13 @@ void PushCurrentScissor()
         PushScissor(rectangle.x, rectangle.y, rectangle.w, rectangle.h);
 }
 
-// The clip rectangle in pixels, as SDL's UpdatePixelClipRect takes it.
+// The clip rectangle in output pixels: scaled as SDL's UpdatePixelClipRect scales it, then moved by the insets.
 void UpdatePixelClip()
 {
     float scaleX = state.renderScale * state.logicalScaleX;
     float scaleY = state.renderScale * state.logicalScaleY;
-    state.pixelClip.x = static_cast<int>(std::floor(static_cast<float>(state.clip.x) * scaleX));
-    state.pixelClip.y = static_cast<int>(std::floor(static_cast<float>(state.clip.y) * scaleY));
+    state.pixelClip.x = static_cast<int>(std::floor(static_cast<float>(state.clip.x) * scaleX)) + state.insets.left;
+    state.pixelClip.y = static_cast<int>(std::floor(static_cast<float>(state.clip.y) * scaleY)) + state.insets.top;
     state.pixelClip.w = static_cast<int>(std::ceil(static_cast<float>(state.clip.w) * scaleX));
     state.pixelClip.h = static_cast<int>(std::ceil(static_cast<float>(state.clip.h) * scaleY));
 }
@@ -459,9 +541,12 @@ void SetShading(Shading shading)
         state.activeTextures.fill(nullptr);
         state.activePixelArtTable = nullptr;
         state.pixelArtMatrices.reset();
+        state.texelScaleOf = nullptr;
     }
-    if (shading == Shading::PIXEL_ART)
+    if (shading == Shading::PIXEL_ART) {
         state.activeTextures[0] = nullptr;
+        state.texelScaleOf = nullptr;
+    }
     state.shading = shading;
     bool textured = shading != Shading::COLOR;
     uint32_t sourceA = shading == Shading::PIXEL_ART ? 0x9 : (textured ? 0x8 : 0x4);
@@ -637,6 +722,7 @@ void DrawVertexArrays(gpu::Primitive primitive, int start, int count)
     const int batchVertices = primitive == gpu::Primitive::TRIANGLES ? 255 : 256;
     state.thisFrame.draws++;
     state.thisFrame.vertices += count;
+    state.arenaDrawsWritten = true;
     push.Begin(primitive);
     while (count > 0) {
         if (push.Cursor() - blockStart > BLOCK_KICK_WORDS) {
@@ -684,14 +770,35 @@ void BindTexture(uint32_t stage, const Texture *texture, gpu::TextureFilter filt
     if (state.activeTextures[stage] == texture)
         return;
     FlushPendingDraw();
-    push.SetTextureOffset(stage, texture->texels.physicalAddress)
-        .SetTextureFormat(stage, 2, false, gpu::BorderSource::COLOR, 2, gpu::TextureFormat::A8R8G8B8, 1, 0, 0, 0)
-        .SetTextureControl0(stage, true, 0, 0)
-        .SetTexturePitch(stage, static_cast<uint32_t>(texture->pitch))
-        .SetTextureImageRectangle(stage, static_cast<uint32_t>(texture->width), static_cast<uint32_t>(texture->height))
-        .SetTextureFilter(stage, 0, gpu::ConvolutionKernel::GAUSSIAN_3, filter, filter, false, false, false, false)
-        .SetTextureAddress(stage, gpu::TextureAddress::CLAMP_TO_EDGE, false, gpu::TextureAddress::CLAMP_TO_EDGE, false,
-                           gpu::TextureAddress::CLAMP_TO_EDGE, false, false);
+    push.SetTextureOffset(stage, texture->texels.physicalAddress);
+    if (texture->levels > 0) {
+        // DXT blocks are addressed by normalized coordinates: the texture matrix divides the canvas's texel coordinates.
+        auto logWidth = static_cast<uint32_t>(std::countr_zero(static_cast<uint32_t>(texture->width)));
+        auto logHeight = static_cast<uint32_t>(std::countr_zero(static_cast<uint32_t>(texture->height)));
+        gpu::TextureFilter minify = texture->levels > 1 ? gpu::TextureFilter::LINEAR_MIPMAP_NEAREST : gpu::TextureFilter::LINEAR;
+        const float perTexel[16] = {1.0f / static_cast<float>(texture->width), 0.0f, 0.0f, 0.0f, 0.0f, 1.0f / static_cast<float>(texture->height),
+                                    0.0f,                                       0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+                                    0.0f,                                       0.0f, 0.0f, 1.0f};
+        push.SetTextureFormat(stage, 2, false, gpu::BorderSource::COLOR, 2, texture->format, texture->levels, logWidth, logHeight, 0)
+            .SetTextureControl0(stage, true, 0, (texture->levels - 1) << 8)
+            .SetTextureFilter(stage, 0, gpu::ConvolutionKernel::GAUSSIAN_3, minify, gpu::TextureFilter::LINEAR, false, false, false, false)
+            .SetTextureMatrixEnabled(stage, true)
+            .SetTextureMatrix(stage, perTexel);
+        state.texelScaleOf = texture;
+    } else {
+        push.SetTextureFormat(stage, 2, false, gpu::BorderSource::COLOR, 2, gpu::TextureFormat::A8R8G8B8, 1, 0, 0, 0)
+            .SetTextureControl0(stage, true, 0, 0)
+            .SetTexturePitch(stage, static_cast<uint32_t>(texture->pitch))
+            .SetTextureImageRectangle(stage, static_cast<uint32_t>(texture->width), static_cast<uint32_t>(texture->height))
+            .SetTextureFilter(stage, 0, gpu::ConvolutionKernel::GAUSSIAN_3, filter, filter, false, false, false, false);
+        if (stage == 0 && state.texelScaleOf != nullptr) {
+            push.SetTextureMatrixEnabled(0, false);
+            state.texelScaleOf = nullptr;
+        }
+    }
+    // Only a texture addressed by normalized coordinates can repeat: the GPU clamps linear ones.
+    gpu::TextureAddress address = texture->repeats ? gpu::TextureAddress::WRAP : gpu::TextureAddress::CLAMP_TO_EDGE;
+    push.SetTextureAddress(stage, address, false, address, false, gpu::TextureAddress::CLAMP_TO_EDGE, false, false);
     state.activeTextures[stage] = texture;
 }
 
@@ -843,6 +950,7 @@ bool IsQuadAt(const int *indexes, int position, int vertex)
 
 // Writes the geometry into the arena as SDL's renderer queues it (positions times scaleX and scaleY, colours as bytes,
 // texture coordinates in texels; quad batches as hardware quads), then draws it. colourStride 0: one colour for all.
+// The one place output positions are made: the offset and the insets' corner are added here, once a draw.
 void QueueAndDraw(const Texture *texture, const float *positions, int positionStride, const Colour *colours, int colourStride,
                   const float *textureCoordinates, int coordinateStride, int vertexCount, const int *indexes, int indexCount, float scaleX,
                   float scaleY, Blend blend)
@@ -863,9 +971,10 @@ void QueueAndDraw(const Texture *texture, const float *positions, int positionSt
         return;
     const Colour *lastColour = colours;
     uint32_t packed = PackColor(*colours);
-    // The offset in pixels (it is in units at render scale 1, whatever the scale now), added after the positions are scaled.
-    float moveX = state.offset.x * state.logicalScaleX;
-    float moveY = state.offset.y * state.logicalScaleY;
+    // The offset in pixels (it is in units at render scale 1, whatever the scale now) and the corner of the insets'
+    // rectangle, added after the positions are scaled.
+    float moveX = state.offset.x * state.logicalScaleX + static_cast<float>(state.insets.left);
+    float moveY = state.offset.y * state.logicalScaleY + static_cast<float>(state.insets.top);
     for (int index = 0; index < count; index++) {
         int vertex = indexed ? indexes[index] : index;
         auto *position = reinterpret_cast<const float *>(reinterpret_cast<const char *>(positions) + vertex * positionStride);
@@ -1023,9 +1132,8 @@ const ScaledAtlas *ScaledAtlasFor(Font font, float scaleX, float scaleY)
     // dropped) every frame.
     if (oldest->texture != nullptr && oldest->frame == state.frames)
         return nullptr;
-    // The atlas replaced may have drawn this frame: it is freed once the frame's fence covers it (Present).
-    if (oldest->texture != nullptr)
-        state.retiredTextures.push_back(oldest->texture);
+    // The atlas replaced drew in an earlier frame, whose draws may still wait for the GPU: its memory is freed after them.
+    DestroyTexture(oldest->texture);
     *oldest = MakeScaledAtlas(font, scaleX, scaleY);
     oldest->lastUse = state.scaledAtlasUses;
     oldest->frame = state.frames;
@@ -1056,26 +1164,6 @@ uint32_t StepUTF8(const char **text)
     }
     *text += length;
     return character;
-}
-
-// Draws the region source of texture into destination, as SDL_RenderTexture does.
-void DrawTextureRegion(const Texture *texture, const Rect &source, const Rect &destination, Colour colour, Blend blend)
-{
-    float width = static_cast<float>(texture->width);
-    float height = static_cast<float>(texture->height);
-    float minimumU = source.x / width;
-    float minimumV = source.y / height;
-    float maximumU = (source.x + source.w) / width;
-    float maximumV = (source.y + source.h) / height;
-    float minimumX = destination.x;
-    float minimumY = destination.y;
-    float maximumX = destination.x + destination.w;
-    float maximumY = destination.y + destination.h;
-    const float positions[8] = {minimumX, minimumY, maximumX, minimumY, maximumX, maximumY, minimumX, maximumY};
-    const float coordinates[8] = {minimumU, minimumV, maximumU, minimumV, maximumU, maximumV, minimumU, maximumV};
-    static constexpr int INDEXES[6] = {0, 1, 2, 0, 2, 3};
-    QueueAndDraw(texture, positions, 2 * sizeof(float), &colour, 0, coordinates, 2 * sizeof(float), 4, INDEXES, 6, state.renderScale * state.logicalScaleX,
-                 state.renderScale * state.logicalScaleY, blend);
 }
 
 // A string's glyphs as one draw: their quads gathered (AddGlyph), then written and drawn together (DrawGlyphs), so a
@@ -1116,6 +1204,52 @@ void DrawGlyphs(const Texture *texture, Colour colour)
     glyphBatch.indexes.clear();
 }
 
+// The pixels a logical unit takes: the logical size stretched over the output inside the insets. The clip rectangle
+// follows.
+void UpdateLogicalScale()
+{
+    state.logicalScaleX = static_cast<float>(state.outputWidth - state.insets.left - state.insets.right) / state.logicalWidth;
+    state.logicalScaleY = static_cast<float>(state.outputHeight - state.insets.top - state.insets.bottom) / state.logicalHeight;
+    UpdatePixelClip();
+}
+
+// Fills the output outside the insets black, at the end of a frame: the scissor keeps every other draw inside them,
+// and a buffer may still hold a frame drawn with smaller insets, or what was on screen before the canvas opened. It
+// leaves the scissor on the whole output: Present sends the frame's scissor again after the swap.
+void FillOutsideInsets()
+{
+    const OutputInsets insets = state.insets;
+    if (insets.left == 0 && insets.top == 0 && insets.right == 0 && insets.bottom == 0)
+        return;
+    auto width = static_cast<float>(state.outputWidth);
+    auto height = static_cast<float>(state.outputHeight);
+    auto top = static_cast<float>(insets.top);
+    float bottom = height - static_cast<float>(insets.bottom);
+    float right = width - static_cast<float>(insets.right);
+    // The bars above and below over the whole width, those at the sides between them.
+    const Rect bars[4] = {{0, 0, width, top}, {0, bottom, width, height - bottom}, {0, top, static_cast<float>(insets.left), bottom - top},
+                          {right, top, width - right, bottom - top}};
+    float positions[4 * 8];
+    for (int bar = 0; bar < 4; bar++) {
+        float x2 = bars[bar].x + bars[bar].w;
+        float y2 = bars[bar].y + bars[bar].h;
+        const float corners[8] = {bars[bar].x, bars[bar].y, x2, bars[bar].y, x2, y2, bars[bar].x, y2};
+        std::memcpy(positions + bar * 8, corners, sizeof(corners));
+    }
+    static constexpr int INDEXES[4 * 6] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15};
+    BeginDraw();
+    PushScissor(0, 0, state.outputWidth, state.outputHeight);
+    // The bars are in output pixels: written with no offset, no insets and no empty clip rectangle in the way.
+    Point offset = std::exchange(state.offset, Point{});
+    state.insets = OutputInsets{};
+    bool scissorEmpty = std::exchange(state.scissorEmpty, false);
+    Colour black{0, 0, 0, 1};
+    QueueAndDraw(nullptr, positions, 2 * sizeof(float), &black, 0, nullptr, 0, 16, INDEXES, 24, 1.0f, 1.0f, Blend::NONE);
+    state.offset = offset;
+    state.insets = insets;
+    state.scissorEmpty = scissorEmpty;
+}
+
 // The canvas's state once the GPU runs: the output's size, all state sent, the built-in fonts.
 void Start(bool overlay)
 {
@@ -1124,10 +1258,25 @@ void Start(bool overlay)
     state.overlay = overlay;
     state.outputWidth = static_cast<int>(gpu::GetFramebufferWidth());
     state.outputHeight = static_cast<int>(gpu::GetFramebufferHeight());
+    state.logicalWidth = static_cast<float>(state.outputWidth);
+    state.logicalHeight = static_cast<float>(state.outputHeight);
     static_cast<void>(gpu::ClaimState(STATE_OWNER));
     SendAllState();
     state.fontAtlases[static_cast<int>(Font::MODERN_DOS_8X8)] = MakeFontAtlas(MODERN_DOS_8X8, MODERN_DOS_8X8_GLYPHS, MODERN_DOS_8X8_HEIGHT);
     state.fontAtlases[static_cast<int>(Font::MODERN_DOS_8X16)] = MakeFontAtlas(MODERN_DOS_8X16, MODERN_DOS_8X16_GLYPHS, MODERN_DOS_8X16_HEIGHT);
+}
+
+// Whether the console offers a width x height mode at the console's refresh and 32 bits a pixel that is progressive
+// or interlaced as asked.
+bool IsOffered(int width, int height, bool progressive)
+{
+    video::ModeListPosition position;
+    video::VideoMode mode;
+    while (video::NextMode(position, 32, video::DEFAULT_REFRESH_HZ, &mode)) {
+        if (mode.width == width && mode.height == height)
+            return video::IsProgressive(mode) == progressive;
+    }
+    return false;
 }
 
 }  // namespace
@@ -1136,25 +1285,32 @@ void Start(bool overlay)
 
 bool Open()
 {
+    return Open(OpenSettings{});
+}
+
+bool Open(const OpenSettings &settings)
+{
     if (state.open)
         return true;
-    int width = 640;
-    int height = 480;
-    video::ModeListPosition position;
-    video::VideoMode mode;
-    while (video::NextMode(position, 32, video::DEFAULT_REFRESH_HZ, &mode)) {
-        if (mode.width == 1280 && mode.height == 720) {
-            width = 1280;
-            height = 720;
+    bool set = false;
+    for (OutputMode mode : settings.preferredModes) {
+        if (mode == OutputMode::AUTOMATIC)
+            break;
+        int width = mode == OutputMode::MODE_720P ? 1280 : 640;
+        int height = mode == OutputMode::MODE_720P ? 720 : 480;
+        if (IsOffered(width, height, mode != OutputMode::MODE_480I) && video::SetMode(width, height, 32, video::DEFAULT_REFRESH_HZ)) {
+            set = true;
+            break;
         }
     }
-    if (!video::SetMode(width, height, 32, video::DEFAULT_REFRESH_HZ)) {
-        width = 640;
-        height = 480;
-        if (!video::SetMode(width, height, 32, video::DEFAULT_REFRESH_HZ)) {
-            debug::output::Print("canvas: no video mode\n");
-            return false;
-        }
+    // None of the list: 1280 x 720 when the console offers it, else 640 x 480.
+    if (!set && IsOffered(1280, 720, true))
+        set = video::SetMode(1280, 720, 32, video::DEFAULT_REFRESH_HZ);
+    if (!set)
+        set = video::SetMode(640, 480, 32, video::DEFAULT_REFRESH_HZ);
+    if (!set) {
+        debug::output::Print("canvas: no video mode\n");
+        return false;
     }
     gpu::SetColorFormat(NV097_SET_SURFACE_FORMAT_COLOR_LE_A8R8G8B8);
     static_cast<void>(gpu::SetFramebufferCount(FRAMEBUFFERS));
@@ -1198,15 +1354,21 @@ void Close()
         return;
     ClosePush();
     static_cast<void>(gpu::WaitForFence(gpu::InsertFence(), FENCE_WAIT_MILLISECONDS));
+    // The GPU has drawn everything: nothing reads the frame's textures any more.
+    state.frameBlocks.clear();
+    for (GpuBlock &retired : state.retiredBlocks)
+        gpu::FreeMemory(retired.memory);
+    state.retiredBlocks.clear();
     for (Texture *atlas : state.fontAtlases)
         DestroyTexture(atlas);
     for (ScaledAtlas &scaled : state.scaledAtlases)
         DestroyTexture(scaled.texture);
-    for (Texture *retired : state.retiredTextures)
-        DestroyTexture(retired);
     for (std::optional<LoadedFont> &loaded : loadedFonts) {
-        if (loaded)
-            DestroyTexture(loaded->atlas);
+        if (!loaded)
+            continue;
+        if (loaded->fallback != nullptr)
+            loaded->freeFallbackGlyphs(loaded->fallback);
+        DestroyTexture(loaded->atlas);
     }
     loadedFonts.clear();
     FreeVertexArena();
@@ -1229,19 +1391,37 @@ int GetOutputHeight()
 
 void SetLogicalSize(int width, int height)
 {
-    state.logicalScaleX = static_cast<float>(state.outputWidth) / static_cast<float>(width);
-    state.logicalScaleY = static_cast<float>(state.outputHeight) / static_cast<float>(height);
-    UpdatePixelClip();
+    state.logicalWidth = static_cast<float>(width);
+    state.logicalHeight = static_cast<float>(height);
+    UpdateLogicalScale();
 }
 
 float GetLogicalWidth()
 {
-    return static_cast<float>(state.outputWidth) / state.logicalScaleX;
+    return state.logicalWidth;
 }
 
 float GetLogicalHeight()
 {
-    return static_cast<float>(state.outputHeight) / state.logicalScaleY;
+    return state.logicalHeight;
+}
+
+bool SetOutputInsets(int left, int top, int right, int bottom)
+{
+    bool leavesArea = left >= 0 && top >= 0 && right >= 0 && bottom >= 0 && left + right < state.outputWidth && top + bottom < state.outputHeight;
+    if (!state.open || !leavesArea)
+        return false;
+    state.insets = OutputInsets{left, top, right, bottom};
+    UpdateLogicalScale();
+    // Draws already made keep their place: the scissor is sent after them.
+    BeginDraw();
+    PushCurrentScissor();
+    return true;
+}
+
+OutputInsets GetOutputInsets()
+{
+    return state.insets;
 }
 
 void SetScale(float scale)
@@ -1290,26 +1470,55 @@ void DrawGeometry(const Texture *texture, const Vertex *vertices, int vertexCoun
                  vertexCount, indexes, indexCount, state.renderScale * state.logicalScaleX, state.renderScale * state.logicalScaleY, blend);
 }
 
-void FillRects(const Rect *rects, int count, Colour colour, Blend blend)
+namespace {
+
+// FillRects and FillRectsSnapped: the rectangles as quads, scaled as SDL_RenderFillRects scales them (the rectangle
+// first, then its corners), and with snapped on whole output pixels.
+void FillScaledRects(const Rect *rects, int count, Colour colour, Blend blend, bool snapped)
 {
     float scaleX = state.renderScale * state.logicalScaleX;
     float scaleY = state.renderScale * state.logicalScaleY;
+    // The part of the offset that is not whole pixels, which QueueAndDraw adds after this (the insets are whole).
+    float moveX = state.offset.x * state.logicalScaleX;
+    float moveY = state.offset.y * state.logicalScaleY;
     // Reused from call to call, so filling rectangles allocates nothing once they have grown.
     static std::vector<float> positions;
     static std::vector<int> indexes;
     positions.clear();
     indexes.clear();
     for (int index = 0; index < count; index++) {
-        // As SDL_RenderFillRects: the rectangle scaled first, then its corners.
         float x = rects[index].x * scaleX;
         float y = rects[index].y * scaleY;
         float w = rects[index].w * scaleX;
         float h = rects[index].h * scaleY;
+        if (snapped) {
+            x = std::round(x + moveX) - moveX;
+            y = std::round(y + moveY) - moveY;
+            w = w > 0 ? std::max(1.0f, std::round(w)) : 0;
+            h = h > 0 ? std::max(1.0f, std::round(h)) : 0;
+        }
         positions.insert(positions.end(), {x, y, x + w, y, x + w, y + h, x, y + h});
         int first = index * 4;
         indexes.insert(indexes.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
     }
     QueueAndDraw(nullptr, positions.data(), 2 * sizeof(float), &colour, 0, nullptr, 0, count * 4, indexes.data(), count * 6, 1.0f, 1.0f, blend);
+}
+
+}  // namespace
+
+void FillRects(const Rect *rects, int count, Colour colour, Blend blend)
+{
+    FillScaledRects(rects, count, colour, blend, false);
+}
+
+void FillRectsSnapped(const Rect *rects, int count, Colour colour, Blend blend)
+{
+    FillScaledRects(rects, count, colour, blend, true);
+}
+
+Point GetPixelsPerLogicalUnit()
+{
+    return Point{state.logicalScaleX, state.logicalScaleY};
 }
 
 void DrawLine(float x1, float y1, float x2, float y2, Colour colour, Blend blend)
@@ -1375,12 +1584,125 @@ Texture *CreateTexture(int width, int height, const uint32_t *pixels, Filter fil
     return MakeTexture(width, height, pixels, filter);
 }
 
+Texture *MakeCompressedTexture(const image::CompressedImageView &image)
+{
+    bool powersOfTwo = std::has_single_bit(image.width) && std::has_single_bit(image.height);
+    if (image.blocks == nullptr || image.faceCount != 1 || image.levelCount == 0 || !powersOfTwo) {
+        debug::output::Print("canvas: a compressed texture is one image with sides that are powers of two\n");
+        return nullptr;
+    }
+    // The levels follow each other in the image as the GPU reads them: largest first, each one's blocks row by row.
+    image::CompressedLevel first = image::FindLevel(image, 0, 0);
+    image::CompressedLevel last = image::FindLevel(image, 0, image.levelCount - 1);
+    if (first.blocks == nullptr || last.blocks == nullptr)
+        return nullptr;
+    auto bytes = static_cast<size_t>(last.blocks + last.bytes - first.blocks);
+    auto *texture = new Texture{};
+    texture->width = static_cast<int>(image.width);
+    texture->height = static_cast<int>(image.height);
+    texture->levels = image.levelCount;
+    switch (image.format) {
+    case image::CompressedFormat::DXT1:
+    case image::CompressedFormat::DXT1_WITH_ALPHA:
+        texture->format = gpu::TextureFormat::DXT1;
+        break;
+    case image::CompressedFormat::DXT3:
+        texture->format = gpu::TextureFormat::DXT3;
+        break;
+    case image::CompressedFormat::DXT5:
+        texture->format = gpu::TextureFormat::DXT5;
+        break;
+    }
+    texture->texels = AllocateBlock(bytes, TEXTURE_ALIGNMENT);
+    if (texture->texels.memory == nullptr) {
+        delete texture;
+        return nullptr;
+    }
+    std::memcpy(texture->texels.memory, first.blocks, bytes);
+    return texture;
+}
+
+Texture *CreateCompressedTexture(const image::CompressedImage &image)
+{
+    return MakeCompressedTexture(image::ViewOf(image));
+}
+
+bool SetTextureWrap(Texture *texture, Wrap wrap)
+{
+    if (texture == nullptr || (wrap == Wrap::REPEAT && texture->levels == 0))
+        return false;
+    texture->repeats = wrap == Wrap::REPEAT;
+    // Bound again with its new addressing at its next draw.
+    for (const Texture *&active : state.activeTextures) {
+        if (active == texture)
+            active = nullptr;
+    }
+    return true;
+}
+
+bool UpdateTextureArea(Texture *texture, int x, int y, int width, int height, const uint32_t *pixels)
+{
+    bool inside = texture != nullptr && pixels != nullptr && x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= texture->width &&
+                  y + height <= texture->height;
+    if (!inside || texture->format != gpu::TextureFormat::A8R8G8B8)
+        return false;
+    // Draws already sent read the texture when the GPU reaches them.
+    FlushPendingDraw();
+    ClosePush();
+    static_cast<void>(gpu::WaitForFence(gpu::InsertFence(), FENCE_WAIT_MILLISECONDS));
+    WriteTexels(texture, x, y, width, height, pixels);
+    return true;
+}
+
+bool UpdateTexture(Texture *texture, const uint32_t *pixels)
+{
+    return texture != nullptr && UpdateTextureArea(texture, 0, 0, texture->width, texture->height, pixels);
+}
+
 void DestroyTexture(Texture *texture)
 {
     if (texture == nullptr)
         return;
+    for (const Texture *&active : state.activeTextures) {
+        if (active == texture)
+            active = nullptr;
+    }
     FreeBlock(&texture->texels);
     delete texture;
+}
+
+int GetTextureWidth(const Texture *texture)
+{
+    return texture != nullptr ? texture->width : 0;
+}
+
+int GetTextureHeight(const Texture *texture)
+{
+    return texture != nullptr ? texture->height : 0;
+}
+
+void DrawTextureRegion(const Texture *texture, const Rect &source, const Rect &destination, Colour colour, Blend blend)
+{
+    if (texture == nullptr)
+        return;
+    // The part of source inside the texture, as SDL_RenderTexture draws a source rectangle.
+    auto width = static_cast<float>(texture->width);
+    auto height = static_cast<float>(texture->height);
+    float left = std::clamp(source.x, 0.0f, width);
+    float top = std::clamp(source.y, 0.0f, height);
+    float right = std::clamp(source.x + source.w, 0.0f, width);
+    float bottom = std::clamp(source.y + source.h, 0.0f, height);
+    if (right <= left || bottom <= top)
+        return;
+    float minimumX = destination.x;
+    float minimumY = destination.y;
+    float maximumX = destination.x + destination.w;
+    float maximumY = destination.y + destination.h;
+    const float positions[8] = {minimumX, minimumY, maximumX, minimumY, maximumX, maximumY, minimumX, maximumY};
+    const float coordinates[8] = {left / width, top / height, right / width, top / height, right / width, bottom / height, left / width, bottom / height};
+    static constexpr int INDEXES[6] = {0, 1, 2, 0, 2, 3};
+    QueueAndDraw(texture, positions, 2 * sizeof(float), &colour, 0, coordinates, 2 * sizeof(float), 4, INDEXES, 6, state.renderScale * state.logicalScaleX,
+                 state.renderScale * state.logicalScaleY, blend);
 }
 
 void DrawTexture(const Texture *texture, const Rect &destination, Colour colour, Blend blend)
@@ -1407,13 +1729,58 @@ std::optional<Font> AddLoadedFont(const LoadedFont &font)
     return static_cast<Font>(FONT_COUNT + loadedFonts.size() - 1);
 }
 
+LoadedFont *FindLoadedFontToChange(Font font)
+{
+    return const_cast<LoadedFont *>(FindLoadedFont(font));
+}
+
+uint32_t GetFrameNumber()
+{
+    return state.frames;
+}
+
+void WriteTexels(Texture *texture, int x, int y, int width, int height, const uint32_t *pixels)
+{
+    // A glyph drawn earlier in the frame may still wait: its vertices are written, the texture is only read by the GPU.
+    for (int row = 0; row < height; row++)
+        std::memcpy(texture->texels.memory + (y + row) * texture->pitch + x * 4, pixels + row * width, static_cast<size_t>(width) * 4);
+}
+
 void UnloadFont(Font font)
 {
     const LoadedFont *loaded = FindLoadedFont(font);
     if (loaded == nullptr)
         return;
+    if (loaded->fallback != nullptr)
+        loaded->freeFallbackGlyphs(loaded->fallback);
     DestroyTexture(loaded->atlas);
     loadedFonts[static_cast<size_t>(font) - FONT_COUNT].reset();
+}
+
+void PrepareGlyphs(Font font, const char *text)
+{
+    const LoadedFont *loaded = FindLoadedFont(font);
+    if (loaded == nullptr || text == nullptr)
+        return;
+    for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text)) {
+        FallbackGlyph found;
+        static_cast<void>(FindFallbackGlyph(*loaded, character, true, &found));
+    }
+}
+
+bool SetLetterSpacing(Font font, float units)
+{
+    LoadedFont *loaded = FindLoadedFontToChange(font);
+    if (loaded == nullptr)
+        return false;
+    loaded->letterSpacing = SnapLetterSpacing(units, loaded->pixelsPerUnit);
+    return true;
+}
+
+float GetLetterSpacing(Font font)
+{
+    const LoadedFont *loaded = FindLoadedFont(font);
+    return loaded != nullptr ? loaded->letterSpacing / loaded->pixelsPerUnit : 0;
 }
 
 float GetFontHeight(Font font)
@@ -1427,8 +1794,15 @@ float MeasureText(const char *text, Font font)
 {
     const LoadedFont *loaded = FindLoadedFont(font);
     float width = 0;
-    for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text))
-        width += loaded != nullptr ? LoadedGlyphOf(*loaded, character).advance / loaded->pixelsPerUnit : GLYPH_WIDTH;
+    for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text)) {
+        FallbackGlyph fallback;
+        if (loaded == nullptr)
+            width += GLYPH_WIDTH;
+        else if (FindFallbackGlyph(*loaded, character, false, &fallback))
+            width += GetPenStep(*loaded, fallback.glyph);
+        else
+            width += GetPenStep(*loaded, LoadedGlyphOf(*loaded, character));
+    }
     return width;
 }
 
@@ -1443,16 +1817,25 @@ void DrawText(float x, float y, Colour colour, const char *text, Font font)
         // Each glyph where FreeType placed it from the pen on the baseline, at the size it was drawn (one texel a pixel).
         float pen = x;
         float baseline = y + loaded->ascent;
+        // A run of glyphs from one atlas is one draw: the font's own, or its fallback's for the characters it lacks.
+        const Texture *atlas = loaded->atlas;
         for (uint32_t character = StepUTF8(&text); character != 0; character = StepUTF8(&text)) {
-            const LoadedGlyph &glyph = LoadedGlyphOf(*loaded, character);
+            FallbackGlyph fallback;
+            bool fromFallback = FindFallbackGlyph(*loaded, character, true, &fallback);
+            const LoadedGlyph &glyph = fromFallback ? fallback.glyph : LoadedGlyphOf(*loaded, character);
+            const Texture *glyphAtlas = fromFallback ? fallback.atlas : loaded->atlas;
             float unit = loaded->pixelsPerUnit;
             if (glyph.width > 0 && glyph.height > 0) {
-                AddGlyph(loaded->atlas, Rect{glyph.x, glyph.y, glyph.width, glyph.height},
+                if (glyphAtlas != atlas) {
+                    DrawGlyphs(atlas, modulation);
+                    atlas = glyphAtlas;
+                }
+                AddGlyph(atlas, Rect{glyph.x, glyph.y, glyph.width, glyph.height},
                          Rect{pen + glyph.left / unit, baseline - glyph.top / unit, glyph.width / unit, glyph.height / unit});
             }
-            pen += glyph.advance / unit;
+            pen += GetPenStep(*loaded, glyph);
         }
-        DrawGlyphs(loaded->atlas, modulation);
+        DrawGlyphs(atlas, modulation);
         return;
     }
     const Texture *atlas = state.fontAtlases[static_cast<int>(font) < FONT_COUNT ? static_cast<int>(font) : 0];
@@ -1516,11 +1899,11 @@ void Present()
 {
     if (!state.open)
         return;
+    // An overlay leaves the output outside the insets to the title's own frame.
+    if (!state.overlay)
+        FillOutsideInsets();
     ClosePush();
     FenceFrame();
-    for (Texture *retired : state.retiredTextures)
-        DestroyTexture(retired);
-    state.retiredTextures.clear();
     state.lastFrame = state.thisFrame;
     state.thisFrame = FrameStatistics{};
     state.frames++;
@@ -1538,8 +1921,9 @@ void Present()
             gpu::WaitForVerticalBlank();
     };
     uint32_t *presented = gpu::GetBackBuffer();
+    profile::BeginWait("swap");
     waitWhile([] {
-        return !gpu::FinishFrame();
+        return !gpu::detail::FinishEngineFrame();
     });
     waitWhile([sameBuffer] {
         return gpu::GetFramebufferCount() > 1 && sameBuffer(gpu::GetFrontBuffer(), gpu::GetBackBuffer());
@@ -1547,12 +1931,35 @@ void Present()
     waitWhile([sameBuffer, presented] {
         return !sameBuffer(gpu::GetFrontBuffer(), presented);
     });
+    profile::EndWait("swap");
+    profile::EndFrame();
     // FinishFrame targeted the next back buffer: the viewport and scissor are sent again. The block is closed again, so
     // another client (a video played between frames) never pushes into the middle of it.
     BeginDraw();
     push.SetViewportOffset(0.0f, 0.0f, 0.0f, 0.0f);
     PushCurrentScissor();
     ClosePush();
+}
+
+bool ReadFrame(uint32_t *pixels, int width, int height)
+{
+    if (!state.open || state.overlay || pixels == nullptr || width != state.outputWidth || height != state.outputHeight || state.frames == 0)
+        return false;
+    // The frame shown was drawn by methods the GPU may still be working through.
+    ClosePush();
+    gpu::WaitForIdle();
+    const uint32_t *front = gpu::GetFrontBuffer();
+    if (front == nullptr)
+        return false;
+    size_t pitch = gpu::GetFramebufferPitch() / sizeof(uint32_t);
+    for (int row = 0; row < height; row++) {
+        // A line at a time out of the write-combined view, then its alpha set: the buffer's own is not a picture's.
+        uint32_t *line = pixels + static_cast<size_t>(row) * static_cast<size_t>(width);
+        std::memcpy(line, front + static_cast<size_t>(row) * pitch, static_cast<size_t>(width) * sizeof(uint32_t));
+        for (int column = 0; column < width; column++)
+            line[column] |= 0xFF000000;
+    }
+    return true;
 }
 
 }  // namespace xodk::graphics::canvas

@@ -110,7 +110,7 @@ export function mergeAnswers(answers: Answer[]): Console[] {
 
 // An xemu folder as a console: running (from its status file, when its process lives) or stopped (set up).
 export function xemuConsole(folder: string, status: XemuStatus | undefined, alive: boolean): Console {
-    const name = status?.name ?? `xemu (${folder.split('/').filter((part) => part).pop() ?? folder})`;
+    const name = status?.name ?? `xemu (${folder.split(/[\\/]/).filter((part) => part).pop() ?? folder})`;
     if (!status || !alive) {
         return { id: `xemu:${folder}`, name, source: 'xemu', xemuFolder: folder, xemuRunning: false, running: 'stopped' };
     }
@@ -127,6 +127,34 @@ export function xemuConsole(folder: string, status: XemuStatus | undefined, aliv
         running: status.emulatorGdbAddress ? "a disc under xemu's GDB server" : undefined,
         discoveryAddresses: status.discoveryAddresses,
     };
+}
+
+// The xodk.xemuFolders setting as VS Code's inspect gives it: the workspace's list replaces the user's, which replaces
+// the default.
+export interface XemuFoldersSetting {
+    workspaceValue?: unknown;
+    globalValue?: unknown;
+}
+
+export interface XemuFoldersChange {
+    scope: 'workspace' | 'user';
+    // The scope's new list; undefined clears the setting there, so the scope below it (or the default) applies again.
+    folders: string[] | undefined;
+}
+
+// The changes that take an xemu folder (a path; resolve makes one of a list's entry) out of xodk.xemuFolders: one for
+// each scope whose list names it. A list left empty is cleared instead: an empty list would hide the default folder's
+// instance from the view while Start Xemu still creates it there. None when only the default names the folder.
+export function xemuFoldersWithout(setting: XemuFoldersSetting, folder: string, resolve: (entry: string) => string): XemuFoldersChange[] {
+    const changes: XemuFoldersChange[] = [];
+    for (const [scope, value] of [['workspace', setting.workspaceValue], ['user', setting.globalValue]] as const) {
+        const listed = Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
+        const others = listed.filter((entry) => resolve(entry) !== folder);
+        if (others.length < listed.length) {
+            changes.push({ scope, folders: others.length > 0 ? others : undefined });
+        }
+    }
+    return changes;
 }
 
 // Whether a host is this PC (a bridge's address says nothing about where the console is).

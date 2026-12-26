@@ -6,6 +6,7 @@
 // current values of attributes a draw does not carry, and the vertex cache break.
 
 #include "engines/opengl/geometry/geometry.h"
+#include "engines/opengl/state/same_words.h"
 
 #include <algorithm>
 #include <cstring>
@@ -78,6 +79,33 @@ std::optional<gpu::Primitive> ToPrimitive(GLenum mode)
     default:
         return std::nullopt;
     }
+}
+
+uint8_t PrimitiveKindOf(gpu::Primitive primitive)
+{
+    switch (primitive) {
+    case gpu::Primitive::POINTS:
+        return 0;
+    case gpu::Primitive::LINES:
+        return 1;
+    case gpu::Primitive::LINE_LOOP:
+        return 2;
+    case gpu::Primitive::LINE_STRIP:
+        return 3;
+    case gpu::Primitive::TRIANGLES:
+        return 4;
+    case gpu::Primitive::TRIANGLE_STRIP:
+        return 5;
+    case gpu::Primitive::TRIANGLE_FAN:
+        return 6;
+    case gpu::Primitive::QUADS:
+        return 7;
+    case gpu::Primitive::QUAD_STRIP:
+        return 8;
+    case gpu::Primitive::POLYGON:
+        return 9;
+    }
+    return 0;
 }
 
 uint32_t MinimumVertices(GLenum mode)
@@ -216,7 +244,7 @@ void WriteVertexSetup(Context &context, gpu::PushBuffer &push, const uint32_t (&
                       uint32_t offsetSlots, const CurrentValues &current, AttributeMask carried, AttributeMask unused)
 {
     VertexSetupCache &cache = context.vertexSetup;
-    if (!cache.formatsKnown || std::memcmp(cache.formats, formats, sizeof(formats)) != 0) {
+    if (!cache.formatsKnown || !SameWords(cache.formats, formats)) {
         push.Header(NV097_SET_VERTEX_DATA_ARRAY_FORMAT, VERTEX_ATTRIBUTES).Words(formats, VERTEX_ATTRIBUTES);
         std::memcpy(cache.formats, formats, sizeof(formats));
         cache.formatsKnown = true;
@@ -229,7 +257,7 @@ void WriteVertexSetup(Context &context, gpu::PushBuffer &push, const uint32_t (&
         cache.offsets[slot] = offsets[slot];
         cache.knownOffsets |= bit;
     }
-    if (cache.lastKnown && cache.lastCarried == carried && cache.lastUnused == unused && std::memcmp(&cache.last, &current, sizeof(current)) == 0)
+    if (cache.lastKnown && cache.lastCarried == carried && cache.lastUnused == unused && SameWords(cache.last, current))
         return;
     cache.lastKnown = true;
     cache.lastCarried = carried;
@@ -248,7 +276,7 @@ void WriteVertexSetup(Context &context, gpu::PushBuffer &push, const uint32_t (&
             continue;
         float value[4];
         CurrentValueOf(current, attribute, value);
-        if ((cache.knownCurrentValues & bit) != 0 && std::memcmp(cache.currentValues[slot], value, sizeof(value)) == 0)
+        if ((cache.knownCurrentValues & bit) != 0 && SameWords(cache.currentValues[slot], value))
             continue;
         push.SetVertexData(SlotOf(attribute), value[0], value[1], value[2], value[3]);
         std::memcpy(cache.currentValues[slot], value, sizeof(value));

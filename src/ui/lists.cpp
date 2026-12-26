@@ -6,6 +6,7 @@
 #include <xodk/ui/ui.hpp>
 
 #include "ui/scratch_text.h"
+#include "ui/theme_private.h"
 
 #include <algorithm>
 #include <cmath>
@@ -41,19 +42,21 @@ void DrawTreeNode(const TreeNode &node, const Rect &row, bool selected, float se
     else if (node.icon == TreeIcon::FILE)
         DrawFileIcon(nodeX + TREE_ICON_X + 3, middle - 6, selected ? theme.accentPale : iconColour);
     bool large = node.labelScale > 1;
-    float labelY = middle - textHeight * node.labelScale / 2;
-    float labelWidth = MeasureText(node.label, node.labelScale);
     if (large) {
+        // A large label is the theme's font stretched, or the theme's treeLabelFont at scale 1 (a loaded font stretched is soft).
+        RoleFontScope font(theme.ownTreeLabelFont, theme.treeLabelFont);
+        float scale = theme.ownTreeLabelFont ? 1.0f : node.labelScale;
+        float labelY = middle - GetTextHeight(scale) / 2;
+        float labelWidth = MeasureText(node.label, scale);
         if (selected && labelWidth > room) {
             ClipScope clip(Rect{textX, row.y, room, row.h});
-            DrawShadowedText(textX - FindMarqueeOffset(labelWidth - room, GetTime() - selectedSince), labelY, node.label, theme.accentPale,
-                             node.labelScale);
+            DrawProminentText(textX - FindMarqueeOffset(labelWidth - room, GetTime() - selectedSince), labelY, node.label, theme.accentPale, scale);
         } else {
             static std::string shortened;
-            DrawShadowedText(textX, labelY, ShortenInto(node.label, room, node.labelScale, shortened), selected ? theme.accentPale : theme.text,
-                             node.labelScale);
+            DrawProminentText(textX, labelY, ShortenInto(node.label, room, scale, shortened), selected ? theme.accentPale : theme.text, scale);
         }
     } else {
+        float labelY = middle - textHeight / 2;
         // The label, then its detail (dim) and its note (in the warning colour), as far as they fit.
         Colour labelColour = selected ? theme.accentPale : node.icon == TreeIcon::FILE ? theme.text : theme.accentLight;
         // The pieces, kept between frames so a steady tree allocates nothing.
@@ -86,11 +89,19 @@ void DrawTreeNode(const TreeNode &node, const Rect &row, bool selected, float se
 void DrawSelectionBar(const Rect &row)
 {
     const Theme &theme = GetTheme();
+    if (DrawThemeSurface(row, 0, Surface::SELECTION_BAR, SurfaceState::LIT))
+        return;
+    // The band pulses around three quarters of its strength and the chevron bobs 2 units each way; a still selection
+    // is drawn at the middle of both. The band fades to the right and its edge shades down; with flatShading each is
+    // one colour.
     float t = GetTime();
-    float pulse = 0.75f + 0.25f * std::sin(t * 4);
-    FillAcross(row, FadeColour(theme.accent, 0.38f * pulse), FadeColour(theme.accent, 0.04f), Blend::ADD);
-    FillDown(Rect{row.x, row.y, 3, row.h}, theme.accentPale, theme.accent);
-    float bob = 2 * std::sin(t * 6);
+    float pulse = theme.stillSelection ? 0.75f : 0.75f + 0.25f * std::sin(t * 4);
+    Colour band = FadeColour(theme.accent, 0.38f * pulse);
+    FillAcross(row, band, ShadeTo(band, FadeColour(theme.accent, 0.04f)), Blend::ADD);
+    FillDown(Rect{row.x, row.y, 3, row.h}, theme.accentPale, ShadeTo(theme.accentPale, theme.accent));
+    if (theme.hideSelectionChevron)
+        return;
+    float bob = theme.stillSelection ? 0.0f : 2 * std::sin(t * 6);
     float inset = std::min(7.0f, row.h / 3);
     FillPolygon({{row.x - 9 + bob, row.y + inset}, {row.x - 3 + bob, row.y + row.h / 2}, {row.x - 9 + bob, row.y + row.h - inset}}, theme.accentLight,
                 theme.accentLight);
@@ -280,7 +291,7 @@ void DrawScrollbar(const Rect &track, float contentHeight, float visible, float 
     float thumbHeight = std::max(16.0f, track.h * visible / contentHeight);
     float thumbY = track.y + (track.h - thumbHeight) * std::clamp(scroll / (contentHeight - visible), 0.0f, 1.0f);
     FillRounded(track, track.w / 2, theme.track, theme.track);
-    FillRounded(Rect{track.x, thumbY, track.w, thumbHeight}, track.w / 2, theme.accentLight, theme.accent);
+    FillRounded(Rect{track.x, thumbY, track.w, thumbHeight}, track.w / 2, ShadeTo(theme.accent, theme.accentLight), theme.accent);
 }
 
 // --- Trees
@@ -296,13 +307,13 @@ void DrawTreeArrow(float centreX, float centreY, bool open, Colour colour)
 void DrawFolderIcon(float x, float y, Colour colour)
 {
     FillRounded(Rect{x, y, 6, 4}, 1, colour, colour);
-    FillRounded(Rect{x, y + 2, 13, 9}, 2, colour, FadeColour(colour, 0.75f));
+    FillRounded(Rect{x, y + 2, 13, 9}, 2, colour, ShadeTo(colour, FadeColour(colour, 0.75f)));
 }
 
 void DrawFileIcon(float x, float y, Colour colour)
 {
     // A page with its top right corner folded.
-    FillPolygon({{x, y}, {x + 7, y}, {x + 10, y + 3}, {x + 10, y + 12}, {x, y + 12}}, colour, FadeColour(colour, 0.75f));
+    FillPolygon({{x, y}, {x + 7, y}, {x + 10, y + 3}, {x + 10, y + 12}, {x, y + 12}}, colour, ShadeTo(colour, FadeColour(colour, 0.75f)));
     FillPolygon({{x + 7, y}, {x + 10, y + 3}, {x + 7, y + 3}}, MixColours(colour, MakeColour(0x000000), 0.85f),
                 MixColours(colour, MakeColour(0x000000), 0.85f));
 }
@@ -310,7 +321,16 @@ void DrawFileIcon(float x, float y, Colour colour)
 void DrawTree(const Rect &area, const std::vector<TreeNode> &nodes, int selected, ListState &state)
 {
     int count = static_cast<int>(nodes.size());
-    ListView list = BeginList(area, count, TREE_ROW_HEIGHT, selected, state);
+    // Rows of TREE_ROW_HEIGHT, or taller where the font or a large label needs it: the tallest label and 4 units. With
+    // the theme's treeRowHeight, rows that tall, or as tall as the tallest label.
+    const Theme &theme = GetTheme();
+    float tallest = 0;
+    for (const TreeNode &node : nodes) {
+        bool ownFont = node.labelScale > 1 && theme.ownTreeLabelFont;
+        tallest = std::max(tallest, ownFont ? GetTextHeight(1, theme.treeLabelFont) : GetTextHeight() * std::max(node.labelScale, 1.0f));
+    }
+    float rowHeight = theme.treeRowHeight > 0 ? std::max(theme.treeRowHeight, tallest) : std::max(TREE_ROW_HEIGHT, tallest + 4);
+    ListView list = BeginList(area, count, rowHeight, selected, state);
     for (int index = 0; index < count; index++) {
         if (!IsRowVisible(list, index))
             continue;

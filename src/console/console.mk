@@ -1,4 +1,5 @@
-# The console area: the physical console: its drives and folders (storage/, xodk::console::storage), the saves the
+# The console area: the physical console: its drives and folders (storage/, xodk::console::storage), its memory units
+# (memory_units/: the USB mass-storage driver and reading their FATX volumes), the saves the
 # dashboard manages (saves/), the EEPROM settings (settings/), the front panel's LED (front_panel/), the kernel's version
 # and exports, the temperatures and the CPU's use (system/).
 # libxodk_console.a.
@@ -7,6 +8,8 @@ CONSOLE_SOURCES := \
     src/console/storage/drives.cpp \
     src/console/storage/format_volume.cpp \
     src/console/storage/directories.cpp \
+    src/console/memory_units/memory_units.cpp \
+    src/console/memory_units/fatx_volume.cpp \
     src/console/saves/saves.cpp \
     src/console/settings/settings.cpp \
     src/console/front_panel/led.cpp \
@@ -29,6 +32,8 @@ XODK_ARCHIVES += $(CONSOLE_ARCHIVE)
 XODK_PUBLIC_HEADERS += \
     src/console/storage/storage.h:xodk/console/storage.h \
     src/console/storage/storage.hpp:xodk/console/storage.hpp \
+    src/console/memory_units/memory_units.h:xodk/console/memory_units.h \
+    src/console/memory_units/memory_units.hpp:xodk/console/memory_units.hpp \
     src/console/saves/saves.h:xodk/console/saves.h \
     src/console/saves/saves.hpp:xodk/console/saves.hpp \
     src/console/settings/settings.h:xodk/console/settings.h \

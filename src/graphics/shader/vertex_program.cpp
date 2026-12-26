@@ -134,8 +134,29 @@ AssembleResult VertexProgram::Assemble(std::string_view text, const VertexProgra
         if (result == AssembleResult::SUCCESS)
             DescribeProgram(program, information);
     }
-    if (result == AssembleResult::SUCCESS)
+    if (result == AssembleResult::SUCCESS) {
+        // What the program writes and which constants it reads, for the profiler's pipeline records.
+        bool constants[192] = {};
+        uint32_t outputs = 0;
+        uint32_t constantCount = 0;
+        for (const Instruction &instruction : program) {
+            if (instruction.destination.file == RegisterFile::OUTPUT && instruction.destination.index >= 0 && instruction.destination.index < 16)
+                outputs |= 1u << instruction.destination.index;
+            for (uint32_t index = 0; index < instruction.sourceCount; index++) {
+                const SourceOperand &source = instruction.sources[index];
+                if (source.file != RegisterFile::CONSTANT)
+                    continue;
+                int registerNumber = source.index + 96;
+                if (registerNumber >= 0 && registerNumber < 192 && !constants[registerNumber]) {
+                    constants[registerNumber] = true;
+                    constantCount++;
+                }
+            }
+        }
+        information.outputsWritten = static_cast<uint16_t>(outputs);
+        information.constantsRead = static_cast<uint8_t>(constantCount);
         result = GenerateVertexProgram(program, generation, instructions.data(), &slotCount, diagnostic);
+    }
     if (result != AssembleResult::SUCCESS) {
         slotCount = 0;
         symbols = ConstantSymbols{};

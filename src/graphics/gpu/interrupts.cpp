@@ -17,6 +17,7 @@
 #include <xodk/graphics/video.hpp>
 #include <xodk/debug/output.hpp>
 #include <xodk/debug/screen.hpp>
+#include <xodk/profile/profile.hpp>
 #include <windows.h>
 
 namespace xodk::graphics::gpu {
@@ -187,6 +188,7 @@ void HandleVerticalBlank()
     // The interrupt may arrive while a thread is between writing the CRTC index and its data.
     uint8_t savedCrtcIndex = Register8(NV_PRMCIO_CRX__COLOR);
     driver.verticalBlankCount = driver.verticalBlankCount + 1;
+    xodk::profile::detail::RecordVerticalBlank();
     int slot = driver.nextShown;
     if (driver.queuedReady[slot] == 1) {
         // The service routine has flipped to it; the GPU's read counter moves on, ending a flip stall on that buffer.

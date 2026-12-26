@@ -28,6 +28,7 @@ extern "C" {
 #include <xodk/graphics/gpu.hpp>
 #include <xodk/graphics/swizzle.hpp>
 #include <xodk/graphics/video.hpp>
+#include <xodk/profile/profile.hpp>
 #include <vector>
 
 #include "video/sdl_video.h"
@@ -47,6 +48,9 @@ namespace {
 // this many spare blocks for reuse; more are given back to the GPU heap.
 constexpr size_t VERTEX_BLOCK_BYTES = 128 * 1024;
 constexpr size_t MAXIMUM_SPARE_VERTEX_BLOCKS = 8;
+// Vertices are never written into a page of memory that draws the GPU was started on read (AllocateVertices).
+constexpr size_t VERTEX_PAGE_BYTES = 4096;
+static_assert(VERTEX_BLOCK_BYTES % VERTEX_PAGE_BYTES == 0);
 
 // A block of methods is ended (and the GPU started on it) past this many words, so the GPU starts drawing early.
 constexpr ptrdiff_t BLOCK_KICK_WORDS = 80;
@@ -262,6 +266,10 @@ struct RenderData {
     // vertices, and fenced blocks to reuse once the fence has passed.
     GpuBlock vertexBlock;
     size_t vertexBlockUsed = 0;
+    // A batch that read the arena's last page was sent to the GPU, and its fence: the next vertices go to the page
+    // after it unless the fence has passed.
+    bool arenaPageSent = false;
+    uint32_t arenaFence = 0;
     std::vector<GpuBlock> retiredVertexBlocks;
     std::vector<GpuBlock> spareVertexBlocks;
 
@@ -346,6 +354,8 @@ void FenceBatch(RenderData *renderData)
         *used = fence;
     renderData->batchFences.clear();
     renderData->vertexBlock.fence = fence;
+    renderData->arenaPageSent = true;
+    renderData->arenaFence = fence;
     for (GpuBlock &block : renderData->retiredVertexBlocks) {
         block.fence = fence;
         if (block.bytes == VERTEX_BLOCK_BYTES && renderData->spareVertexBlocks.size() < MAXIMUM_SPARE_VERTEX_BLOCKS)
@@ -372,7 +382,9 @@ bool TakeVertexBlock(RenderData *renderData, size_t bytes)
             return true;
         }
     }
-    GpuBlock block = AllocateBlock(std::max(bytes, VERTEX_BLOCK_BYTES), 64);
+    // Whole pages of its own: nothing else is written into a page the GPU reads vertices from.
+    size_t pages = (std::max(bytes, VERTEX_BLOCK_BYTES) + VERTEX_PAGE_BYTES - 1) / VERTEX_PAGE_BYTES;
+    GpuBlock block = AllocateBlock(pages * VERTEX_PAGE_BYTES, VERTEX_PAGE_BYTES);
     if (block.memory == nullptr && !renderData->spareVertexBlocks.empty() && bytes <= VERTEX_BLOCK_BYTES) {
         // The heap is full: the oldest spare block comes free first.
         block = renderData->spareVertexBlocks.front();
@@ -387,17 +399,29 @@ bool TakeVertexBlock(RenderData *renderData, size_t bytes)
 
 // Room for count records of recordBytes in the vertex arena, aligned to recordBytes from the block's start so that
 // consecutive records of one size stay contiguous; *address is the first record's physical address (a multiple of 4).
+//
+// The vertices that follow a batch sent to the GPU begin on a new page unless the batch's fence has passed, as the
+// canvas's do (AllocateVertices in src/graphics/canvas/canvas.cpp says why): xemu 0.8.136 can miss a write to a vertex
+// page it is copying for draws already sent. The page after a record that ends within a record of its page's end
+// counts as read too.
 void *AllocateVertices(RenderData *renderData, size_t count, size_t recordBytes, size_t *address)
 {
     size_t bytes = count * recordBytes;
+    if (renderData->arenaPageSent) {
+        if (!gpu::HasPassed(renderData->arenaFence)) {
+            size_t read = renderData->vertexBlockUsed + sizeof(TexturedVertex);
+            renderData->vertexBlockUsed = (read + VERTEX_PAGE_BYTES - 1) / VERTEX_PAGE_BYTES * VERTEX_PAGE_BYTES;
+        }
+        renderData->arenaPageSent = false;
+    }
     size_t remainder = renderData->vertexBlockUsed % recordBytes;
     size_t aligned = renderData->vertexBlockUsed + (remainder != 0 ? recordBytes - remainder : 0);
-    if (renderData->vertexBlock.memory == nullptr || aligned + bytes > renderData->vertexBlock.bytes) {
+    if (renderData->vertexBlock.memory == nullptr || aligned + bytes + sizeof(TexturedVertex) > renderData->vertexBlock.bytes) {
         if (renderData->vertexBlock.memory != nullptr)
             renderData->retiredVertexBlocks.push_back(renderData->vertexBlock);
         renderData->vertexBlock = GpuBlock{};
         renderData->vertexBlockUsed = 0;
-        if (!TakeVertexBlock(renderData, bytes))
+        if (!TakeVertexBlock(renderData, bytes + sizeof(TexturedVertex)))
             return nullptr;
         aligned = 0;
     }
@@ -2042,8 +2066,9 @@ bool RenderPresent(SDL_Renderer *renderer)
             gpu::WaitForVerticalBlank();
     }
     uint32_t *presented = gpu::GetBackBuffer();
+    profile::BeginWait("swap");
     WaitForBlanksWhile([] {
-        return !gpu::FinishFrame();
+        return !gpu::detail::FinishEngineFrame();
     });
     // The new back buffer may still be on screen while the frame before this one waits for its blank. With one colour
     // buffer it always is: FinishFrame waited for the blank.
@@ -2056,6 +2081,8 @@ bool RenderPresent(SDL_Renderer *renderer)
         });
     }
     renderData->lastShownBlank = gpu::GetVerticalBlankCount();
+    profile::EndWait("swap");
+    profile::EndFrame();
 
     // FinishFrame targeted the next back buffer.
     renderData->activeRenderTarget = nullptr;

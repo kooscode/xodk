@@ -42,7 +42,6 @@ using namespace dash;
 namespace {
 
 constexpr uint64_t SPEED_INTERVAL_MS = 1000;
-constexpr uint64_t CONSOLE_REFRESH_MS = 5000;
 constexpr int ROWS_PER_JUMP = 5;
 constexpr uint64_t STARTING_ANIMATION_MS = 700;
 constexpr uint64_t RESCAN_DELAY_MS = 1500;
@@ -402,7 +401,7 @@ xodk::network::Ipv4Address &AddressOnRow(screen::AddressEditor &editor)
 }
 
 // An address row being edited: typed in its text box on the IPv4 keyboard. Enter keeps the address when it is one
-// (else the box stays open and says so); BACK leaves it as it was.
+// (else the box stays open and says so); B or BACK leaves it as it was.
 void PressWhileEditing(screen::AddressEditor &editor, Button button)
 {
     ui::KeyboardResult result = ui::PressKeyboard(editor.keyboard, editor.box, button);
@@ -428,6 +427,8 @@ void StartEditing(screen::AddressEditor &editor)
     editor.box = ui::TextBoxState{xodk::network::FormatAddress(AddressOnRow(editor)), 0, 15};
     editor.box.caret = editor.box.text.size();
     ui::OpenKeyboard(editor.keyboard, ui::KeyboardLayout::IPV4);
+    // B leaves the entry as it leaves everything else on the dash; the keypad's DEL key deletes.
+    editor.keyboard.cancelWithB = true;
 }
 
 bool IsModeRow(int row)
@@ -504,7 +505,7 @@ void PressOnAddress(screen::View &view, Button button)
 // Shows the IP ADDRESS tab's debugger rows while oxos_gdb is installed (moving the selection off them otherwise).
 void ShowDebuggerRows(screen::AddressEditor &editor)
 {
-    editor.showDebugger = console_status::Get().debugger.state != console_status::DebuggerState::NONE;
+    editor.showDebugger = console_status::GetDebuggerState() != console_status::DebuggerState::NONE;
     if (!screen::IsAddressRowShown(editor, editor.row))
         SelectRow(editor, screen::BUTTONS_ROW);
 }
@@ -725,7 +726,7 @@ void LaunchFromDrive(screen::View &view)
 
 void PressButton(screen::View &view, Button button)
 {
-    // While an address is typed, every button is the keyboard's (BACK cancels it, START enters it).
+    // While an address is typed, every button is the keyboard's (B or BACK cancels it, START enters it).
     if (view.tab == screen::Tab::ADDRESS && view.address.editing) {
         PressOnAddress(view, button);
         return;
@@ -791,17 +792,23 @@ bool RepeatsHere(const screen::View &view, Button button)
 struct SpeedMeter {
     uint64_t lastMoved = 0;
     double smoothed = 0;
+    TransferTotals totals{};  // kept, so a sample copies the newest file's name into the same strings
 
-    screen::TransferView Sample(bool upload, uint64_t elapsedMs)
+    // Writes the direction's transfers as the screen shows them into view.
+    void Sample(bool upload, uint64_t elapsedMs, screen::TransferView &view)
     {
-        TransferTotals totals = GetTransferTotals(upload);
+        ReadTransferTotals(upload, totals);
         double perSecond = static_cast<double>(totals.movedBytes - lastMoved) * 1000.0 / static_cast<double>(std::max<uint64_t>(1, elapsedMs));
         lastMoved = totals.movedBytes;
         if (totals.running <= 0)
             smoothed = 0;
         else
             smoothed = smoothed > 0 ? (smoothed * 3 + perSecond) / 4 : perSecond;
-        return screen::TransferView{totals.running, smoothed, totals.knownDone, totals.knownTotal, totals.lastName};
+        view.running = totals.running;
+        view.bytesPerSecond = smoothed;
+        view.done = totals.knownDone;
+        view.total = totals.knownTotal;
+        view.name.assign(totals.lastName);
     }
 };
 
@@ -830,10 +837,11 @@ int main()
     RefreshTitles(view);
     LoadAddresses(view.address);
     std::thread(WatchDisc).detach();
+    console_status::StartRefreshing();
     SpeedMeter uploads;
     SpeedMeter downloads;
     uint64_t lastSpeed = Ticks();
-    uint64_t lastRefresh = lastSpeed;
+    uint32_t statusRevision = console_status::GetRevision();
     uint64_t filesChangedAt = 0;
     uint64_t lastFrame = 0;
     for (;;) {
@@ -851,16 +859,16 @@ int main()
             CarryOut(view, *request);
         uint64_t now = Ticks();
         if (now - lastSpeed >= SPEED_INTERVAL_MS) {
-            view.upload = uploads.Sample(true, now - lastSpeed);
-            view.download = downloads.Sample(false, now - lastSpeed);
+            uploads.Sample(true, now - lastSpeed, view.upload);
+            downloads.Sample(false, now - lastSpeed, view.download);
             lastSpeed = now;
         }
-        if (now - lastRefresh >= CONSOLE_REFRESH_MS) {
-            console_status::Refresh();
-            lastRefresh = now;
+        console_status::RefreshExtensions();
+        // The debugger's rows of the IP ADDRESS tab follow the console's status, read again on a thread of its own.
+        if (uint32_t revision = console_status::GetRevision(); revision != statusRevision) {
+            statusRevision = revision;
             ShowDebuggerRows(view.address);
         }
-        console_status::RefreshExtensions();
         // The lists are read again once a client has stopped changing files for a moment, not while files move.
         if (TakeFilesChanged())
             filesChangedAt = now;

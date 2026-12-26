@@ -8,6 +8,7 @@
 #include <cstring>
 #include "runtime/kernel/kernel.h"
 #include <windows.h>
+#include <xodk/profile/profile.hpp>
 
 namespace {
 
@@ -25,9 +26,11 @@ extern "C" BOOL IsDebuggerPresent(VOID)
 
 extern "C" void WINAPI OutputDebugStringA(LPCTSTR text)
 {
+    size_t length = strlen(text);
+    xodk::profile::detail::WriteLog(text, length);
     ANSI_STRING string;
     string.Buffer = const_cast<LPSTR>(text);
-    string.Length = static_cast<USHORT>(strlen(text));
+    string.Length = static_cast<USHORT>(length);
     string.MaximumLength = string.Length + 1;
     __asm__ __volatile__("int $0x2D\n"
                          "int $3\n"

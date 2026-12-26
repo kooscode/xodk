@@ -24,7 +24,8 @@
 // GL_ALWAYS and GL_GEQUAL pushing depth back, the culling turned off, the depth function turning round, writes masked off, polygon offset, a
 // scissored depth clear, clears to 0.3 and to 0, the depth test off, interpenetrating quads, a second pass at equal
 // depth, the stencil test, stencil counted on depth failure (shadow volumes) and on stencil failure behind nearer
-// geometry, and stencil kept through a depth-only glClear. Then more framebuffer objects than there are spare tiles and
+// geometry, stencil kept through a depth-only glClear, and degenerate depth ranges (glDepthRange(n, n)) on a perspective
+// grid. Then more framebuffer objects than there are spare tiles and
 // compression tags, deleted and made again (tiles and tags given back and taken again).
 //     gl_depth_culling: PASS|FAIL <target>: <scene> (<what the pixels show>)
 // then "gl_depth_culling: done, P passed, F failed", and the status stays up over a dark grey screen.
@@ -514,6 +515,71 @@ void CheckInterpenetrating(const Target &target)
     Check(target, "interpenetrating quads", "red", "green");
 }
 
+// Degenerate depth ranges, glDepthRange(n, n), as titles use to draw a sky at the far plane: a perspective plane filling
+// the viewport, drawn as a grid of triangles with LEQUAL against depth cleared to 1, must write every pixel. The GPU
+// computes window depth as z / w in single precision and culls fragments outside the depth range (SET_ZMIN_MAX_CONTROL),
+// so a zero-width cull range used to discard a varying part of each triangle on a console.
+void CheckDegenerateDepthRanges(const Target &target)
+{
+    constexpr GLclampd DEPTHS[] = {1.0, 0.99999, 0.5, 0.0};
+    constexpr int GRID = 16;
+    // The plane's corners: the bottom edge 1.5 units away, the top edge 60, each 2% beyond the frustum's sides.
+    constexpr float NEAR_DISTANCE = 1.5f;
+    constexpr float FAR_DISTANCE = 60.0f;
+    constexpr float OVERSCAN = 1.02f;
+    static std::vector<GLubyte> pixels(static_cast<size_t>(WIDTH) * HEIGHT * 4);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glFrustum(-1.0, 1.0, -0.75, 0.75, 1.0, 100.0);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    for (GLclampd depth : DEPTHS) {
+        BeginScene(target);
+        SetTexturing(false);
+        glDepthRange(depth, depth);
+        glColor4ub(GREEN[0], GREEN[1], GREEN[2], 255);
+        auto corner = [](int column, int row, float *point) {
+            float across = static_cast<float>(column) / GRID * 2.0f - 1.0f;
+            float distance = NEAR_DISTANCE + (FAR_DISTANCE - NEAR_DISTANCE) * static_cast<float>(row) / GRID;
+            float up = static_cast<float>(row) / GRID * 2.0f - 1.0f;
+            point[0] = across * distance * OVERSCAN;
+            point[1] = up * 0.75f * distance * OVERSCAN;
+            point[2] = -distance;
+        };
+        glBegin(GL_TRIANGLES);
+        for (int row = 0; row < GRID; row++) {
+            for (int column = 0; column < GRID; column++) {
+                float points[4][3];
+                corner(column, row, points[0]);
+                corner(column + 1, row, points[1]);
+                corner(column + 1, row + 1, points[2]);
+                corner(column, row + 1, points[3]);
+                for (int index : {0, 1, 2, 0, 2, 3})
+                    glVertex3fv(points[index]);
+            }
+        }
+        glEnd();
+        glDepthRange(0.0, 1.0);
+        glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        int written = 0;
+        for (size_t pixel = 0; pixel < pixels.size(); pixel += 4) {
+            if (pixels[pixel + 1] > 128 && pixels[pixel] < 64)
+                written++;
+        }
+        char scene[64];
+        std::snprintf(scene, sizeof(scene), "glDepthRange(%g, %g) writes every pixel", depth, depth);
+        char detail[64];
+        std::snprintf(detail, sizeof(detail), "%d of %d pixels", written, WIDTH * HEIGHT);
+        Report(written == WIDTH * HEIGHT, target.name, scene, detail);
+    }
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+}
+
 // The scenes on target; other is another target drawn into in between.
 void CheckScenes(const Target &target, const Target &other)
 {
@@ -613,6 +679,7 @@ void CheckScenes(const Target &target, const Target &other)
     Check(target, "a second pass at equal depth", "green", "green");
 
     CheckInterpenetrating(target);
+    CheckDegenerateDepthRanges(target);
     if (!target.stencil)
         return;
     CheckStencil(target);

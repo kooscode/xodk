@@ -7,17 +7,21 @@
 
 #include "engines/opengl/state/state.h"
 
+#include "engines/opengl/emit/emitter.h"
 #include "engines/opengl/framebuffer/framebuffers.h"
 #include "engines/opengl/geometry/buffers.h"
 #include "engines/opengl/state/display_lists.h"
 #include "engines/opengl/state/resources.h"
+#include "engines/opengl/statistics/frame_capture.h"
+#include "engines/opengl/statistics/profile_records.h"
+#include "engines/opengl/statistics/whatif_timing.h"
 #include "engines/opengl/sync/sync.h"
 #include "engines/opengl/texture/textures.h"
 #include <algorithm>
 #include <chrono>
 #include <xodk/debug/output.hpp>
 #include <xodk/graphics/video.hpp>
-#include <thread>
+#include <xodk/profile/profile.hpp>
 
 namespace xodk::graphics::gl {
 
@@ -126,26 +130,58 @@ uint32_t DepthFormatOf(const ContextAttributes &attributes)
     return sixteen ? NV097_SET_SURFACE_FORMAT_ZETA_Z16 : NV097_SET_SURFACE_FORMAT_ZETA_Z24S8;
 }
 
+// The 32-bit mode a context's 16-bit colour replaced (width 0: none). It outlives the context, since the mode does: the
+// next context that asks for more colour gets it back.
+video::VideoMode modeBeforeSixteenBit;
+
+bool IsSameModeButDepth(const video::VideoMode &first, const video::VideoMode &second)
+{
+    return first.width == second.width && first.height == second.height && first.refreshHz == second.refreshHz;
+}
+
 // A 32-bit video mode becomes the 16-bit one of its size for a context that asks for 16-bit colour (the GPU scans its
-// colour buffers out, so their format is the mode's); false when the console does not allow it, and the mode stays.
+// colour buffers out, so their format is the mode's), and a 16-bit mode an earlier context left that way becomes the
+// 32-bit one again for a context that asks for more; false when the console does not allow it, and the mode stays. A
+// 16-bit mode the title set itself stays, with a line on the debug output when the context asked for more.
 bool MatchVideoModeToColor(const ContextAttributes &attributes)
 {
     video::VideoMode mode = video::GetMode();
-    if (!AsksForSixteenBitColor(attributes) || mode.bitsPerPixel != 32)
+    if (modeBeforeSixteenBit.width != 0 && (mode.bitsPerPixel != 16 || !IsSameModeButDepth(mode, modeBeforeSixteenBit)))
+        modeBeforeSixteenBit = video::VideoMode{};
+    if (AsksForSixteenBitColor(attributes)) {
+        if (mode.bitsPerPixel != 32)
+            return true;
+        if (video::SetMode(mode.width, mode.height, 16, mode.refreshHz)) {
+            modeBeforeSixteenBit = mode;
+            return true;
+        }
+        debug::output::Print("OpenGL: no 16-bit mode at %d x %d; the colour buffers stay 32-bit\n", mode.width, mode.height);
+        return video::SetMode(mode.width, mode.height, mode.bitsPerPixel, mode.refreshHz);
+    }
+    if (mode.bitsPerPixel == 32 || attributes.redBits + attributes.greenBits + attributes.blueBits == 0)
         return true;
-    if (video::SetMode(mode.width, mode.height, 16, mode.refreshHz))
+    if (modeBeforeSixteenBit.width == 0) {
+        debug::output::Print("OpenGL: the video mode is %d-bit, so the colour buffers are too (%d/%d/%d bits asked for)\n", mode.bitsPerPixel,
+                             attributes.redBits, attributes.greenBits, attributes.blueBits);
         return true;
-    debug::output::Print("OpenGL: no 16-bit mode at %d x %d; the colour buffers stay 32-bit\n", mode.width, mode.height);
+    }
+    video::VideoMode before = modeBeforeSixteenBit;
+    modeBeforeSixteenBit = video::VideoMode{};
+    if (video::SetMode(before.width, before.height, before.bitsPerPixel, before.refreshHz))
+        return true;
+    debug::output::Print("OpenGL: the %d-bit mode at %d x %d could not be set again; the colour buffers stay %d-bit\n", before.bitsPerPixel,
+                         before.width, before.height, mode.bitsPerPixel);
     return video::SetMode(mode.width, mode.height, mode.bitsPerPixel, mode.refreshHz);
 }
 
-// Puts back the video mode a context that failed changed (the 16-bit one MatchVideoModeToColor set), once the GPU is
-// stopped again.
+// Puts back the video mode a context that failed changed (MatchVideoModeToColor), once the GPU is stopped again.
 void RestoreVideoMode(const video::VideoMode &original)
 {
-    if (video::GetMode().bitsPerPixel == original.bitsPerPixel || gpu::GetFramebufferBytes() != 0)
+    video::VideoMode changed = video::GetMode();
+    if (changed.bitsPerPixel == original.bitsPerPixel || gpu::GetFramebufferBytes() != 0)
         return;
-    static_cast<void>(video::SetMode(original.width, original.height, original.bitsPerPixel, original.refreshHz));
+    if (video::SetMode(original.width, original.height, original.bitsPerPixel, original.refreshHz))
+        modeBeforeSixteenBit = original.bitsPerPixel == 16 ? changed : video::VideoMode{};
 }
 
 // The framebuffers' colour format for the video mode's depth.
@@ -182,9 +218,11 @@ void BindDefaultTextures(Context &context)
 // The new context's framebuffer, memory and state, once the GPU runs; false when there is no memory for it.
 bool SetUpContext(Context &context, int samples, bool depthStencil, uint32_t depthFormat, size_t stagingBytes)
 {
-    context.staging.memory = static_cast<uint8_t *>(gpu::AllocateMemory(stagingBytes, 128));
+    // On a page boundary: the ring shares no page with other memory (AllocateStaging keeps pages the GPU reads unwritten).
+    context.staging.memory = static_cast<uint8_t *>(gpu::AllocateMemory(stagingBytes, 4096));
     if (context.staging.memory == nullptr)
         return false;
+    context.staging.physicalAddress = gpu::PhysicalAddressOf(context.staging.memory);
     context.staging.bytes = stagingBytes;
     if (samples > 1 && !CreateMultisampleBuffers(context, samples, depthStencil, depthFormat))
         return false;
@@ -345,6 +383,7 @@ void RecordError(Context &context, GLenum error, std::source_location where)
 void RecordOutOfMemory()
 {
     debug::output::Print("OpenGL: out of memory: the command stops with GL_OUT_OF_MEMORY\n");
+    profile::Mark("OpenGL out of memory");
     if (Context *context = currentContext)
         RecordError(*context, GL_OUT_OF_MEMORY);
 }
@@ -493,6 +532,7 @@ void SwapBuffers()
         return;
     }
     // The previous frame stays on screen for the swap interval's vertical blanks (counted wrap-safe).
+    profile::BeginWait("swap");
     uint32_t showUntil = context->lastSwapVerticalBlank + static_cast<uint32_t>(context->swapInterval);
     while (context->swapInterval > 0 && static_cast<int32_t>(gpu::GetVerticalBlankCount() - showUntil) < 0)
         gpu::WaitForVerticalBlank();
@@ -502,15 +542,24 @@ void SwapBuffers()
     context->frameResolved = false;
     // One fence a frame tells the objects drawn with when the GPU is done with them.
     static_cast<void>(FenceUses(*context));
+    // Every back buffer holds a frame waiting for its vertical blank: the thread sleeps until the next blank shows one and
+    // frees a buffer, so other threads get the time a GPU-bound frame waits (a yield gave it only to threads of the same
+    // priority, and the clock was read at each turn).
     auto deadline = std::chrono::steady_clock::now() + SWAP_TIMEOUT;
-    while (!gpu::FinishFrame()) {
+    while (!gpu::detail::FinishEngineFrame()) {
         if (std::chrono::steady_clock::now() > deadline) {
             debug::output::Print("OpenGL: no back buffer came free within 2 s; the frame is dropped\n");
             break;
         }
-        std::this_thread::yield();
+        gpu::WaitForVerticalBlank();
     }
     context->lastSwapVerticalBlank = gpu::GetVerticalBlankCount();
+    FollowBackBuffer(*context);
+    profile::EndWait("swap");
+    RecordFrameForProfile(*context);
+    profile::EndFrame();
+    FinishCapturedFrame(*context);
+    NoteWhatIfSwap(*context);
     if (context->modeFramebufferHeld)
         context->modeFramebufferHeld = !video::ReleaseFramebuffer();
     // FinishFrame targets the next back buffer, which sets the depth buffer's control word again: the context's goes
@@ -529,6 +578,32 @@ bool SetSwapInterval(int interval)
 }
 
 // The culling is sent with the stencil state (emit/fixed_function.cpp, WriteStencil), so that group is sent again.
+bool SetWhatIf(uint32_t mask, uint32_t site)
+{
+    if (currentContext == nullptr)
+        return false;
+    profile::RequestWhatIf(mask, site);
+    return true;
+}
+
+uint32_t GetWhatIf()
+{
+    return currentContext != nullptr ? profile::WhatIfMask() : 0;
+}
+
+bool SetVertexCacheSize(uint32_t entries)
+{
+    if (currentContext == nullptr || entries < 1 || entries > PROFILE_VERTEX_CACHE_MAX)
+        return false;
+    currentContext->vertexCacheSize = entries;
+    return true;
+}
+
+uint32_t GetVertexCacheSize()
+{
+    return currentContext != nullptr ? currentContext->vertexCacheSize : 0;
+}
+
 bool SetDepthCullingEnabled(bool enabled)
 {
     Context *context = currentContext;
@@ -543,6 +618,14 @@ uint64_t GetDrawCount()
 {
     Context *context = currentContext;
     return context != nullptr ? context->drawCount : 0;
+}
+
+StagingStatistics GetStagingStatistics()
+{
+    Context *context = currentContext;
+    if (context == nullptr)
+        return StagingStatistics{0, 0};
+    return StagingStatistics{context->staging.waits, context->staging.waitCycles};
 }
 
 int GetSwapInterval()

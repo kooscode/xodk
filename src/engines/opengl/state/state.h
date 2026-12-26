@@ -15,9 +15,11 @@
 #include "engines/opengl/state/pixel_pipeline.h"
 #include "engines/opengl/state/vertex_program.h"
 #include <GL/gl.h>
+#include <array>
 #include <cglm/cglm.h>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <source_location>
@@ -68,6 +70,13 @@ enum class Dirty : uint64_t {
     // glBindTexture changed the textures of the units in Context::reboundStages, and nothing else of the texture stages
     // changed: only those stages are sent (TEXTURE_UNITS sends them all).
     TEXTURE_BINDINGS = 1ull << 18,
+    // Only what picks between combiner set-ups changed (the register combiners' or a vertex program's enable, the fixed
+    // function's fog and colour sum, a texture unit turned on or off or given a texture read another way): a set-up
+    // built earlier for the same mode and textures is sent again (CombinerSetupCache).
+    COMBINER_MODE = 1ull << 19,
+    // Draws went back from a vertex program to the fixed function: its transform mode, viewport and lighting switches
+    // are sent again, its matrices and lights only when TRANSFORM or LIGHTS is dirty too (VertexProgramModeChanged).
+    FIXED_FUNCTION_MODE = 1ull << 20,
     // The fixed-function groups (emit/fixed_function.cpp), from bit 40 on.
     CLIP_PLANES = 1ull << 40,
     LOGIC_OPERATION = 1ull << 41,
@@ -214,7 +223,7 @@ struct VertexArrayState {
     ClientArray edgeFlag{false, 1, GL_BOOL, 0, nullptr, 0};
     // The unit glTexCoordPointer and the texture coordinate array's enable work on (glClientActiveTexture).
     int clientActiveUnit = 0;
-    // EXT_compiled_vertex_array's locked range (glLockArraysEXT); the draws do not depend on it.
+    // EXT_compiled_vertex_array's locked range (glLockArraysEXT), kept for glGet; draws stage the arrays as without it.
     GLint lockedFirst = 0;
     GLsizei lockedCount = 0;
     // The generic attributes' arrays (glVertexAttribPointerARB, by number), and whether they are in use: while vertex
@@ -272,12 +281,27 @@ struct TextureEnvironment {
     bool operator==(const TextureEnvironment &) const = default;
 };
 
+// A hash of an environment's words (its fields are all 4 bytes, so it has no padding).
+[[nodiscard]] inline uint32_t EnvironmentHash(const TextureEnvironment &environment)
+{
+    static_assert(sizeof(TextureEnvironment) % sizeof(uint32_t) == 0);
+    uint32_t words[sizeof(TextureEnvironment) / sizeof(uint32_t)];
+    std::memcpy(words, &environment, sizeof(words));
+    uint32_t hash = 2166136261u;
+    for (uint32_t word : words)
+        hash = (hash ^ word) * 16777619u;
+    return hash;
+}
+
 // A texture unit: its enabled targets (a bit per TextureTarget), the texture bound to each target (never null: the
 // default texture while 0 is bound) and its environment.
 struct TextureUnit {
     uint8_t enabledTargets = 0;
     TextureObject *bound[TEXTURE_TARGETS] = {};
     TextureEnvironment environment;
+    // A hash of environment, worked out when glTexEnv changes it (CombinerSetupCache::Key). A value left stale by
+    // another writer costs a cache miss, never a wrong set-up: a match is confirmed on the environments themselves.
+    uint32_t environmentHash = 0;
 };
 
 // A palette of EXT_paletted_texture: up to 256 A8R8G8B8 colours in GPU memory, for one texture or shared.
@@ -408,13 +432,22 @@ inline constexpr size_t MAXIMUM_STAGING_BYTES = 16 * 1024 * 1024;
 
 struct Staging {
     uint8_t *memory = nullptr;
+    // The ring's physical address: one block of contiguous memory, so an address in it is this plus the offset.
+    uint32_t physicalAddress = 0;
     size_t bytes = 0;
     size_t head = 0;
+    // The GPU's push buffer starts (gpu::detail::CountPushStarts) at the last allocation.
+    uint32_t pushStarts = 0;
     // The segment head is in, the segments left behind since the last allocation (a bit each), and each segment's
     // fence (0: never used).
     size_t segment = 0;
     uint32_t leftSegments = 0;
     uint32_t segmentFences[STAGING_SEGMENTS] = {};
+    // The times the head went around to the front, and the waits for the GPU to finish with a segment it came back to
+    // (GetStagingStatistics): a ring too small for a frame's client arrays waits inside the draw calls.
+    uint32_t laps = 0;
+    uint64_t waits = 0;
+    uint64_t waitCycles = 0;
 };
 
 // --- Objects: textures, buffers, display lists (texture/textures.h, geometry/buffers.h, state/display_lists.h)
@@ -422,6 +455,13 @@ struct Staging {
 struct ObjectTables {
     // Names glGenTextures and glGenBuffers gave out map to null until the name is first bound.
     std::unordered_map<GLuint, std::unique_ptr<TextureObject>> textures;
+    // The textures glBindTexture found, by name modulo RECENT_TEXTURES (an entry goes as its texture is deleted): binding
+    // one of them again skips the table's hash lookup, which a title binding several textures a draw pays each time. With
+    // 64 entries the Quake3 port, binding 100 to 150 textures a frame, still spent 0.7% of its CPU samples in that lookup.
+    static constexpr GLuint RECENT_TEXTURES = 1024;
+    TextureObject *recentTextures[RECENT_TEXTURES] = {};
+    // The textures that are the window's back buffer (gl::UseBackBufferAsTexture): the swap moves them to the next one.
+    std::vector<TextureObject *> backBufferTextures;
     std::unique_ptr<TextureObject> defaultTextures[TEXTURE_TARGETS];
     // The proxy textures (GL_PROXY_TEXTURE_2D, ...): image sizes and formats only.
     std::unique_ptr<TextureObject> proxyTextures[TEXTURE_TARGETS];
@@ -492,6 +532,202 @@ struct ViewportProjectionMemo {
     mat4 product;
 };
 
+// A draw call measured for the profiler while it records draws (profile::RecordsDraws): when it started, and the
+// cycles of its parts, which the emitter (emit/emitter.cpp) and the arrays' set-up (geometry/arrays.cpp) add to; one
+// record a draw call.
+struct DrawMeasure {
+    bool on = false;
+    uint64_t start = 0;
+    uint64_t drawsAtStart = 0;
+    uint32_t elements = 0;
+    uint64_t state = 0;
+    uint64_t program = 0;
+    uint64_t stages = 0;
+    uint64_t combiners = 0;
+    uint64_t arrays = 0;
+    // The draw path's own work: its checks (arrays found, surface, index range, passes planned), the GPU claimed and
+    // the texture bindings resolved, the vertex formats, offsets and current values, and the push buffer block reserved
+    // and ended.
+    uint64_t checks = 0;
+    uint64_t claim = 0;
+    uint64_t vertexSetup = 0;
+    uint64_t block = 0;
+    uint32_t stagedBytes = 0;
+    uint16_t groups = 0;
+    // For DRAW_PIPELINE: the primitive kind (0 points, 1 lines, 2 line loop, 3 line strip, 4 triangles, 5 triangle strip,
+    // 6 triangle fan, 7 quads, 8 quad strip, 9 polygon), whether indices drew, the vertex source (0 buffer, 1 client
+    // arrays, 2 immediate mode, 3 display list) and the bytes a vertex takes.
+    uint8_t primitiveKind = 0;
+    uint8_t indexed = 0;
+    uint8_t vertexSource = 0;
+    uint32_t vertexBytes = 0;
+    // DRAW_GEOMETRY's vertex cache model for a captured frame's indexed draw.
+    uint32_t geometryMisses = 0;
+    uint32_t geometryTriangles = 0;
+    uint16_t geometryCacheSize = 0;
+    // DRAW_POSITION: the byte offset in the push buffer ring where the draw's first block starts.
+    uint32_t pushBufferOffset = 0;
+};
+
+// The most entries the profiler's vertex cache model has (gl::SetVertexCacheSize).
+inline constexpr uint32_t PROFILE_VERTEX_CACHE_MAX = 1024;
+
+// The profiler's frame capture (statistics/frame_capture.cpp): the report slot after each draw of the captured frame,
+// the DRAW event each belongs to, and the fence after the frame while its reports are on their way.
+struct FrameCapture {
+    // The draws measured so far (their slots follow the frame's first report).
+    uint32_t reports = 0;
+    // Whether the draw being made is measured.
+    bool drawMeasured = false;
+    // Whether the frame has ended, its reports arriving once fence passes.
+    bool collecting = false;
+    uint32_t fence = 0;
+    // The DRAW event of each measured draw: made at the first captured frame, kept out of the context's own memory so
+    // the fields draws read stay close together.
+    std::unique_ptr<uint32_t[]> drawEvents;
+    // Draws of the captured frame left unmeasured, by cause: the title's pixel query was active, the report slots or
+    // draw limit ran out, or the previous captured frame's reports were still being read.
+    uint32_t unmeasuredQuery = 0;
+    uint32_t unmeasuredSlots = 0;
+    uint32_t unmeasuredCollecting = 0;
+    // A draw of the captured frame reached BeginCapturedDraw since the counts were last written at its end.
+    bool capturedFrameSeen = false;
+};
+
+// The profiler's per-recording NV2A pipeline state (statistics/profile_pipeline.cpp): the epoch it belongs to, the
+// sampling record last written, and the number and analysis of a set-up that is built fresh each draw (not kept in the
+// combiner set-up cache: with texture shaders or clip planes).
+struct ProfilePipeline {
+    uint32_t epoch = 0;
+    uint64_t samplingValue = 0;
+    uint16_t samplingExtra = 0;
+    uint32_t samplingEpoch = 0;
+    bool samplingValid = false;
+    uint32_t fallbackNumber = 0;
+    uint32_t fallbackEpoch = 0;
+    uint64_t fallbackHash = 0;
+    uint64_t fallbackValue = 0;
+    uint8_t fallbackStageCount = 0;
+    bool fallbackValid = false;
+    // The captured frame's vertex cache model: the indices last drawn, in first-in first-out order, keeping the
+    // newest vertexCacheCount of vertexCacheLimit.
+    std::array<uint32_t, PROFILE_VERTEX_CACHE_MAX> vertexCache{};
+    uint32_t vertexCacheCount = 0;
+    uint32_t vertexCacheNext = 0;
+    uint32_t vertexCacheLimit = 0;
+    // Draws with GL_ALWAYS and depth writes on since the recording started (per-frame delta in RecordFrameForProfile).
+    uint32_t alwaysDepthWrites = 0;
+};
+
+// The profiler's TARGET records (statistics/profile_targets.cpp): the recording epoch, the next target number, the
+// facts of the last target (to send a record only when they change), and the frame's depth-only clears that left
+// stencil written.
+struct ProfileTargets {
+    uint32_t epoch = 0;
+    uint32_t nextNumber = 1;
+    uint64_t lastKey = 0;
+    bool valid = false;
+    bool dirty = true;
+    uint32_t depthOnlyClears = 0;
+};
+
+// Where the staging ring's head and the push buffer were at the last swap, and the last resource snapshot answered
+// (statistics/profile_records.cpp).
+struct ProfileFrameMarks {
+    bool known = false;
+    size_t stagingHead = 0;
+    uint32_t stagingLaps = 0;
+    uint64_t pushBufferWords = 0;
+    uint32_t snapshotNumber = 0;
+    uint32_t combinersOnGpu = 0;
+    uint32_t combinersReplayed = 0;
+    uint32_t combinersBuilt = 0;
+    uint32_t alwaysDepthWrites = 0;
+};
+
+// The register combiner wirings a title takes turns between, each with a serial number a combiner set-up's key holds
+// (CombinerSetupCache::Key::wiring): glCombinerInputNV and the other wiring calls then change the set-up to build
+// without making the kept ones stale. Allocated when a title first draws with the register combiners. A wiring that
+// lost its slot comes back under a new serial, which no kept set-up holds, so its set-up is built again: the table
+// holds every wiring a frame takes in turn (the Quake3 port's layer merges make more than eight; with eight slots it
+// built up to 15 set-ups a frame for 12 shapes).
+struct CombinerWirings {
+    static constexpr int ENTRIES = 32;
+    struct Entry {
+        uint32_t serial = 0;
+        uint32_t hash = 0;  // CombinerWiringHash of state
+        // Allocated when the slot is first taken, so a title pays for the wirings it uses and not for the table.
+        std::unique_ptr<RegisterCombinerState> state;
+    };
+    Entry entries[ENTRIES];
+    int next = 0;
+    uint32_t nextSerial = 1;
+};
+
+// The kept combiner set-ups' methods as PixelSetup::Write writes them, entry by entry (CombinerSetupCache): a draw that
+// takes a kept set-up again sends these words in one copy instead of encoding the set-up again. On the heap, apart from
+// the context, so that the context's layout stays as it is.
+struct CombinerSetupWords {
+    static constexpr int ENTRIES = 32;
+    uint32_t words[ENTRIES][shader::PixelSetup::BIND_WORDS];
+    uint16_t counts[ENTRIES] = {};
+};
+
+// The combiner set-ups the COMBINERS group built for the modes the draws take turns between (a vertex program with
+// register combiners, then fixed function, and so on), so that switching back sends the one built before instead of
+// building it again: each is kept with the mode, the stages' textures (their signatures), the texture environments and
+// the register combiner wiring it was built for. InvalidateCombinerSetups forgets them all (emit/emitter.cpp).
+struct CombinerSetupCache {
+    // A title takes turns between a few dozen set-ups (the Quake3 port's shaders).
+    static constexpr int ENTRIES = 32;
+    // What a lookup compares, kept apart from the set-ups so a lookup reads 3 KB, not the 40 KB of the whole cache
+    // (the Pentium III's level 1 data cache holds 16 KB). An entry counts only while its generation is the cache's.
+    struct Key {
+        uint32_t generation = 0;
+        uint8_t mode = 0;
+        StageSignature signatures[TEXTURE_UNITS];
+        // The units' environment hashes (TextureUnit::environmentHash); the entry holds the environments in full:
+        // glTexEnv changes them without making the cache stale, so the set-ups of the environments a title takes
+        // turns between stay.
+        uint32_t environmentHashes[TEXTURE_UNITS] = {};
+        // The register combiners' wiring (CombinerWirings), 0 while they are off.
+        uint32_t wiring = 0;
+    };
+    struct Entry {
+        TextureEnvironment environments[TEXTURE_UNITS];
+        shader::PixelSetup setup;
+        // For the profiler's PIPELINE_COMBINERS record: the set-up's number (assigned when kept), the recording epoch
+        // its record was written in, and its packed analysis (computed once when the set-up is built or first recorded).
+        uint32_t profileNumber = 0;
+        uint32_t profileEpoch = 0;
+        uint64_t profileValue = 0;
+        uint8_t profileStageCount = 0;
+        bool profileAnalyzed = false;
+    };
+    Key keys[ENTRIES];
+    Entry entries[ENTRIES];
+    int next = 0;
+    uint32_t nextProfileNumber = 0;
+    std::unique_ptr<CombinerWirings> wirings;
+    std::unique_ptr<CombinerSetupWords> encoded = std::make_unique<CombinerSetupWords>();
+    // The entry whose set-up the GPU holds (context.combiners, with the constants applied since), -1 when none is known:
+    // a draw that picks it again sends only constants that changed (the Quake3 port took the same set-up again for
+    // most draws that marked the combiners).
+    int appliedIndex = -1;
+    // How the draws' set-ups came since the context was made, for the profiler's counters: the one the GPU held, a kept
+    // one sent again, one built.
+    uint32_t onGpuCount = 0;
+    uint32_t replayedCount = 0;
+    uint32_t builtCount = 0;
+    // The serial number of the current wiring, 0 when a wiring call changed it since it was last looked up.
+    uint32_t currentWiring = 0;
+    // Advanced by InvalidateCombinerSetups (another input than the texture environments, the stage textures and the
+    // mode changed): every entry is forgotten at once. 0 is never a live generation.
+    uint32_t generation = 1;
+};
+
+static_assert(CombinerSetupWords::ENTRIES == CombinerSetupCache::ENTRIES);
+
 // --- The surface: the framebuffer draws, clears and reads go to (framebuffer/framebuffers.h)
 
 struct FramebufferState;
@@ -525,9 +761,30 @@ struct Surface {
     bool colorStandIn = false;
     // 1, 2 or 4 samples a pixel.
     int samples = 1;
+    // For the profiler's TARGET record: the depth buffer's memory and where it comes from (0 none, 1 the window's,
+    // 2 the multisampled buffers', 3 a renderbuffer, 4 a texture), and the bound framebuffer object (0: the window).
+    const void *depthMemory = nullptr;
+    const void *colorMemory = nullptr;
+    uint8_t depthSource = 0;
+    GLuint framebufferName = 0;
 };
 
 // --- The context
+
+struct FrameStatistics;
+
+// The what-if run's own GPU frame time stamps: four frames' start and end GL_TIMESTAMP queries (read a few frames
+// later, never waited for), each with the profiler's frame number and recording epoch it belongs to.
+struct WhatIfTiming {
+    GLuint stamps[4][2] = {};
+    bool generated = false;
+    int nextSlot = 0;
+    int activeSlot = -1;          // the slot whose start stamp belongs to the frame drawing now (-1: none)
+    uint16_t pendingFrame = 0;    // the profiler frame number of activeSlot's frame
+    bool pending[4] = {};
+    uint16_t frame[4] = {};
+    uint32_t epoch[4] = {};
+};
 
 struct Context {
     uint64_t dirty = ALL_DIRTY;
@@ -542,6 +799,7 @@ struct Context {
     // The register combiners and texture shader stages: the fixed-function pixel path's, built from the texture
     // environments (texture/environment.cpp), or the NV extensions' (emit/emit_combiners.cpp).
     shader::PixelSetup combiners;
+    CombinerSetupCache combinerSetups;
     ImmediateBatch immediate;
     Staging staging;
     VertexSetupCache vertexSetup;
@@ -555,6 +813,8 @@ struct Context {
     int swapInterval = 1;
     // Whether draws may cull hidden pixels early (SetDepthCullingEnabled).
     bool depthCulling = true;
+    // Said once on the debug output: the title tests depth in a window made without a depth buffer.
+    bool warnedNoWindowDepth = false;
     // The draws sent to the GPU since the context was made (GetDrawCount).
     uint64_t drawCount = 0;
     // The vertical blank count when the last frame was queued, for the swap interval.
@@ -571,6 +831,26 @@ struct Context {
     // Where the GL's own draws keep the title's state meanwhile (framebuffer/internal_passes.cpp), made with the context
     // so that a pass allocates nothing.
     std::unique_ptr<State> savedForPass;
+    // The profiler's measure of the draw being made and its frame capture: last, so that the fields every draw reads
+    // stay where they were (in the middle they cost the simplest draws 0.3 microseconds on a 1.4, tests/gl_draw_cost).
+    DrawMeasure drawMeasure;
+    FrameCapture frameCapture;
+    ProfileFrameMarks profileMarks;
+    ProfilePipeline profilePipeline;
+    ProfileTargets profileTargets;
+    // The vertex cache entries the captured-frame index model assumes (SetVertexCacheSize).
+    uint32_t vertexCacheSize = 16;
+    // The what-if switches active in this context (sync in SyncWhatIf): the profile epoch, mask, call site and how many
+    // internal passes suspended them (the GL's own clears and resolves keep drawing normally).
+    uint32_t whatIfEpoch = 0;
+    uint32_t whatIfMask = 0;          // requested (the latest what-if request applied)
+    uint32_t whatIfSite = 0;
+    uint32_t whatIfAppliedMask = 0;   // effective for the draw being emitted: 0 when its site does not match
+    uint32_t whatIfSuspended = 0;
+    // The what-if run's own GPU frame time stamps (statistics/whatif_timing.cpp): at each swap a start and an end
+    // GL_TIMESTAMP query measure the frame for a title without FrameStatistics.
+    WhatIfTiming whatIfTiming;
+    FrameStatistics *frameStatistics = nullptr;  // the active frame statistics, when a title measures frames
 
     Context();
     ~Context();
@@ -590,6 +870,29 @@ struct Context {
         dirty &= ~static_cast<uint64_t>(group);
     }
 };
+
+// A register combiner wiring call changed the wiring: the combiners are built again, from a kept set-up when one was
+// built for this wiring before.
+inline void CombinerWiringChanged(Context &context)
+{
+    context.MarkDirty(Dirty::COMBINERS);
+    context.combinerSetups.currentWiring = 0;
+}
+
+// The combiners must be built again from something other than the texture environments, the stage textures or the
+// mode (register combiner state, texture images and parameters, clip planes, the point sprite stage): marks them dirty
+// and makes every kept set-up stale (CombinerSetupCache).
+inline void InvalidateCombinerSetups(Context &context)
+{
+    context.MarkDirty(Dirty::COMBINERS);
+    CombinerSetupCache &cache = context.combinerSetups;
+    cache.appliedIndex = -1;
+    cache.generation = cache.generation == UINT32_MAX ? 1 : cache.generation + 1;
+    if (cache.generation == 1) {
+        for (CombinerSetupCache::Key &key : cache.keys)
+            key.generation = 0;
+    }
+}
 
 // The current context (null: none), set by MakeCurrent.
 [[nodiscard]] Context *CurrentContext();

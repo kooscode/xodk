@@ -103,6 +103,13 @@ struct MultisampleBuffers {
     uint32_t depthFormat = NV097_SET_SURFACE_FORMAT_ZETA_Z24S8;
     size_t bytes = 0;
     TextureObject resolveTexture;
+    // The resolve pass's GPU time for the profiler (GPU_PASS, "OpenGL: multisample resolve"): two GL_TIMESTAMP queries
+    // per slot, read a few frames later.
+    GLuint profileStamps[4][2] = {};
+    bool profilePending[4] = {};
+    uint16_t profileFrame[4] = {};
+    uint32_t profileEpoch[4] = {};
+    int profileNext = 0;
 };
 
 // --- The context's framebuffer state
@@ -115,6 +122,10 @@ struct FramebufferState {
     // The framebuffer object draws and reads go to (null: the window's), and the bound renderbuffer (null: none).
     FramebufferObject *bound = nullptr;
     RenderbufferObject *boundRenderbuffer = nullptr;
+    // The bound framebuffer object's status, worked out by SurfaceChanged, which every change that can alter it calls
+    // (binding, attaching, draw and read buffers, attached images' storage, deletions); IsSurfaceComplete reads it on
+    // every draw.
+    GLenum boundStatus = GL_FRAMEBUFFER_COMPLETE_EXT;
     // The window's draw and read buffers (glDrawBuffer, glReadBuffer): GL_BACK (the front buffer is the same here) or
     // GL_NONE.
     GLenum windowDrawBuffer = GL_BACK;
@@ -221,8 +232,9 @@ struct PassQuad {
 
 // Draws quad on the surface in GL's initial state as setUp changes it (a window projection over the surface, no vertex
 // program, the textures bound as they are), then puts the title's state back. Passes do not nest (the title's state
-// waits in the context's one savedForPass); a pass allocates nothing.
-void DrawPassQuad(Context &context, const std::function<void(State &)> &setUp, const PassQuad &quad);
+// waits in the context's one savedForPass); a pass allocates nothing. While the profiler records, the pass is a span
+// named profileName (a string literal), its draw inside it.
+void DrawPassQuad(Context &context, const char *profileName, const std::function<void(State &)> &setUp, const PassQuad &quad);
 
 // glClear on a swizzled surface, or one whose depth-stencil buffer stands in for its colour buffer: a quad of the clear
 // values through the scissor and the write masks (the NV2A clears swizzled surfaces only as linear ones; xemu loses a

@@ -48,20 +48,32 @@ int UnlockMutex(mbedtls_threading_mutex_t *mutex)
     return 0;
 }
 
+std::once_flag settingMutexes;
+
+void SetMutexes()
+{
+    mbedtls_threading_set_alt(InitializeMutex, FreeMutex, LockMutex, UnlockMutex);
+}
+
+// --- Start
+
 std::once_flag starting;
 bool psaStarted = false;
 
 void Start()
 {
-    mbedtls_threading_set_alt(InitializeMutex, FreeMutex, LockMutex, UnlockMutex);
+    xodk::network::tls::StartMbedTlsMutexes();
     psaStarted = psa_crypto_init() == PSA_SUCCESS;
 }
 
 }  // namespace
 
-// --- Start
-
 namespace xodk::network::tls {
+
+void StartMbedTlsMutexes()
+{
+    std::call_once(settingMutexes, SetMutexes);
+}
 
 bool StartMbedTls()
 {

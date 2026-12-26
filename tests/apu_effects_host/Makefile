@@ -28,14 +28,17 @@ FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Werror -I$(XODK)/build/sdk/xodk/includ
 .PHONY: all run clean
 all: run
 
+# cargo builds for this machine with its own C compiler: the test's HOST_CC and HOST_CXX, which its build scripts
+# would take, are for the test alone.
+CARGO := env -u HOST_CC -u HOST_CXX cargo
 $(ASSEMBLER):
-	cargo install dsp56300-asm --version 1.0.0 --locked --root $(TOOLS)/cargo
+	$(CARGO) install dsp56300-asm --version 1.0.0 --locked --root $(TOOLS)/cargo
 
 $(RUNNER): $(XODK)/tools/dsp_frame_runner/Cargo.toml $(XODK)/tools/dsp_frame_runner/Cargo.lock $(XODK)/tools/dsp_frame_runner/src/main.rs
-	cd $(XODK)/tools/dsp_frame_runner && CARGO_TARGET_DIR=$(TOOLS)/dsp_frame_runner cargo build --release --locked
+	cd $(XODK)/tools/dsp_frame_runner && CARGO_TARGET_DIR=$(TOOLS)/dsp_frame_runner $(CARGO) build --release --locked
 
 $(SYMBOLS): $(PROGRAM) $(XODK)/tools/generate_dsp_symbols.py
-	python3 -I $(XODK)/tools/generate_dsp_symbols.py $< $@ xodk::audio::apu::gp
+	$(or $(XODK_PYTHON),python3) -I $(XODK)/tools/generate_dsp_symbols.py $< $@ xodk::audio::apu::gp
 
 $(BUILD)/passthrough.out: $(XODK)/tests/apu_effects_host/passthrough.a56 $(ASSEMBLER)
 	@mkdir -p $(@D)

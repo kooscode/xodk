@@ -13,7 +13,10 @@
 
 #include "engines/opengl/framebuffer/framebuffers.h"
 
+#include <GL/gl.h>
+#include <GL/glext.h>
 #include <xodk/debug/output.hpp>
+#include <xodk/profile/profile.hpp>
 
 namespace xodk::graphics::gl {
 
@@ -26,6 +29,31 @@ constexpr size_t BUFFER_ALIGNMENT = 128;
 uint32_t AlignPitch(uint32_t bytes)
 {
     return (bytes + PITCH_ALIGNMENT - 1) & ~(PITCH_ALIGNMENT - 1);
+}
+
+constexpr int RESOLVE_PROFILE_SLOTS = 4;
+constexpr const char *RESOLVE_PASS_NAME = "OpenGL: multisample resolve";
+
+// Reads the resolve pass's pending time stamps that arrived and writes their GPU_PASS events.
+void CollectResolveProfile(MultisampleBuffers &multisample)
+{
+    for (int slot = 0; slot < RESOLVE_PROFILE_SLOTS; slot++) {
+        if (!multisample.profilePending[slot])
+            continue;
+        GLuint available[2] = {GL_FALSE, GL_FALSE};
+        for (int stamp = 0; stamp < 2; stamp++)
+            glGetQueryObjectuiv(multisample.profileStamps[slot][stamp], GL_QUERY_RESULT_AVAILABLE, &available[stamp]);
+        if (available[0] != GL_TRUE || available[1] != GL_TRUE)
+            continue;
+        GLuint64 times[2] = {};
+        for (int stamp = 0; stamp < 2; stamp++)
+            glGetQueryObjectui64v(multisample.profileStamps[slot][stamp], GL_QUERY_RESULT, &times[stamp]);
+        multisample.profilePending[slot] = false;
+        if (times[1] > times[0] && multisample.profileEpoch[slot] == profile::RecordingEpoch() && profile::IsRecording()) {
+            profile::detail::Write(profile::EventType::GPU_PASS, RESOLVE_PASS_NAME, static_cast<int64_t>(times[1] - times[0]),
+                                   multisample.profileFrame[slot]);
+        }
+    }
 }
 
 // The texture storage of the colour samples' format.
@@ -50,6 +78,7 @@ void SetUpResolveTexture(MultisampleBuffers &multisample, uint32_t samplesWide, 
     texture.magFilter = GL_LINEAR;
     texture.wrapS = GL_CLAMP_TO_EDGE;
     texture.wrapT = GL_CLAMP_TO_EDGE;
+    TextureParametersChanged(texture);
     TextureStorage &storage = texture.storage;
     storage.memory = multisample.color;
     storage.format = StorageOfColorFormat(gpu::GetColorFormat());
@@ -64,6 +93,7 @@ void SetUpResolveTexture(MultisampleBuffers &multisample, uint32_t samplesWide, 
     storage.bytes = storage.faceBytes;
     texture.levels[0][0] = TextureLevel{true, static_cast<GLsizei>(samplesWide), static_cast<GLsizei>(samplesHigh), 1, 0, GL_RGB8, BaseFormat::RGB,
                                         storage.format, false};
+    TextureImagesChanged();
 }
 
 }  // namespace
@@ -114,6 +144,22 @@ void ResolveMultisampleBuffers(Context &context)
     MultisampleBuffers &multisample = framebuffers.multisample;
     if (multisample.mode == gpu::Antialiasing::NONE)
         return;
+    bool profiling = profile::IsRecording();
+    int profileSlot = -1;
+    if (profiling) {
+        CollectResolveProfile(multisample);
+        if (multisample.profileStamps[0][0] == 0)
+            glGenQueries(RESOLVE_PROFILE_SLOTS * 2, &multisample.profileStamps[0][0]);
+        for (int attempt = 0; attempt < RESOLVE_PROFILE_SLOTS; attempt++) {
+            int candidate = (multisample.profileNext + attempt) % RESOLVE_PROFILE_SLOTS;
+            if (!multisample.profilePending[candidate]) {
+                profileSlot = candidate;
+                break;
+            }
+        }
+        if (profileSlot >= 0)
+            glQueryCounter(multisample.profileStamps[profileSlot][0], GL_TIMESTAMP);
+    }
     auto width = static_cast<float>(gpu::GetFramebufferWidth());
     auto height = static_cast<float>(gpu::GetFramebufferHeight());
     auto across = static_cast<float>(gpu::SamplesAcross(multisample.mode));
@@ -121,6 +167,7 @@ void ResolveMultisampleBuffers(Context &context)
     bool convolution = context.state.multisample.filterHint == GL_NICEST;
     gpu::ConvolutionKernel kernel = multisample.mode == gpu::Antialiasing::TWO_SAMPLES ? gpu::ConvolutionKernel::QUINCUNX : gpu::ConvolutionKernel::GAUSSIAN_3;
     multisample.resolveTexture.convolution = convolution ? std::optional(kernel) : std::nullopt;
+    TextureParametersChanged(multisample.resolveTexture);
 
     // The pass: the back buffer as the surface, the samples on unit 0 at texel coordinates.
     FramebufferObject *bound = framebuffers.bound;
@@ -140,7 +187,14 @@ void ResolveMultisampleBuffers(Context &context)
                   0.0f,
                   {{0.0f, height * down}, {width * across, height * down}, {width * across, 0.0f}, {0.0f, 0.0f}},
                   true};
-    DrawPassQuad(context, setUp, quad);
+    DrawPassQuad(context, RESOLVE_PASS_NAME, setUp, quad);
+    if (profileSlot >= 0) {
+        glQueryCounter(multisample.profileStamps[profileSlot][1], GL_TIMESTAMP);
+        multisample.profilePending[profileSlot] = true;
+        multisample.profileFrame[profileSlot] = static_cast<uint16_t>(profile::GetStatistics().frames + 1);
+        multisample.profileEpoch[profileSlot] = profile::RecordingEpoch();
+        multisample.profileNext = (profileSlot + 1) % RESOLVE_PROFILE_SLOTS;
+    }
     framebuffers.bound = bound;
     framebuffers.resolving = false;
     SurfaceChanged(context);

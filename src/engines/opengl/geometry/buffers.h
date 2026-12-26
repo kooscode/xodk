@@ -38,8 +38,18 @@ struct BufferObject {
     bool mapped = false;
     GLenum access = GL_READ_WRITE;
     void *mapPointer = nullptr;
+    // The mapping is of the cached copy (written to GPU memory at glUnmapBuffer), not of the GPU memory itself.
+    bool mappedThroughCopy = false;
     GpuUse use;
     IndexRangeCache indexRange;
+    // Earlier memory of this size the buffer was renamed away from while the GPU still read it (glBufferData, or a map
+    // that invalidates the buffer): taken again once the GPU is done with it, so a buffer respecified every frame
+    // allocates nothing after its first few frames.
+    struct Spare {
+        uint8_t *memory;
+        GpuUse use;
+    };
+    std::vector<Spare> spares;
 };
 
 // The buffer a name is bound to, or null for 0 or a name that has no buffer.
@@ -53,6 +63,12 @@ struct BufferObject {
 
 // glBufferSubData: size bytes at offset (inside the buffer).
 void SetBufferSubData(Context &context, BufferObject &buffer, GLintptr offset, GLsizeiptr size, const void *data);
+
+// glMapBufferRange (ARB_map_buffer_range): the buffer from offset (the range checked by the caller) with access's bits. Written-only maps of a buffer
+// without a cached copy point straight into GPU memory: GL_MAP_INVALIDATE_BUFFER_BIT renames the buffer to memory the
+// GPU is not reading, GL_MAP_UNSYNCHRONIZED_BIT does not wait for the GPU (the title writes only what no queued draw
+// reads), and otherwise the map waits until the GPU is done with the buffer. Other maps go through the cached copy.
+[[nodiscard]] void *MapBufferRange(Context &context, BufferObject &buffer, GLintptr offset, GLbitfield access);
 
 // The buffer's data as the CPU reads it (the cached copy, made on first use).
 [[nodiscard]] const uint8_t *ReadableData(BufferObject &buffer);

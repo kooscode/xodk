@@ -20,10 +20,13 @@
 
 #include "engines/opengl/emit/fixed_function.h"
 
+#include "engines/opengl/emit/emitter.h"
+
 #include "engines/opengl/emit/emit_combiners.h"
 #include "engines/opengl/emit/emit_textures.h"
 #include "engines/opengl/emit/emit_vertex_program.h"
 #include "engines/opengl/emit/emitter.h"
+#include "engines/opengl/state/rounding.h"
 #include "engines/opengl/texture/textures.h"
 #include <algorithm>
 #include <cmath>
@@ -64,7 +67,7 @@ void PrintNoteOnce(Note note, const char *text)
 
 uint32_t ChannelByte(GLfloat value)
 {
-    return static_cast<uint32_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+    return static_cast<uint32_t>(RoundToInteger(std::clamp(value, 0.0f, 1.0f) * 255.0f));
 }
 
 // A colour as SET_BLEND_COLOR takes it (0xAARRGGBB).
@@ -384,7 +387,8 @@ bool WritesAlpha(const Context &context)
 
 bool BlendingApplies(const Context &context)
 {
-    return context.state.color.blend && !context.state.fixedFunction.logicOperation.enabled;
+    return context.state.color.blend && !context.state.fixedFunction.logicOperation.enabled
+           && (WhatIfMaskOf(context) & WHAT_IF_BLEND_OFF) == 0;
 }
 
 // Whether blending needs a pass for the colour channels and one for alpha: the functions or equations differ and both
@@ -451,19 +455,19 @@ void ResolveFixedFunctionDependencies(Context &context)
 {
     FixedFunctionDerived &derived = context.state.fixedFunction.derived;
     if (FinalCombinerKey(context) != derived.finalCombinerKey)
-        context.MarkDirty(Dirty::COMBINERS);
+        context.MarkDirty(Dirty::COMBINER_MODE);
     bool clipping = AnyClipPlaneEnabled(context) || derived.clipPlaneStages != 0 || derived.releasedClipPlaneStages != 0;
     // The clip planes take stages the textures leave free: with them on, a binding sends every stage.
     if (clipping && context.IsDirty(Dirty::TEXTURE_BINDINGS))
         MarkTexturesDirty(context);
     ResolveTextureBindings(context);
-    bool stagesTouched = context.IsDirty(Dirty::COMBINERS) || context.IsDirty(Dirty::TEXTURE_GENERATION) || context.IsDirty(Dirty::TEXTURE_MATRICES)
-                         || context.IsDirty(Dirty::TEXTURE_UNITS);
+    bool stagesTouched = context.IsDirty(Dirty::COMBINERS) || context.IsDirty(Dirty::COMBINER_MODE) || context.IsDirty(Dirty::TEXTURE_GENERATION)
+                         || context.IsDirty(Dirty::TEXTURE_MATRICES) || context.IsDirty(Dirty::TEXTURE_UNITS);
     if (clipping && stagesTouched)
         context.MarkDirty(Dirty::CLIP_PLANES);
     // TEXTURE_UNITS sends each stage's own enable (stages the clip planes gave up go off), then CLIP_PLANES enables theirs.
     if (context.IsDirty(Dirty::CLIP_PLANES)) {
-        context.MarkDirty(Dirty::COMBINERS);
+        InvalidateCombinerSetups(context);
         context.MarkDirty(Dirty::TEXTURE_UNITS);
     }
     // The logic operation turns blending off, and the blend factors follow the colour mask.
@@ -487,7 +491,7 @@ void WriteTextureGeneration(const Context &context, gpu::PushBuffer &push)
         WriteStageTextureGeneration(context, stage, push);
 }
 
-void WriteLighting(const Context &context, gpu::PushBuffer &push)
+void WriteLightingSwitches(const Context &context, gpu::PushBuffer &push)
 {
     const LightingState &lighting = context.state.fixedFunction.lighting;
     bool addsSecondary = AddsSecondaryColor(context);
@@ -497,6 +501,12 @@ void WriteLighting(const Context &context, gpu::PushBuffer &push)
     push.SetLightingEnabled(lighting.enabled).SetSpecularEnabled(secondary);
     uint32_t control = (!lighting.enabled || addsSecondary ? LIGHT_CONTROL_SEPARATE_SPECULAR : 0) | (lighting.localViewer ? LIGHT_CONTROL_LOCAL_EYE : 0);
     push.Method(NV097_SET_LIGHT_CONTROL, control).SetTwoSidedLightingEnabled(lighting.enabled && lighting.twoSide);
+}
+
+void WriteLighting(const Context &context, gpu::PushBuffer &push)
+{
+    const LightingState &lighting = context.state.fixedFunction.lighting;
+    WriteLightingSwitches(context, push);
     gpu::LightType types[gpu::LIGHTS];
     std::fill(std::begin(types), std::end(types), gpu::LightType::OFF);
     if (!lighting.enabled) {
@@ -596,6 +606,27 @@ void PrepareFixedFunctionCombiners(Context &context)
     derived.finalCombinerKey = FinalCombinerKey(context);
 }
 
+bool CombinerSetupReusable(const Context &context)
+{
+    const FixedFunctionDerived &derived = context.state.fixedFunction.derived;
+    return !context.state.textureShaders.enabled && derived.clipPlaneStages == 0 && derived.releasedClipPlaneStages == 0 && !AnyClipPlaneEnabled(context);
+}
+
+uint8_t CombinerSetupMode(const Context &context)
+{
+    uint8_t mode = static_cast<uint8_t>(FinalCombinerKey(context) << 2);
+    if (context.state.registerCombiners.enabled)
+        mode |= 1;
+    if (VertexProgramActive(context))
+        mode |= 2;
+    return mode;
+}
+
+void NoteReusedCombinerSetup(Context &context)
+{
+    context.state.fixedFunction.derived.finalCombinerKey = FinalCombinerKey(context);
+}
+
 void WriteClipPlanes(Context &context, gpu::PushBuffer &push)
 {
     FixedFunctionDerived &derived = context.state.fixedFunction.derived;
@@ -653,7 +684,7 @@ void WritePointsAndLines(const Context &context, gpu::PushBuffer &push)
     float maximum = std::clamp(points.maximumSize, minimum, MAXIMUM_POINT_SIZE);
     const GLfloat *attenuation = points.distanceAttenuation;
     bool parameters = attenuation[0] != 1.0f || attenuation[1] != 0.0f || attenuation[2] != 0.0f || size < minimum || size > maximum;
-    push.Method(NV097_SET_POINT_SIZE, static_cast<uint32_t>(std::lround(size * 8.0f))).Method(NV097_SET_POINT_PARAMS_ENABLE, Boolean(parameters));
+    push.Method(NV097_SET_POINT_SIZE, static_cast<uint32_t>(RoundToInteger(size * 8.0f))).Method(NV097_SET_POINT_PARAMS_ENABLE, Boolean(parameters));
     if (parameters) {
         float range = std::max(maximum - minimum, 1e-3f);
         float factor = (range / size) * (range / size);
@@ -670,7 +701,7 @@ void WritePointsAndLines(const Context &context, gpu::PushBuffer &push)
         PrintNoteOnce(NOTE_LINE_STIPPLE, "GL_LINE_STIPPLE is not drawn (the NV2A has no line stipple)");
     float width = std::clamp(lines.width, 0.125f, MAXIMUM_LINE_WIDTH);
     push.Method(NV097_SET_POINT_SMOOTH_ENABLE, Boolean(points.sprite))
-        .Method(NV097_SET_LINE_WIDTH, static_cast<uint32_t>(std::lround(width * 8.0f)))
+        .Method(NV097_SET_LINE_WIDTH, static_cast<uint32_t>(RoundToInteger(width * 8.0f)))
         .Method(NV097_SET_LINE_SMOOTH_ENABLE, Boolean(lines.smooth));
 }
 
@@ -707,21 +738,36 @@ void WriteBlend(const Context &context, gpu::PushBuffer &push)
 
 namespace {
 
+uint32_t OcclusionCulling(const Context &context)
+{
+    uint32_t depth = (OcclusionCullingFacts(context) & 1) != 0 ? NV097_SET_OCCLUDE_ZSTENCIL_EN_OCCLUDE_ZEN : 0;
+    return NV097_SET_OCCLUDE_ZSTENCIL_EN_OCCLUDE_STENCIL_EN | depth;
+}
+
+}  // namespace
+
 // The GPU's occlusion culling (method 0x1D84): bit 1 culls by stencil, bit 0 by depth. Depth culling is left off while
 // the stencil test runs with a fail operation other than GL_KEEP on either face, as the hardware's documentation asks,
 // on 16-bit depth buffers, where it rejects pixels of equal depth that GL_LEQUAL must keep, and while the title has
 // turned it off (SetDepthCullingEnabled).
-uint32_t OcclusionCulling(const Context &context)
+uint8_t OcclusionCullingFacts(const Context &context)
 {
     const StencilFaceState &faces = context.state.fixedFunction.stencil;
     bool stencilChanges = context.state.stencil.test && HasStencil(context)
                           && (faces.faces[STENCIL_FRONT].fail != GL_KEEP || faces.faces[faces.BackSlot()].fail != GL_KEEP);
     bool depth16 = context.surface.hasDepth && context.surface.depthBits == 16;
-    uint32_t depth = stencilChanges || depth16 || !context.depthCulling ? 0 : NV097_SET_OCCLUDE_ZSTENCIL_EN_OCCLUDE_ZEN;
-    return NV097_SET_OCCLUDE_ZSTENCIL_EN_OCCLUDE_STENCIL_EN | depth;
+    uint8_t facts = 0;
+    bool titleDisabled = !context.depthCulling || (WhatIfMaskOf(context) & WHAT_IF_DEPTH_CULLING_OFF) != 0;
+    if (!stencilChanges && !depth16 && !titleDisabled)
+        facts |= 1;
+    if (stencilChanges)
+        facts |= 2;
+    if (depth16)
+        facts |= 4;
+    if (titleDisabled)
+        facts |= 8;
+    return facts;
 }
-
-}  // namespace
 
 // The front face's state and the occlusion culling it allows; PlanDraw's passes send the back face's.
 void WriteStencil(const Context &context, gpu::PushBuffer &push)
@@ -763,8 +809,9 @@ bool DrawWritesStencil(const Context &context)
 
 // --- Draws in passes
 
-DrawPlan PlanDraw(const Context &context, GLenum mode)
+DrawPlan PlanDraw(Context &context, GLenum mode)
 {
+    SyncWhatIf(context);
     DrawPlan plan;
     plan.spriteStageMove = mode == GL_POINTS && NeedsSpriteStageMove(context);
     const PolygonRasterState &polygons = context.state.fixedFunction.polygons;
@@ -837,7 +884,7 @@ void EndDrawPlan(Context &context, const DrawPlan &plan)
 {
     if (plan.spriteStageMove) {
         context.MarkDirty(Dirty::TEXTURE_UNITS);
-        context.MarkDirty(Dirty::COMBINERS);
+        InvalidateCombinerSetups(context);
     }
     bool overridden = std::any_of(plan.passes, plan.passes + plan.count, [](DrawPass pass) {
         return pass != DrawPass::WHOLE;

@@ -2,9 +2,9 @@ XODK_TITLE := XODK Dash
 XODK_TITLE_ID := XO-100
 XODK_SOURCES := main.cpp activity.cpp address_settings.cpp console_status.cpp debugger_line.cpp extensions.cpp dash_settings.cpp \
     dash_settings_text.cpp disk_transfers.cpp file_system.cpp ftp_server.cpp screen.cpp extension_settings.cpp titles.cpp
-# The logo (PNG files the source tree's make dash_logo draws) is built into the XBE with #embed (C23, which clang takes in
-# C++ as an extension).
-XODK_CXXFLAGS_EXTRA := -Wno-c23-extensions
+# The logo (PNG files the source tree's make dash_logo draws) and the font (the SDK's share/fonts/vegur_regular.otf) are
+# built into the XBE with #embed (C23, which clang takes in C++ as an extension).
+XODK_CXXFLAGS_EXTRA := -Wno-c23-extensions --embed-dir=../../share/fonts
 # The version the dash shows is the XODK release it is built from: XODK's make dash passes it (make package
 # VERSION=X.Y.Z, else git describe of the tree), else "dev". It goes into build/generated/dash_version.hpp, written only
 # when it changes, so a new version rebuilds what includes it.

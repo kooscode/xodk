@@ -9,8 +9,30 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <table>
 <tr>
 <td align="left" valign="top" width="33%"><a href="showcase/neon_alley/"><img src="showcase/neon_alley/screenshot.png" alt="neon_alley" width="300" height="225"></a><br><b><a href="showcase/neon_alley/">neon_alley</a></b><br><sub>the tech demo: bump-mapped alley, shadows, reflections, rain</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+</tr>
+</table>
+
+## Profiling
+
+Eight titles, each with one performance defect and a run-time switch that fixes it. Each README covers the capture, the diagnosis down to the source line, the fix and the before/after comparison. Guide: [`docs/profiler.md`](../docs/profiler.md).
+
+<table>
+<tr>
+<td align="left" valign="top" width="33%"><a href="perf_profiler/cpu_hot_function/"><img src="perf_profiler/cpu_hot_function/screenshot.png" alt="cpu_hot_function" width="300" height="225"></a><br><b><a href="perf_profiler/cpu_hot_function/">cpu_hot_function</a></b><br><sub>CPU hot spot: per-vertex libm calls, traced to the source line</sub></td>
+<td align="left" valign="top" width="33%"><a href="perf_profiler/draw_calls/"><img src="perf_profiler/draw_calls/screenshot.png" alt="draw_calls" width="300" height="225"></a><br><b><a href="perf_profiler/draw_calls/">draw_calls</a></b><br><sub>draw call overhead: 484 small draws a frame with state sent again for each</sub></td>
+<td align="left" valign="top" width="33%"><a href="perf_profiler/gpu_overdraw/"><img src="perf_profiler/gpu_overdraw/screenshot.png" alt="gpu_overdraw" width="300" height="225"></a><br><b><a href="perf_profiler/gpu_overdraw/">gpu_overdraw</a></b><br><sub>fill-rate bound: 38x overdraw from full-screen blended layers</sub></td>
+</tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="perf_profiler/audio_thread/"><img src="perf_profiler/audio_thread/screenshot.png" alt="audio_thread" width="300" height="225"></a><br><b><a href="perf_profiler/audio_thread/">audio_thread</a></b><br><sub>worker-thread load: per-sample libm calls in the audio callback</sub></td>
+<td align="left" valign="top" width="33%"><a href="perf_profiler/file_stalls/"><img src="perf_profiler/file_stalls/screenshot.png" alt="file_stalls" width="300" height="225"></a><br><b><a href="perf_profiler/file_stalls/">file_stalls</a></b><br><sub>frame hitches from unbuffered file reads on the main thread</sub></td>
+<td align="left" valign="top" width="33%"><a href="perf_profiler/memory/"><img src="perf_profiler/memory/screenshot.png" alt="memory" width="300" height="225"></a><br><b><a href="perf_profiler/memory/">memory</a></b><br><sub>heap leak traced to its call site; uncompressed textures</sub></td>
+</tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="perf_profiler/cache_misses/"><img src="perf_profiler/cache_misses/screenshot.png" alt="cache_misses" width="300" height="225"></a><br><b><a href="perf_profiler/cache_misses/">cache_misses</a></b><br><sub>cache misses: 64-byte padded records against packed arrays, measured with hardware counters</sub></td>
+<td align="left" valign="top" width="33%"><a href="perf_profiler/nv2a_pipeline/"><img src="perf_profiler/nv2a_pipeline/screenshot.png" alt="nv2a_pipeline" width="300" height="225"></a><br><b><a href="perf_profiler/nv2a_pipeline/">nv2a_pipeline</a></b><br><sub>dead combiner stages, a long vertex program and anisotropy, isolated by what-if switches</sub></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -49,6 +71,8 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 </tr>
 <tr>
 <td align="left" valign="top" width="33%"><a href="graphics_opengl/gl_transitions/"><img src="graphics_opengl/gl_transitions/screenshot.png" alt="gl_transitions" width="300" height="225"></a><br><b><a href="graphics_opengl/gl_transitions/">gl_transitions</a></b><br><sub>screen transitions: melt, flip, dust to dust, shatter, wipes and more</sub></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -68,7 +92,7 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <tr>
 <td align="left" valign="top" width="33%"><a href="graphics_sdl/sdl_game/"><img src="graphics_sdl/sdl_game/screenshot.png" alt="sdl_game" width="300" height="225"></a><br><b><a href="graphics_sdl/sdl_game/">sdl_game</a></b><br><sub>a complete small 2D title on SDL3</sub></td>
 <td align="left" valign="top" width="33%"><a href="graphics_sdl/sdl3_shader/"><img src="graphics_sdl/sdl3_shader/screenshot.png" alt="sdl3_shader" width="300" height="225"></a><br><b><a href="graphics_sdl/sdl3_shader/">sdl3_shader</a></b><br><sub>SDL drawing mixed with GPU programs</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -78,7 +102,7 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <tr>
 <td align="left" valign="top" width="33%"><a href="media/video_player/"><img src="media/video_player/screenshot.png" alt="video_player" width="300" height="225"></a><br><b><a href="media/video_player/">video_player</a></b><br><sub>MPEG-1/2 video with sound, seeking</sub></td>
 <td align="left" valign="top" width="33%"><a href="media/video_on_mesh/"><img src="media/video_on_mesh/screenshot.png" alt="video_on_mesh" width="300" height="225"></a><br><b><a href="media/video_on_mesh/">video_on_mesh</a></b><br><sub>a looping clip as the texture of 3D objects</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -93,7 +117,7 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <tr>
 <td align="left" valign="top" width="33%"><a href="audio/audio_stream/"><img src="audio/audio_stream/screenshot.png" alt="audio_stream" width="300" height="225"></a><br><b><a href="audio/audio_stream/">audio_stream</a></b><br><sub>an ADPCM stream on an APU voice</sub></td>
 <td align="left" valign="top" width="33%"><a href="audio/audio_synth/"><img src="audio/audio_synth/screenshot.png" alt="audio_synth" width="300" height="225"></a><br><b><a href="audio/audio_synth/">audio_synth</a></b><br><sub>a polyphonic synth on hardware voices and their envelopes</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -115,6 +139,11 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <td align="left" valign="top" width="33%"><a href="ui/ui_fonts/"><img src="ui/ui_fonts/screenshot.png" alt="ui_fonts" width="300" height="225"></a><br><b><a href="ui/ui_fonts/">ui_fonts</a></b><br><sub>a TrueType font loaded into every widget</sub></td>
 <td align="left" valign="top" width="33%"><a href="ui/ui_stress/"><img src="ui/ui_stress/screenshot.png" alt="ui_stress" width="300" height="225"></a><br><b><a href="ui/ui_stress/">ui_stress</a></b><br><sub>long labels, extreme values, narrow panels, many tabs</sub></td>
 </tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="ui/ui_skin/"><img src="ui/ui_skin/screenshot.png" alt="ui_skin" width="300" height="225"></a><br><b><a href="ui/ui_skin/">ui_skin</a></b><br><sub>the widgets in a title's own look: steel plates, embers, its own lettering</sub></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+</tr>
 </table>
 
 ## Input
@@ -123,7 +152,7 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <tr>
 <td align="left" valign="top" width="33%"><a href="input/gamepad/"><img src="input/gamepad/screenshot.png" alt="gamepad" width="300" height="225"></a><br><b><a href="input/gamepad/">gamepad</a></b><br><sub>every controller, pressures, rumble</sub></td>
 <td align="left" valign="top" width="33%"><a href="input/text_input/"><img src="input/text_input/screenshot.png" alt="text_input" width="300" height="225"></a><br><b><a href="input/text_input/">text_input</a></b><br><sub>the on-screen keyboard</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -134,6 +163,16 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <td align="left" valign="top" width="33%"><a href="network/lan/"><img src="network/lan/screenshot.png" alt="lan" width="300" height="225"></a><br><b><a href="network/lan/">lan</a></b><br><sub>consoles finding each other on the LAN</sub></td>
 <td align="left" valign="top" width="33%"><a href="network/https_client/"><img src="network/https_client/screenshot.png" alt="https_client" width="300" height="225"></a><br><b><a href="network/https_client/">https_client</a></b><br><sub>HTTPS with TLS 1.3</sub></td>
 <td align="left" valign="top" width="33%"><a href="network/http_server/"><img src="network/http_server/screenshot.png" alt="http_server" width="300" height="225"></a><br><b><a href="network/http_server/">http_server</a></b><br><sub>a web server on the console</sub></td>
+</tr>
+</table>
+
+## Xbox Live
+
+<table>
+<tr>
+<td align="left" valign="top" width="33%"><a href="live/live_sign_in/"><img src="live/live_sign_in/screenshot.png" alt="live_sign_in" width="300" height="225"></a><br><b><a href="live/live_sign_in/">live_sign_in</a></b><br><sub>signing a stored user in to Xbox Live</sub></td>
+<td align="left" valign="top" width="33%"><a href="live/live_session/"><img src="live/live_session/screenshot.png" alt="live_session" width="300" height="225"></a><br><b><a href="live/live_session/">live_session</a></b><br><sub>hosting a session, and searching, joining and sockets between two consoles</sub></td>
+<td align="left" valign="top" width="33%"><a href="live/live_friends/"><img src="live/live_friends/screenshot.png" alt="live_friends" width="300" height="225"></a><br><b><a href="live/live_friends/">live_friends</a></b><br><sub>a friends list with states, requests and invitations, and a leaderboard</sub></td>
 </tr>
 </table>
 
@@ -151,9 +190,9 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <td align="left" valign="top" width="33%"><a href="system/usb/"><img src="system/usb/screenshot.png" alt="usb" width="300" height="225"></a><br><b><a href="system/usb/">usb</a></b><br><sub>USB devices coming and going</sub></td>
 </tr>
 <tr>
+<td align="left" valign="top" width="33%"><a href="system/memory_units/"><img src="system/memory_units/screenshot.png" alt="memory_units" width="300" height="225"></a><br><b><a href="system/memory_units/">memory_units</a></b><br><sub>memory units and their files</sub></td>
 <td align="left" valign="top" width="33%"><b><a href="system/led/">led</a></b><br><sub>the front panel LED</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -162,8 +201,8 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <table>
 <tr>
 <td align="left" valign="top" width="33%"><a href="basics/hello/"><img src="basics/hello/screenshot.png" alt="hello" width="300" height="225"></a><br><b><a href="basics/hello/">hello</a></b><br><sub>the smallest title</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 

@@ -9,7 +9,9 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <threads.h>
+#include "runtime/kernel/kernel.h"
 #include <windows.h>
+#include <xodk/profile/profile.hpp>
 
 // <threads.h> holds the Win32 objects in types of the same size and layout, so it needs no Win32 header.
 static_assert(sizeof(mtx_t::section) == sizeof(CRITICAL_SECTION) && alignof(decltype(mtx_t::section)) >= alignof(CRITICAL_SECTION));
@@ -164,7 +166,12 @@ extern "C" void thrd_exit(int result)
 
 extern "C" int thrd_join(thrd_t thread, int *result)
 {
-    if (WaitForSingleObject(thread->handle, INFINITE) != WAIT_OBJECT_0)
+    NTSTATUS status;
+    {
+        xodk::profile::BlockScope block(xodk::profile::BlockKind::THREAD_JOIN, thread->handle);
+        status = NtWaitForSingleObjectEx(thread->handle, UserMode, FALSE, nullptr);
+    }
+    if (!NT_SUCCESS(status))
         return thrd_error;
     if (result != nullptr)
         *result = thread->result;
@@ -201,7 +208,11 @@ extern "C" void mtx_destroy(mtx_t *mutex)
 
 extern "C" int mtx_lock(mtx_t *mutex)
 {
-    EnterCriticalSection(SectionOf(mutex));
+    CRITICAL_SECTION *section = SectionOf(mutex);
+    if (RtlTryEnterCriticalSection(section) == FALSE) {
+        xodk::profile::BlockScope block(xodk::profile::BlockKind::MUTEX, mutex);
+        RtlEnterCriticalSection(section);
+    }
     return thrd_success;
 }
 
@@ -213,12 +224,19 @@ extern "C" int mtx_trylock(mtx_t *mutex)
 // Waits by trying again each millisecond until the deadline.
 extern "C" int mtx_timedlock(mtx_t *__restrict mutex, const struct timespec *__restrict deadline)
 {
-    while (!TryEnterCriticalSection(SectionOf(mutex))) {
+    CRITICAL_SECTION *section = SectionOf(mutex);
+    if (RtlTryEnterCriticalSection(section) != FALSE)
+        return thrd_success;
+    xodk::profile::BlockScope block(xodk::profile::BlockKind::MUTEX, mutex);
+    LARGE_INTEGER millisecond;
+    millisecond.QuadPart = -10000;
+    for (;;) {
         if (MillisecondsUntil(deadline) == 0)
             return thrd_timedout;
-        Sleep(1);
+        KeDelayExecutionThread(UserMode, FALSE, &millisecond);
+        if (RtlTryEnterCriticalSection(section) != FALSE)
+            return thrd_success;
     }
-    return thrd_success;
 }
 
 extern "C" int mtx_unlock(mtx_t *mutex)

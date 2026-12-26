@@ -133,7 +133,7 @@ def main():
     failures = 0
     work = pathlib.Path(tempfile.mkdtemp(prefix="xodk_remote_debugging_"))
     try:
-        xemu_console.prepare(work, arguments.bios, arguments.debugger, arguments.launcher_iso, arguments.launcher_xbe, arguments.base_disk)
+        xemu_console.prepare(work, arguments.bios, arguments.debugger, arguments.launcher_xbe, arguments.base_disk)
         built = subprocess.run(["make", "-C", str(HERE), "-j8", "XODK_DEBUG=yes"], env=environment, timeout=600, capture_output=True)
         if built.returncode != 0:
             print("remote_debugging: FAIL the build", built.stdout.decode()[-2000:], flush=True)

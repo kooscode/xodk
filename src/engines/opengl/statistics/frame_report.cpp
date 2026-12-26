@@ -99,9 +99,14 @@ FramePeriod KeepPassNames(const FramePeriod &period)
 
 // --- Reports
 
+#if defined(__clang__)
+// LLVM 21.1.8's x86 instruction selection crashes on this function at -O2 with 32-pass reports.
+__attribute__((optnone))
+#endif
 FrameReport MakeFrameReport(const FramePeriod &period, double seconds, uint32_t freeMemoryBytes, uint32_t gpuHeapUsedBytes, uint32_t gpuHeapReservedBytes)
 {
-    FrameReport report{};
+    FrameReport report;
+    std::memset(&report, 0, sizeof(report));
     report.frames = period.frames;
     report.seconds = static_cast<float>(seconds);
     report.framesPerSecond = seconds > 0.0 ? static_cast<float>(period.frames / seconds) : 0.0f;
@@ -115,17 +120,22 @@ FrameReport MakeFrameReport(const FramePeriod &period, double seconds, uint32_t 
     report.drawsPerFrame = Average(static_cast<double>(period.draws), period.frames);
     report.pushBufferWaitsPerFrame = Average(static_cast<double>(period.pushBufferWaits), period.frames);
     report.pushBufferWaitMilliseconds = Average(static_cast<double>(period.pushBufferWaitCycles) / CPU_CYCLES_PER_MILLISECOND, period.frames);
+    report.stagingWaitsPerFrame = Average(static_cast<double>(period.stagingWaits), period.frames);
+    report.stagingWaitMilliseconds = Average(static_cast<double>(period.stagingWaitCycles) / CPU_CYCLES_PER_MILLISECOND, period.frames);
     report.freeMemoryBytes = freeMemoryBytes;
     report.gpuHeapUsedBytes = gpuHeapUsedBytes;
     report.gpuHeapReservedBytes = gpuHeapReservedBytes;
     report.averageUntimedGpuMilliseconds = Average(static_cast<double>(period.untimedGpuNanoseconds) / NANOSECONDS_PER_MILLISECOND, period.gpuFrames);
     report.passCount = static_cast<uint32_t>(period.passCount);
-    // Every entry, the unused ones all 0: bounded by passCount, LLVM 21.1.8 crashes compiling this loop for the
-    // Pentium III at -O2 (in x86 instruction selection).
-    for (int index = 0; index < MAX_FRAME_PASSES; index++) {
+    // Bounded by passCount: LLVM 21.1.8 crashes compiling a loop over the whole MAX_FRAME_PASSES array for the
+    // Pentium III at -O2 (in x86 instruction selection). The unused entries stay 0 from the memset.
+    for (int index = 0; index < period.passCount; index++) {
         const PassPeriod &pass = period.passes[index];
-        report.passes[index] = PassReport{pass.name, pass.frames, Average(static_cast<double>(pass.nanoseconds) / NANOSECONDS_PER_MILLISECOND, pass.frames),
-                                          Milliseconds(pass.longestNanoseconds)};
+        PassReport &entry = report.passes[index];
+        entry.name = pass.name;
+        entry.frames = pass.frames;
+        entry.averageMilliseconds = Average(static_cast<double>(pass.nanoseconds) / NANOSECONDS_PER_MILLISECOND, pass.frames);
+        entry.longestMilliseconds = Milliseconds(pass.longestNanoseconds);
     }
     return report;
 }
@@ -155,12 +165,13 @@ size_t FormatFrameReport(const FrameReport &report, const char *name, char *text
     }
     int length = std::snprintf(text, size,
                                "%s: %.1f fps, frame %.2f ms (longest %.2f), cpu %.2f ms (longest %.2f), %s, %.0f draws, push buffer waits %.1f (%.2f ms), "
-                               "free memory %.1f MB, GPU heap %.1f of %.1f MB",
+                               "staging waits %.1f (%.2f ms), free memory %.1f MB, GPU heap %.1f of %.1f MB",
                                name != nullptr ? name : "frames", static_cast<double>(report.framesPerSecond),
                                static_cast<double>(report.averageFrameMilliseconds), static_cast<double>(report.longestFrameMilliseconds),
                                static_cast<double>(report.averageCpuMilliseconds), static_cast<double>(report.longestCpuMilliseconds), gpu,
                                static_cast<double>(report.drawsPerFrame), static_cast<double>(report.pushBufferWaitsPerFrame),
-                               static_cast<double>(report.pushBufferWaitMilliseconds), Megabytes(report.freeMemoryBytes),
+                               static_cast<double>(report.pushBufferWaitMilliseconds), static_cast<double>(report.stagingWaitsPerFrame),
+                               static_cast<double>(report.stagingWaitMilliseconds), Megabytes(report.freeMemoryBytes),
                                Megabytes(report.gpuHeapUsedBytes), Megabytes(report.gpuHeapReservedBytes));
     return length > 0 ? static_cast<size_t>(length) : 0;
 }

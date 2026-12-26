@@ -26,7 +26,7 @@ An unplayable file: `Open` returns `MPEG2_NOT_SUPPORTED` and the debug output na
 |---|---|
 | `NextFrame` | decodes the next picture: Y, Cb and Cr planes and its time |
 | `DrawFrame` | draws a picture into the GPU's render target, converted to RGB on the GPU |
-| `DrawFrameToTexture` | draws a picture, converted the same way, into level 0 of an OpenGL texture of the title's, stretched over it |
+| `DrawFrameToTexture` | draws a picture, converted the same way, into level 0 of an OpenGL texture of the title's, stretched over it; the texture may be larger than the screen |
 | `StartSound` | plays the sound on the player's own APU voice, from the start |
 | `GetSoundSeconds` | the clock: show a picture once it reaches the picture's time |
 | `PauseSound`, `StopSound` | pause or resume the sound and its clock; stop it |

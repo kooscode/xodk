@@ -3,7 +3,8 @@
 
 // ui_fonts: a TrueType font (Orbitron, assets/orbitron.ttf, OFL-1.1) loaded at three sizes with canvas::LoadFontFile and
 // drawn beside the canvas's two built-in fonts; A switches every widget between Orbitron and Modern DOS through the
-// theme's font, so the tabs, buttons, list, hints and dialog take the loaded font without any other change.
+// theme's font, so the tabs, buttons, list, status block, hints and dialog take the loaded font without any other
+// change.
 
 #include <optional>
 #include <string>
@@ -79,8 +80,9 @@ void Press(Showcase &showcase, const Fonts &fonts, Button button)
     }
 }
 
-// The fonts panel: each font's name drawn in that font.
-void DrawFontsPanel(const Fonts &fonts)
+// The fonts panel: each font's name drawn in that font, and a status block in the theme's font, whose lamp and lines
+// are placed by the font's height.
+void DrawFontsPanel(const Fonts &fonts, bool loadedFont)
 {
     const ui::Theme &theme = ui::GetTheme();
     ui::Panel panel = ui::DrawPanel(ui::Rect{20, 110, 300, 318});
@@ -96,6 +98,11 @@ void DrawFontsPanel(const Fonts &fonts)
     }
     ui::DrawPanelDivider(panel);
     ui::DrawTextInFont(panel.x, panel.y, "0123456789", theme.accentLight, 1, fonts.large);
+    panel.y += canvas::GetFontHeight(fonts.large) + 10;
+    // The lines hold their words as strings: made once, not every frame.
+    static const std::vector<ui::StatusLine> loaded{{"Orbitron 12", theme.text}};
+    static const std::vector<ui::StatusLine> builtIn{{"MODERN DOS 8X8", theme.text}};
+    static_cast<void>(ui::DrawStatus(panel.x, panel.y, panel.width, "THEME FONT", ui::Lamp::ON, loadedFont ? loaded : builtIn));
 }
 
 void DrawWidgets(Showcase &showcase)
@@ -129,7 +136,7 @@ void Draw(Showcase &showcase, const Fonts &fonts)
     ui::Rect screen = ui::GetScreenArea();
     std::string title = "XODK FONTS";
     ui::DrawTextInFont((screen.w - canvas::MeasureText(title.c_str(), fonts.title)) / 2, 34, title, theme.accentPale, 1, fonts.title);
-    DrawFontsPanel(fonts);
+    DrawFontsPanel(fonts, showcase.loadedFont);
     DrawWidgets(showcase);
     std::vector<ui::Hint> hints{{ui::GamepadGlyph(Button::A), showcase.loadedFont ? "MODERN DOS" : "ORBITRON"},
                                 {ui::GamepadGlyph(Button::Y), "DIALOG"},

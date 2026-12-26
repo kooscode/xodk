@@ -155,12 +155,18 @@ bool SetLaunchPath(PLAUNCH_DATA_PAGE page, const char *path)
     return true;
 }
 
-// LaunchTitle and LaunchTitleAndReturn: the launch, with the caller's path noted when returnHere is true.
-bool Launch(const char *path, const void *data, bool returnHere)
+// LaunchTitle and LaunchTitleAndReturn: the launch with contents' type, title ID and data in the page, and the caller's
+// path noted when returnHere is true.
+bool Launch(const char *path, const LaunchPage &contents, bool returnHere)
 {
-    PLAUNCH_DATA_PAGE page = PrepareLaunchPage(LDT_TITLE);
+    if (contents.size > LAUNCH_DATA_BYTES) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+    PLAUNCH_DATA_PAGE page = PrepareLaunchPage(contents.launchDataType);
     if (page == nullptr)
         return false;
+    page->Header.dwTitleId = contents.titleId;
     if (!SetLaunchPath(page, path)) {
         SetLastError(ERROR_INVALID_DRIVE);
         return false;
@@ -171,8 +177,8 @@ bool Launch(const char *path, const void *data, bool returnHere)
         SetLastError(ERROR_FILE_NOT_FOUND);
         return false;
     }
-    if (data != nullptr)
-        memcpy(page->LaunchData, data, LAUNCH_DATA_BYTES);
+    if (contents.data != nullptr)
+        memcpy(page->LaunchData, contents.data, contents.size);
     if (returnHere) {
         auto *note = reinterpret_cast<char *>(page->Pad);
         memcpy(note, CALLER_MARK, sizeof(CALLER_MARK));
@@ -188,12 +194,17 @@ bool Launch(const char *path, const void *data, bool returnHere)
 
 bool LaunchTitle(const char *path, const void *data)
 {
-    return Launch(path, data, false);
+    return Launch(path, LaunchPage{LDT_TITLE, GetTitleId(), data, LAUNCH_DATA_BYTES}, false);
+}
+
+bool LaunchTitle(const char *path, const LaunchPage &page)
+{
+    return Launch(path, page, false);
 }
 
 bool LaunchTitleAndReturn(const char *path, const void *data)
 {
-    return Launch(path, data, true);
+    return Launch(path, LaunchPage{LDT_TITLE, GetTitleId(), data, LAUNCH_DATA_BYTES}, true);
 }
 
 std::string GetCallerPath()

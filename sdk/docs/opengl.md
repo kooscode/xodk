@@ -7,7 +7,7 @@ on the same core. `src/engines/opengl/README.md` in XODK's source has the full l
 ## What is there
 
 - **Core:** draws clipped to the viewport (split screen needs no scissor), clears inside the scissor box and through the
-  masks, matrix stacks, immediate mode, client arrays, buffer objects, display lists, every primitive mode and array type,
+  masks, matrix stacks, immediate mode, client arrays, buffer objects (with ARB_map_buffer_range), display lists, every primitive mode and array type,
   depth and two-sided stencil tests, culling, blending, the alpha test, logic operations, `glReadPixels`, `glGet*`,
   `glGetError`.
 - **Fixed function:** lighting, fog, texture coordinate generation, clip planes, points, lines, polygon modes. Clip
@@ -20,8 +20,8 @@ on the same core. `src/engines/opengl/README.md` in XODK's source has the full l
   mipmaps and their generation, sub-images, copies from the colour buffer, four units with GL_COMBINE.
 - **The NV2A's pipeline:** ARB_vertex_program, NV_vertex_program, NV_register_combiners(2) (eight general combiners with
   per-stage constants, and the final combiner), NV_texture_shader(2).
-- **Render to texture and more:** framebuffer objects, depth textures and shadow maps (ARB_shadow), multisampling,
-  occlusion queries, timer queries (EXT_timer_query, ARB_timer_query), NV_fence, `GL_OUT_OF_MEMORY`.
+- **Render to texture and more:** framebuffer objects, the window's back buffer as a texture, depth textures and shadow
+  maps (ARB_shadow), multisampling, occlusion queries, timer queries (EXT_timer_query, ARB_timer_query), NV_fence, `GL_OUT_OF_MEMORY`.
 - A capability XODK does not apply is recorded by `glEnable` and named once on the debug output.
 - **Errors say where:** a command that fails does nothing and records its error for `glGetError`, and the first error
   from each place goes on the debug output: `OpenGL: GL_INVALID_VALUE in glSecondaryColorPointer (line 203); the
@@ -34,7 +34,7 @@ Set with `SDL_GL_SetAttribute` before `SDL_CreateWindow` (`gl::ContextAttributes
 | Attribute | Gives |
 |---|---|
 | `SDL_GL_RED_SIZE`, `GREEN`, `BLUE` at most 5, 6, 5 | R5G6B5 colour (no alpha); a 32-bit video mode becomes the 16-bit one of its size (the GPU scans its colour buffers out) |
-| otherwise | colour follows the video mode: A8R8G8B8 at 32 bits, R5G6B5 at 16 |
+| otherwise | colour follows the video mode: A8R8G8B8 at 32 bits, R5G6B5 at 16. A mode an earlier context made 16-bit becomes 32-bit again, for a window of any size and after SDL's video subsystem was restarted (`tests/gl_window_depth`); one the title set stays, with a line on the debug output |
 | `SDL_GL_DEPTH_SIZE` at most 16, `SDL_GL_STENCIL_SIZE` 0 (SDL's defaults) | Z16 |
 | more depth, or any stencil | Z24S8 |
 | depth 0 and stencil 0 | no depth buffer |
@@ -56,6 +56,13 @@ Set with `SDL_GL_SetAttribute` before `SDL_CreateWindow` (`gl::ContextAttributes
 - `SDL_GL_GetProcAddress` finds every one XODK has and returns null for the others.
 - `xodk::graphics::gl::SetDepthCullingEnabled(false)` (`xodk_gl_set_depth_culling_enabled`) turns Z-cull off in the
   current context, for measuring what it saves; leave it on.
+- `xodk::graphics::gl::SetWhatIf(mask, site)` (`xodk_gl_set_what_if`) and `GetWhatIf` (`xodk_gl_get_what_if`) apply the
+  profiler's what-if switches (`WHAT_IF_*` in `gl.hpp`) from the title's own code: they change how draws are sent, on
+  purpose and wrongly, to measure what each part costs. Applied at the next `EndFrame`; `site` (0: every draw) limits
+  them to the draws called from one call site. `xodk profile whatif` drives them from the PC
+  ([`docs/profiler.md`](profiler.md#what-if)).
+- `xodk::graphics::gl::SetVertexCacheSize(entries)` (`xodk_gl_set_vertex_cache_size`) and `GetVertexCacheSize` set the
+  entries (1 to 1024; default 16) of the profiler's captured-frame FIFO vertex cache model; it changes no drawing.
 - OpenGL ES 1.1 titles keep `glContextInit` and `glFlipNV2A`. While no OpenGL context is current, the shared entry
   points (`glClear`, `glDrawArrays`, ...) run OpenGL ES.
 
@@ -152,14 +159,22 @@ words besides its indices; unchanged state costs nothing, so sorting draws by st
 |---|---|
 | a matrix (`glLoadMatrix`), fixed function | the transform group, 57 words |
 | a matrix read by a vertex program (`state.matrix.mvp`) | the four rows that changed |
-| `glBindTexture` | that unit's stage, about 18 words; combiners rebuilt only when target, base format, depth compare or (linear) size differ |
+| `glBindTexture`, or `glEnable`/`glDisable` of a unit's texture target | that unit's stage, about 18 words; combiners picked again only when target, base format, depth compare or (linear) size differ |
 | combiner constants (`glCombinerStageParameterfvNV`, `glCombinerParameterfvNV`) | the constants alone, 21 words |
 | any other combiner call, or `glTexEnv` | the whole combiner setup, about 110 words |
+| switching `GL_REGISTER_COMBINERS_NV` or `GL_VERTEX_PROGRAM_ARB` | that mode's setup, kept from before: sent again (about 110 words), not rebuilt |
 | `glProgramEnvParameter` | only the registers whose values changed |
 
 - Programs stay loaded in the GPU's 136 program slots: switching between a few does not load them again.
 - Buffer objects are read where they are. Client arrays are copied into the staging ring at each draw (about twice the
-  cost of a buffer draw for a small mesh).
+  cost of a buffer draw for a small mesh); `glLockArraysEXT` records its range and shares no copies between draws.
+- Vertices the CPU writes every frame (animated models, particles, sprites) go straight into GPU memory through a
+  `GL_STREAM_DRAW` buffer and `glMapBufferRange` (ARB_map_buffer_range): `GL_MAP_UNSYNCHRONIZED_BIT` maps without
+  waiting for the GPU (write only after what queued draws read), `GL_MAP_INVALIDATE_BUFFER_BIT` renames the buffer to
+  memory the GPU is not reading, and `glFlushMappedBufferRange` has nothing to do. A 1 089-vertex model written each draw
+  costs 107 µs a draw this way against 158 µs through client arrays on a 1.4, provided the title builds the vertices
+  in the mapping: copying arrays it built elsewhere into it only moves the copy (PERFORMANCE.md section 5). Orphaning
+  with `glBufferData(..., NULL)` and `glMapBuffer` reuses up to three earlier blocks instead of allocating.
 - Indices always go into the push buffer (the NV2A has no index fetch), 2 bytes each. 16-bit indices are copied as they
   are; `glDrawRangeElements` (or an element array buffer) saves scanning them for their range.
 
@@ -207,7 +222,8 @@ for (;;) {
 
 ```
 mytitle: 60.0 fps, frame 16.67 ms (longest 17.20), cpu 5.12 ms (longest 7.80), gpu 9.40 ms (longest 11.02; floor 3.50,
-glow 1.20, untimed 4.70), 212 draws, push buffer waits 0.0 (0.00 ms), free memory 38.4 MB, GPU heap 9.1 of 11.0 MB
+glow 1.20, untimed 4.70), 212 draws, push buffer waits 0.0 (0.00 ms), staging waits 0.0 (0.00 ms), free memory 38.4 MB,
+GPU heap 9.1 of 11.0 MB
 ```
 
 - One line per report (wrapped here), to the debug output and to the `FILE *` given (a log on E: for runs without gdb).
@@ -219,7 +235,18 @@ glow 1.20, untimed 4.70), 212 draws, push buffer waits 0.0 (0.00 ms), free memor
   more time stamps (a few push buffer words). Each pass's average is over the frames it ran in; **untimed** is the
   frame's GPU time outside every pass (clears, state changes, the HUD). Up to `MAX_FRAME_PASSES` (8) a frame and 8 names
   in all; more are untimed. A name that comes twice in a frame adds up. Names are string literals.
-- **draws:** a frame's draws (`gl::GetDrawCount`); **push buffer waits:** the CPU waiting for room (section above).
+- **draws:** a frame's draws (`gl::GetDrawCount`); **push buffer waits:** the CPU waiting for room (section above);
+  **staging waits:** draws waiting inside the draw call for room in the staging ring their client arrays are copied
+  into (`gl::GetStagingStatistics`): waits every frame mean the ring is small for the frame's client arrays
+  (`XODK_GL_STAGING_BYTES`) or the GPU is far behind.
+- **Slow frames:** `settings.slowFrameMilliseconds` (0, off, by default) gives any frame longer than it a line of its
+  own at the next `BeginFrame` (its time, CPU time, draws and waits), then one with its GPU time and passes once the GPU
+  has written them: a spike every few frames or a stall of seconds, which the averages hide, is named by the frame.
+
+  ```
+  mytitle: slow frame 41.20 ms (cpu 30.10 ms), 140 draws, push buffer waits 0.00 ms, staging waits 4.10 ms
+  mytitle: the slow frame of 41.20 ms: gpu 12.30 ms (floor 3.60, glow 1.20)
+  ```
 - **free memory:** the console's; **GPU heap:** used of reserved (`gpu::GetMemoryStatistics`).
 - `GetLastFrameReport` gives the numbers (`passes[]`, `averageUntimedGpuMilliseconds`), for drawing them on screen.
   `FormatFrameReport` writes the line.
@@ -281,6 +308,31 @@ SDL_GL_SwapWindow(window);
 - From the previous title: `video::TakePreviousTitleFrame` before the window, then `SetPreviousTitleScreen` and
   `video::ReleasePreviousTitleFrame` ([system](system.md)).
 - Every GL state the title set is as it was after it. `samples/graphics_opengl/gl_transitions` plays each one.
+
+## The window's back buffer as a texture
+
+`gl::UseBackBufferAsTexture()` (C: `xodk_gl_use_back_buffer_as_texture`) makes the bound `GL_TEXTURE_RECTANGLE_ARB` texture
+the window's back buffer itself: sampling it reads what the frame has drawn so far, with no copy. A title with screen
+effects then needs no render target of the window's size: it draws the scene into the window, samples it in a pass into a
+small target (a bloom's bright pass), and blends the result over the window.
+
+```cpp
+glBindTexture(GL_TEXTURE_RECTANGLE_ARB, sceneTexture);
+glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+if (!xodk::graphics::gl::UseBackBufferAsTexture())
+    UseASceneTarget();  // a multisampled window: its frame is in the sample buffers until the swap
+```
+
+- Call it once: the texture stays the buffer being drawn from swap to swap.
+- Row 0 is the top line of the screen, the other way up from a texture a framebuffer object drew into.
+- It has the window's size and colour format and reads as RGB; texel coordinates, one level, no repeat.
+- Sample it only while drawing into another target. A draw into the window that samples the window reads pixels the GPU
+  may not have written yet.
+- `glTexImage2D` on the texture gives it storage of its own again; `glTexSubImage2D` and `glCopyTexSubImage2D` record
+  `GL_INVALID_OPERATION`.
+
+`PERFORMANCE.md` section 4 has what it saved on a console.
 
 ## Texture memory
 

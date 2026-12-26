@@ -85,6 +85,8 @@ typedef struct xodk_gpu_memory_statistics {
     size_t largest_free_block;
     uint32_t allocation_count;
     uint32_t region_count;
+    uint32_t free_block_count;
+    uint32_t free_block_histogram[8];
 } xodk_gpu_memory_statistics;
 
 // What the push buffer has carried since xodk_gpu_initialize (gpu::PushBufferStatistics).

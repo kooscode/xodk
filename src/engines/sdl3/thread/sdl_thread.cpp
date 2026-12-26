@@ -11,6 +11,7 @@ extern "C" {
 }
 
 #include <windows.h>
+#include <xodk/profile/profile.hpp>
 
 namespace {
 
@@ -27,10 +28,12 @@ extern "C" SDL_ThreadID SDL_GetCurrentThreadID(void)
     return static_cast<SDL_ThreadID>(GetCurrentThreadId());
 }
 
-// Threads have no names on the console.
-extern "C" void SDL_SYS_SetupThread(const char *)
+// SDL names its threads (SDLAudioP1, SDLasyncio0, SDLTimer, ...): pass the name to the profiler, which shows it on the
+// thread's track and in the CPU samples.
+extern "C" void SDL_SYS_SetupThread(const char *name)
 {
-    // Nothing to set up.
+    if (name != nullptr)
+        xodk::profile::NameThread(name);
 }
 
 // The begin and end functions are for C runtimes that need them per thread; XODK's does not.

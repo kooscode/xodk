@@ -21,8 +21,8 @@
 // prints every five seconds:
 //
 //     frames: 60.0 fps, frame 16.67 ms (longest 17.20), cpu 5.12 ms (longest 7.80), gpu 9.40 ms (longest 11.02;
-//     floor 3.50, glow 1.20, untimed 4.70), 212 draws, push buffer waits 0.0 (0.00 ms), free memory 38.4 MB,
-//     GPU heap 9.1 of 11.0 MB
+//     floor 3.50, glow 1.20, untimed 4.70), 212 draws, push buffer waits 0.0 (0.00 ms), staging waits 0.0 (0.00 ms),
+//     free memory 38.4 MB, GPU heap 9.1 of 11.0 MB
 //
 // (on one line). GPU times come from GL_TIMESTAMP queries (glQueryCounter) at BeginFrame, at EndFrame and at each
 // pass's start and end, with an OpenGL context current. They are read two or three frames later, once the GPU has
@@ -42,9 +42,9 @@ namespace xodk::graphics::gl {
 struct FrameStatistics;
 
 // The most pass names a report holds (a name that comes again in a frame adds to its pass).
-inline constexpr int MAX_FRAME_PASSES = 8;
+inline constexpr int MAX_FRAME_PASSES = 32;
 // The most BeginPass calls a frame is measured in (a name used twice is two calls).
-inline constexpr int MAX_PASS_CALLS = 16;
+inline constexpr int MAX_PASS_CALLS = 32;
 
 struct FrameStatisticsSettings {
     float reportSeconds = 5.0f;       // a report at the first EndFrame this long after the last one
@@ -52,6 +52,10 @@ struct FrameStatisticsSettings {
     std::FILE *file = nullptr;        // and to this file (opened by the title, flushed after each line); null: none
     const char *name = "frames";      // the line's first word; the text must outlive the statistics (a string literal)
     bool measureGpu = true;           // GL_TIMESTAMP queries at each frame's and each pass's start and end
+    // A frame longer than this (from its BeginFrame to the next) gets a line of its own: its time, CPU time, draws and
+    // waits, then its GPU time and passes when the GPU has written them (two or three frames later). Averages hide a
+    // spike every few frames or a stall of seconds; this line names the frame. 0: off.
+    float slowFrameMilliseconds = 0.0f;
 };
 
 // One pass's GPU time in a report.
@@ -77,6 +81,8 @@ struct FrameReport {
     float drawsPerFrame;               // the GL's draws (GetDrawCount)
     float pushBufferWaitsPerFrame;     // the CPU's waits for room in the push buffer (gpu::GetPushBufferStatistics)
     float pushBufferWaitMilliseconds;  // their time, a frame
+    float stagingWaitsPerFrame;        // the draws' waits for room in the staging ring (GetStagingStatistics)
+    float stagingWaitMilliseconds;     // their time, a frame
     uint32_t freeMemoryBytes;          // the console's free memory at the report (runtime::memory::GetAvailableMemoryBytes)
     uint32_t gpuHeapUsedBytes;         // the GPU heap's use and size at the report (gpu::GetMemoryStatistics)
     uint32_t gpuHeapReservedBytes;

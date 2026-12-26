@@ -219,8 +219,11 @@ extern "C" void APIENTRY glHint(GLenum target, GLenum mode)
         RecordError(*context, GL_INVALID_ENUM);
         return;
     }
-    if (target == GL_MULTISAMPLE_FILTER_HINT_NV)
+    if (target == GL_MULTISAMPLE_FILTER_HINT_NV) {
+        if (context->state.multisample.filterHint != mode)
+            context->profileTargets.dirty = true;
         context->state.multisample.filterHint = mode;
+    }
 }
 
 }  // namespace xodk::graphics::gl

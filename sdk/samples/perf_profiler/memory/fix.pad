@@ -1,0 +1,8 @@
+# Toggle the fixes in Memory.
+wait 0.5
+press A
+wait 0.8
+dpad DOWN
+wait 0.8
+press A
+wait 0.8

@@ -13,65 +13,81 @@ namespace dash::debugger_line {
 
 namespace {
 
-std::string Trim(const std::string &text)
+// text without the white space at its ends, as a part of it.
+std::string_view Trim(std::string_view text)
 {
     size_t begin = text.find_first_not_of(" \t\r\n");
-    if (begin == std::string::npos)
-        return "";
+    if (begin == std::string_view::npos)
+        return {};
     size_t end = text.find_last_not_of(" \t\r\n");
     return text.substr(begin, end - begin + 1);
 }
 
 // "ADDRESS:PORT" as the line shows it: the port only when it is not gdb's usual one.
-std::string FormatAddress(const std::string &addressAndPort)
+std::string_view FormatAddress(std::string_view addressAndPort)
 {
+    constexpr std::string_view DEFAULT_PORT_TEXT = "2159";
+    static_assert(DEFAULT_PORT == 2159);
     size_t colon = addressAndPort.rfind(':');
-    if (colon == std::string::npos)
+    if (colon == std::string_view::npos)
         return addressAndPort;
-    std::string port = addressAndPort.substr(colon + 1);
-    return port == std::to_string(DEFAULT_PORT) ? addressAndPort.substr(0, colon) : addressAndPort;
+    return addressAndPort.substr(colon + 1) == DEFAULT_PORT_TEXT ? addressAndPort.substr(0, colon) : addressAndPort;
 }
 
 }  // namespace
 
-std::string FirstAddress(const std::string &value)
+std::string_view FirstAddress(std::string_view value)
 {
-    std::string trimmed = Trim(value);
+    std::string_view trimmed = Trim(value);
     return trimmed.substr(0, trimmed.find_first_of("/ \t"));
 }
 
-std::string Describe(const Facts &facts)
+void Describe(const Facts &facts, std::string &line)
 {
-    if (!facts.loaded)
-        return "DEBUGGER: DISABLED";
-    std::string status = Trim(facts.statusText);
-    if (facts.cableOut)
-        return (facts.ownBits & extensions::GDB_SERIAL) != 0 || status == "serial" ? "DEBUGGER: SERIAL" : "DEBUGGER: NO CABLE";
-    if (status == "serial")
-        return "DEBUGGER: SERIAL";
+    line.assign("DEBUGGER: ");
+    if (!facts.loaded) {
+        line.append("DISABLED");
+        return;
+    }
+    std::string_view status = Trim(facts.statusText);
+    if (facts.cableOut) {
+        line.append((facts.ownBits & extensions::GDB_SERIAL) != 0 || status == "serial" ? "SERIAL" : "NO CABLE");
+        return;
+    }
+    if (status == "serial") {
+        line.append("SERIAL");
+        return;
+    }
     if (!status.empty()) {
         size_t space = status.find(' ');
-        if (space == std::string::npos)
-            return "DEBUGGER: " + status;
-        return "DEBUGGER: " + status.substr(0, space) + " / " + FormatAddress(Trim(status.substr(space + 1)));
+        line.append(status.substr(0, space));
+        if (space != std::string_view::npos) {
+            line.append(" / ");
+            line.append(FormatAddress(Trim(status.substr(space + 1))));
+        }
+        return;
     }
     // A kernel without status lines: the name, and the fixed address when one is set.
-    std::string line = "DEBUGGER: " + facts.name + ".local";
-    std::string fixed = FirstAddress(facts.staticAddress);
-    return fixed.empty() ? line : line + " / " + fixed;
+    line.append(facts.name);
+    line.append(".local");
+    std::string_view fixed = FirstAddress(facts.staticAddress);
+    if (!fixed.empty()) {
+        line.append(" / ");
+        line.append(fixed);
+    }
 }
 
 Transports DescribeTransports(const Facts &facts)
 {
     Transports transports;
-    std::string status = Trim(facts.statusText);
+    std::string_view status = Trim(facts.statusText);
     uint32_t bits = facts.ownBits;
     bool network = (bits & extensions::GDB_NETWORK) != 0 || (bits == 0 && status != "serial");
     transports.serial = (bits & extensions::GDB_SERIAL) != 0 || status == "serial";
     size_t space = status.find(' ');
     if (facts.cableOut)
-        transports.address.clear();
-    else if (space != std::string::npos)
+        transports.address = {};
+    else if (space != std::string_view::npos)
         transports.address = FormatAddress(Trim(status.substr(space + 1)));
     else if (status.empty() && network)
         transports.address = FirstAddress(facts.staticAddress);

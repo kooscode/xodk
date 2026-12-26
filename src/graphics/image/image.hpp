@@ -20,7 +20,7 @@ enum class LoadResult : uint8_t {
     CANNOT_OPEN,     // no such file, or it cannot be opened
     READ_FAILED,     // the file could not be read to its end
     UNREADABLE,      // not a PNG, JPEG, BMP or TGA image (a DDS file for LoadDDS), or a damaged one
-    OUT_OF_MEMORY,
+    OUT_OF_MEMORY,   // the memory for the file or its pixels ran out
     UNSUPPORTED,     // a DDS file of another kind than DXT1 to DXT5 blocks in 2D or a whole cube map (uncompressed, a volume)
 };
 
@@ -107,7 +107,7 @@ enum class CompressionQuality : uint8_t {
 
 // Compresses image (any size; the GPU takes compressed textures with power-of-two sides) into compressed, each mipmap
 // level the average of the one above it, 2 x 2 texels for one. DXT1_WITH_ALPHA makes texels with alpha below 128
-// transparent. Any thread. False for an empty image.
+// transparent. Any thread. False for an empty image, or when the memory for the levels or the blocks runs out.
 [[nodiscard]] bool Compress(const Image &image, CompressedFormat format, Mipmaps mipmaps, CompressionQuality quality, CompressedImage *compressed);
 
 // The same for a cube map's six faces (+X, -X, +Y, -Y, +Z, -Z), square and of one size; false otherwise.

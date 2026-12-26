@@ -13,10 +13,16 @@
 #include "engines/opengl/emit/emit_vertex_program.h"
 #include "engines/opengl/emit/fixed_function.h"
 #include "engines/opengl/framebuffer/framebuffers.h"
+#include "engines/opengl/state/rounding.h"
+#include "engines/opengl/state/same_words.h"
+#include "engines/opengl/statistics/profile_targets.h"
 #include "engines/opengl/sync/sync.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
+#include <xodk/profile/profile.hpp>
+#include <xodk/debug/output.hpp>
 
 namespace xodk::graphics::gl {
 
@@ -45,6 +51,7 @@ constexpr GroupWords GROUP_WORDS[] = {
     {Dirty::TEXTURE_UNITS, TEXTURE_UNITS_WORDS},
     {Dirty::TEXTURE_BINDINGS, TEXTURE_UNITS_WORDS},
     {Dirty::COMBINERS, COMBINERS_WORDS},
+    {Dirty::COMBINER_MODE, COMBINERS_WORDS},
     {Dirty::COMBINER_CONSTANTS, shader::PixelSetup::CONSTANT_WORDS},
     {Dirty::CLIP_PLANES, CLIP_PLANE_WORDS},
     {Dirty::RASTER, 12 + POLYGON_RASTER_WORDS},
@@ -66,16 +73,23 @@ constexpr GroupWords GROUP_WORDS[] = {
 SurfaceRectangle BoxRectangle(const Context &context, const GLint box[4])
 {
     const Surface &surface = context.surface;
-    auto surfaceWidth = static_cast<int64_t>(surface.width);
-    auto surfaceHeight = static_cast<int64_t>(surface.height);
-    int64_t left = std::clamp<int64_t>(box[0], 0, surfaceWidth);
-    int64_t right = std::clamp<int64_t>(int64_t{box[0]} + box[2], 0, surfaceWidth);
+    auto surfaceWidth = static_cast<int32_t>(surface.width);
+    auto surfaceHeight = static_cast<int32_t>(surface.height);
+    // The box held to a range far beyond any surface, where its sums fit 32 bits: cut to the surface, the result is
+    // the same (every draw works this out, and 64-bit sums are slow on the console's processor).
+    constexpr int32_t FAR = 1 << 24;
+    int32_t x = std::clamp<int32_t>(box[0], -FAR, FAR);
+    int32_t y = std::clamp<int32_t>(box[1], -FAR, FAR);
+    int32_t width = std::clamp<int32_t>(box[2], 0, FAR);
+    int32_t height = std::clamp<int32_t>(box[3], 0, FAR);
+    int32_t left = std::clamp(x, 0, surfaceWidth);
+    int32_t right = std::clamp(x + width, 0, surfaceWidth);
     // GL's y counts up from the bottom: the window's last line, a framebuffer object's first.
-    int64_t top = std::clamp<int64_t>(surfaceHeight - (int64_t{box[1]} + box[3]), 0, surfaceHeight);
-    int64_t bottom = std::clamp<int64_t>(surfaceHeight - box[1], 0, surfaceHeight);
+    int32_t top = std::clamp(surfaceHeight - (y + height), 0, surfaceHeight);
+    int32_t bottom = std::clamp(surfaceHeight - y, 0, surfaceHeight);
     if (!surface.bottomUp) {
-        top = std::clamp<int64_t>(box[1], 0, surfaceHeight);
-        bottom = std::clamp<int64_t>(int64_t{box[1]} + box[3], 0, surfaceHeight);
+        top = std::clamp(y, 0, surfaceHeight);
+        bottom = std::clamp(y + height, 0, surfaceHeight);
     }
     if (right <= left || bottom <= top)
         return SurfaceRectangle{0, 0, 0, 0};
@@ -85,6 +99,47 @@ SurfaceRectangle BoxRectangle(const Context &context, const GLint box[4])
 
 // --- The groups
 
+// The depth range in the depth buffer's units: the window depths of the near and far planes, for the viewport
+// transform, and the cull bounds. The GPU discards fragments whose window depth lies outside the cull bounds
+// (SET_ZMIN_MAX_CONTROL in cull mode), which is how GL's near and far clipping is done. Depths are computed in single
+// precision (z / w after the composite matrix), with errors of a few depth units, so a zero-width range (glDepthRange(1, 1),
+// used to draw skies at the far plane) would discard an arbitrary part of each primitive (seen on a 1.6, where
+// glDepthRange(0.999, 0.9999) drew whole). A range narrower than 2 x DEPTH_RANGE_MARGIN keeps its depth but gets cull bounds
+// DEPTH_RANGE_MARGIN either side, moved inwards with the depth itself at 0 and at the buffer's maximum so the bounds stay
+// representable. Wider ranges are sent as they are.
+struct WindowDepth {
+    float zNear;
+    float zFar;
+    float cullMinimum;
+    float cullMaximum;
+};
+
+// DEPTH_RANGE_MARGIN, as a share of the depth buffer's range, and at least this many units (Z16).
+constexpr float DEPTH_RANGE_MARGIN_SHARE = 1.0f / 65536.0f;
+constexpr float DEPTH_RANGE_MARGIN_UNITS = 4.0f;
+
+WindowDepth WindowDepthRange(const Context &context)
+{
+    const float maximum = context.surface.depthMaximum;
+    const GLfloat *range = context.state.transform.depthRange;
+    WindowDepth depth{range[0] * maximum, range[1] * maximum, 0.0f, 0.0f};
+    float low = std::min(depth.zNear, depth.zFar);
+    float high = std::max(depth.zNear, depth.zFar);
+    float margin = std::max(maximum * DEPTH_RANGE_MARGIN_SHARE, DEPTH_RANGE_MARGIN_UNITS);
+    if (high - low >= 2.0f * margin) {
+        depth.cullMinimum = low;
+        depth.cullMaximum = high;
+        return depth;
+    }
+    float middle = (low + high) / 2.0f;
+    float shift = std::clamp(middle, margin, maximum - margin) - middle;
+    depth.zNear += shift;
+    depth.zFar += shift;
+    depth.cullMinimum = std::max(low + shift - margin, 0.0f);
+    depth.cullMaximum = std::min(high + shift + margin, maximum);
+    return depth;
+}
+
 // A cglm matrix (columns) as the NV2A takes it (rows).
 void WriteTransposed(gpu::PushBuffer &push, uint32_t method, const mat4 &matrix)
 {
@@ -93,23 +148,32 @@ void WriteTransposed(gpu::PushBuffer &push, uint32_t method, const mat4 &matrix)
     push.Matrix4x4(method, &rows[0][0]);
 }
 
-// The depth buffer's control and the depth range as clip bounds, in the depth buffer's units. The viewport transform
-// itself is all in the composite matrix (WriteTransform), so the viewport offset and scale are neutral.
+// The depth buffer's control and the depth range as cull bounds, in the depth buffer's units (WindowDepthRange). The
+// viewport transform itself is all in the composite matrix (WriteTransform), so the viewport offset and scale are
+// neutral.
 void WriteViewport(const Context &context, gpu::PushBuffer &push)
 {
-    const TransformState &transform = context.state.transform;
-    float zNear = std::min(transform.depthRange[0], transform.depthRange[1]) * context.surface.depthMaximum;
-    float zFar = std::max(transform.depthRange[0], transform.depthRange[1]) * context.surface.depthMaximum;
+    WindowDepth depth = WindowDepthRange(context);
     // Stencil writes and perspective-correct texturing; fixed-point Z depth (not W), as GL has it; no YCbCr conversion
     // (the NV2A converts YUY2 and UYVY textures to RGB only when CONTROL0 asks). Depth compression stays on: it applies
     // only to depth buffers in tiles with compression tags (gpu::AllocateDepthBuffer).
     push.SetControl0(true, false, false, true, false)
         .Method(NV097_SET_ZMIN_MAX_CONTROL, 1)
         .Method(NV097_SET_COMPRESS_ZBUFFER_EN, 1)
-        .SetClipMin(zNear)
-        .SetClipMax(zFar)
+        .SetClipMin(depth.cullMinimum)
+        .SetClipMax(depth.cullMaximum)
         .SetViewportOffset(0.0f, 0.0f, 0.0f, 0.0f)
         .SetViewportScale(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+// The fixed function's transform mode, without its matrices. It runs in the privileged range, as the GPU's start leaves
+// it and SDL's renderer, shader::UseFixedFunction and nxdk_pgraph_tests send it. xemu ignores the range; the 1.6 drew
+// nothing while the user range was sent (2026-11-26; tests/gl_hw_probe tells the two apart).
+void WriteTransformMode(const Context &context, gpu::PushBuffer &push)
+{
+    push.SetTransformMode(gpu::TransformMode::FIXED, gpu::TransformRange::PRIVATE)
+        .SetSkinMode(gpu::SkinMode::OFF)
+        .SetNormalizationEnabled(context.state.transform.normalize || context.state.fixedFunction.rescaleNormal);
 }
 
 // Fixed function: the model-view matrix and its inverse (for lighting and texture generation), and the composite
@@ -125,7 +189,7 @@ void WriteTransform(Context &context, gpu::PushBuffer &push)
     glm_mat4_copy(const_cast<vec4 *>(transform.modelView.Top()), modelView);
     ViewportProjectionMemo &memo = context.viewportProjection;
     const mat4 &projection = transform.projection.Top();
-    if (!memo.known || std::memcmp(memo.viewport, viewport, sizeof(mat4)) != 0 || std::memcmp(memo.projection, projection, sizeof(mat4)) != 0) {
+    if (!memo.known || !SameWords(memo.viewport, viewport) || !SameWords(memo.projection, projection)) {
         glm_mat4_copy(viewport, memo.viewport);
         glm_mat4_copy(const_cast<vec4 *>(projection), memo.projection);
         glm_mat4_mul(viewport, memo.projection, memo.product);
@@ -136,12 +200,7 @@ void WriteTransform(Context &context, gpu::PushBuffer &push)
     mat4 inverse;
     glm_mat4_inv(modelView, inverse);
 
-    // Fixed function runs in the privileged range, as the GPU's start leaves it and SDL's renderer, shader::UseFixedFunction
-    // and nxdk_pgraph_tests send it. xemu ignores the range; the 1.6 drew nothing while the user range was sent
-    // (2026-11-26; tests/gl_hw_probe tells the two apart).
-    push.SetTransformMode(gpu::TransformMode::FIXED, gpu::TransformRange::PRIVATE)
-        .SetSkinMode(gpu::SkinMode::OFF)
-        .SetNormalizationEnabled(transform.normalize || context.state.fixedFunction.rescaleNormal);
+    WriteTransformMode(context, push);
     WriteTransposed(push, NV097_SET_MODEL_VIEW_MATRIX, modelView);
     // The inverse goes as it is: transposed twice, as the NV2A transforms normals with its transpose.
     push.SetInverseModelViewMatrix(0, &inverse[0][0]);
@@ -215,7 +274,7 @@ void WriteScissor(const Context &context, gpu::PushBuffer &push)
 uint32_t ChannelBits(GLfloat value, int bits)
 {
     float maximum = static_cast<float>((1u << bits) - 1);
-    return static_cast<uint32_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * maximum));
+    return static_cast<uint32_t>(RoundToInteger(std::clamp(value, 0.0f, 1.0f) * maximum));
 }
 
 // The clear colour in the surface's format.
@@ -235,7 +294,7 @@ uint32_t PackColor(uint32_t surfaceFormat, const GLfloat color[4])
 uint32_t PackDepthStencil(const Context &context, int stencil)
 {
     float maximum = context.surface.depthMaximum;
-    uint32_t depth = static_cast<uint32_t>(std::lround(std::clamp(context.state.depth.clearValue, 0.0f, 1.0f) * maximum));
+    uint32_t depth = static_cast<uint32_t>(RoundToInteger(std::clamp(context.state.depth.clearValue, 0.0f, 1.0f) * maximum));
     if (maximum <= static_cast<float>(0xFFFF))
         return depth;
     return (depth << 8) | (static_cast<uint32_t>(stencil) & 0xFF);
@@ -286,6 +345,156 @@ uint32_t ClearPlanes(const Context &context, GLbitfield mask)
     return planes;
 }
 
+// context.combiners for a draw: the set-up built before for this mode and these textures when nothing else changed
+// since (COMBINER_MODE alone), else the texture environments' stages (their result in spare 0), then the fixed function's final combiner
+// (fog, colour sum) and the clip planes' stages among those the textures leave free; NV_register_combiners replaces
+// both, and the constant eye vector goes with them (emit/emit_combiners.cpp).
+// The serial number of the register combiners' current wiring (CombinerWirings), found or given one when a wiring call
+// changed it.
+uint32_t CurrentCombinerWiring(Context &context)
+{
+    CombinerSetupCache &cache = context.combinerSetups;
+    if (cache.currentWiring != 0)
+        return cache.currentWiring;
+    if (cache.wirings == nullptr)
+        cache.wirings = std::make_unique<CombinerWirings>();
+    CombinerWirings &wirings = *cache.wirings;
+    const RegisterCombinerState &state = context.state.registerCombiners;
+    uint32_t hash = CombinerWiringHash(state);
+    for (const CombinerWirings::Entry &entry : wirings.entries) {
+        if (entry.serial != 0 && entry.hash == hash && SameCombinerWiring(*entry.state, state)) {
+            cache.currentWiring = entry.serial;
+            return entry.serial;
+        }
+    }
+    // A new wiring takes the oldest slot and a serial no kept set-up holds.
+    CombinerWirings::Entry &entry = wirings.entries[wirings.next];
+    wirings.next = (wirings.next + 1) % CombinerWirings::ENTRIES;
+    entry.serial = wirings.nextSerial;
+    wirings.nextSerial = wirings.nextSerial == UINT32_MAX ? 1 : wirings.nextSerial + 1;
+    entry.hash = hash;
+    if (entry.state == nullptr)
+        entry.state = std::make_unique<RegisterCombinerState>(state);
+    else
+        *entry.state = state;
+    cache.currentWiring = entry.serial;
+    return entry.serial;
+}
+
+// How the draw's combiner set-up came (BuildCombiners).
+struct CombinerSetupChoice {
+    // The set-up is the one the GPU holds: only its constants may need sending.
+    bool onGpu = false;
+    // The kept entry it is (its encoded words), -1 for a set-up that is not kept.
+    int entry = -1;
+    // A kept set-up taken again (false: built now).
+    bool replayed = false;
+};
+
+// Puts the set-up the draw needs in context.combiners: kept, or built and kept.
+CombinerSetupChoice BuildCombiners(Context &context)
+{
+    CombinerSetupCache &cache = context.combinerSetups;
+    // Another client drew, or the GL's own passes did (only ALL_DIRTY marks VERTEX_SETUP): the GPU's set-up is unknown.
+    if (context.IsDirty(Dirty::VERTEX_SETUP))
+        cache.appliedIndex = -1;
+    const TextureUnit *units = context.state.texture.units;
+    bool reusable = CombinerSetupReusable(context);
+    CombinerSetupCache::Key key;
+    if (reusable) {
+        key.generation = cache.generation;
+        key.mode = CombinerSetupMode(context);
+        for (int unit = 0; unit < TEXTURE_UNITS; unit++)
+            key.signatures[unit] = StageSignatureOf(context, unit);
+        for (int unit = 0; unit < TEXTURE_UNITS; unit++)
+            key.environmentHashes[unit] = units[unit].environmentHash;
+        key.wiring = context.state.registerCombiners.enabled ? CurrentCombinerWiring(context) : 0;
+        for (int index = 0; index < CombinerSetupCache::ENTRIES; index++) {
+            const CombinerSetupCache::Key &kept = cache.keys[index];
+            if (kept.generation != key.generation || kept.mode != key.mode || kept.wiring != key.wiring
+                || !SameWords(key.environmentHashes, kept.environmentHashes)
+                || !std::equal(std::begin(key.signatures), std::end(key.signatures), std::begin(kept.signatures)))
+                continue;
+            const CombinerSetupCache::Entry &entry = cache.entries[index];
+            bool sameEnvironments = true;
+            for (int unit = 0; unit < TEXTURE_UNITS && sameEnvironments; unit++)
+                sameEnvironments = entry.environments[unit] == units[unit].environment;
+            if (!sameEnvironments)
+                continue;
+            bool onGpu = index == cache.appliedIndex;
+            if (!onGpu)
+                context.combiners = entry.setup;
+            cache.appliedIndex = index;
+            NoteReusedCombinerSetup(context);
+            // The register combiners' constants change without COMBINERS (COMBINER_CONSTANTS).
+            static_cast<void>(ApplyRegisterCombinerConstants(context, context.combiners));
+            return CombinerSetupChoice{onGpu, index, true};
+        }
+    }
+    PrepareTextureCombiners(context);
+    PrepareFixedFunctionCombiners(context);
+    ApplyRegisterCombiners(context, context.combiners);
+    cache.appliedIndex = -1;
+    if (!reusable)
+        return CombinerSetupChoice{};
+    int index = cache.next;
+    cache.appliedIndex = index;
+    cache.next = (cache.next + 1) % CombinerSetupCache::ENTRIES;
+    cache.keys[index] = key;
+    CombinerSetupCache::Entry &entry = cache.entries[index];
+    entry.profileNumber = 0;
+    entry.profileEpoch = 0;
+    entry.profileValue = 0;
+    entry.profileStageCount = 0;
+    entry.profileAnalyzed = false;
+    for (int unit = 0; unit < TEXTURE_UNITS; unit++)
+        entry.environments[unit] = units[unit].environment;
+    entry.setup = context.combiners;
+    gpu::PushBuffer encoder(cache.encoded->words[index]);
+    context.combiners.Write(encoder);
+    cache.encoded->counts[index] = static_cast<uint16_t>(encoder.Cursor() - cache.encoded->words[index]);
+    return CombinerSetupChoice{false, index, false};
+}
+
+// The profiler's names for the dirty groups a draw sent (profile::DrawGroup bits).
+uint16_t DrawGroupsOf(uint64_t dirty)
+{
+    struct Mapping {
+        uint64_t groups;
+        profile::DrawGroup named;
+    };
+    auto bits = [](std::initializer_list<Dirty> groups) {
+        uint64_t mask = 0;
+        for (Dirty group : groups)
+            mask |= static_cast<uint64_t>(group);
+        return mask;
+    };
+    const Mapping mappings[] = {
+        {bits({Dirty::TRANSFORM, Dirty::FIXED_FUNCTION_MODE}), profile::DrawGroup::TRANSFORM},
+        {bits({Dirty::TEXTURE_MATRICES, Dirty::TEXTURE_GENERATION}), profile::DrawGroup::TEXTURE_MATRICES},
+        {bits({Dirty::LIGHTS}), profile::DrawGroup::LIGHTS},
+        {bits({Dirty::FOG}), profile::DrawGroup::FOG},
+        {bits({Dirty::TEXTURE_UNITS, Dirty::TEXTURE_BINDINGS}), profile::DrawGroup::TEXTURE_STAGES},
+        {bits({Dirty::COMBINERS, Dirty::COMBINER_MODE}), profile::DrawGroup::COMBINERS},
+        {bits({Dirty::COMBINER_CONSTANTS}), profile::DrawGroup::COMBINER_CONSTANTS},
+        {bits({Dirty::RASTER, Dirty::POINTS_AND_LINES, Dirty::STIPPLE}), profile::DrawGroup::RASTER},
+        {bits({Dirty::BLEND, Dirty::COLOR_MASK, Dirty::LOGIC_OPERATION, Dirty::ALPHA_TEST}), profile::DrawGroup::BLEND},
+        {bits({Dirty::DEPTH}), profile::DrawGroup::DEPTH},
+        {bits({Dirty::STENCIL}), profile::DrawGroup::STENCIL},
+        {bits({Dirty::SCISSOR, Dirty::CLIP_PLANES}), profile::DrawGroup::SCISSOR},
+        {bits({Dirty::VERTEX_PROGRAM}), profile::DrawGroup::VERTEX_PROGRAM},
+        {bits({Dirty::PROGRAM_CONSTANTS}), profile::DrawGroup::PROGRAM_CONSTANTS},
+        {bits({Dirty::VIEWPORT}), profile::DrawGroup::VIEWPORT},
+        {bits({Dirty::SURFACE, Dirty::VERTEX_SETUP, Dirty::PROGRAM_RESIDENCY}), profile::DrawGroup::OTHER},
+    };
+    uint16_t named = 0;
+    for (const Mapping &mapping : mappings) {
+        if ((dirty & mapping.groups) != 0)
+            named = static_cast<uint16_t>(named | (1u << static_cast<int>(mapping.named)));
+    }
+    return named;
+}
+
 }  // namespace
 
 void ViewportMatrix(const Context &context, mat4 viewport)
@@ -295,8 +504,9 @@ void ViewportMatrix(const Context &context, mat4 viewport)
     auto y = static_cast<float>(transform.viewport[1]);
     auto width = static_cast<float>(transform.viewport[2]);
     auto height = static_cast<float>(transform.viewport[3]);
-    float zNear = transform.depthRange[0] * context.surface.depthMaximum;
-    float zFar = transform.depthRange[1] * context.surface.depthMaximum;
+    WindowDepth depth = WindowDepthRange(context);
+    float zNear = depth.zNear;
+    float zFar = depth.zFar;
     glm_mat4_identity(viewport);
     viewport[0][0] = width / 2.0f;
     viewport[2][2] = (zFar - zNear) / 2.0f;
@@ -314,8 +524,54 @@ void ViewportMatrix(const Context &context, mat4 viewport)
 
 // --- Claiming the GPU and the dirty groups
 
+// Brings the what-if switches the draw being made sees up to date: the request from the profiler's epoch, and the
+// effective mask for this draw (a nonzero site limits the switches to the draws it made; internal passes see none).
+// Every change marks the state groups the switches affect dirty.
+void SyncWhatIf(Context &context)
+{
+    int epoch = profile::WhatIfEpoch();
+    if (epoch != static_cast<int>(context.whatIfEpoch)) {
+        context.whatIfEpoch = static_cast<uint32_t>(epoch);
+        context.whatIfMask = profile::WhatIfMask();
+        context.whatIfSite = profile::WhatIfSite();
+    }
+    uint32_t mask = context.whatIfMask;
+    if (context.whatIfSuspended != 0 || (context.whatIfSite != 0 && profile::detail::drawCallSite != context.whatIfSite))
+        mask = 0;
+    if (mask == context.whatIfAppliedMask)
+        return;
+    uint32_t changed = context.whatIfAppliedMask ^ mask;
+    context.whatIfAppliedMask = mask;
+    if ((changed & WHAT_IF_ONE_PIXEL_SCISSOR) != 0)
+        context.MarkDirty(Dirty::SCISSOR);
+    if ((changed & (WHAT_IF_TINY_TEXTURES | WHAT_IF_ANISOTROPY_OFF | WHAT_IF_NEAREST_FILTERING)) != 0)
+        context.MarkDirty(Dirty::TEXTURE_UNITS);
+    if ((changed & WHAT_IF_ONE_COMBINER_STAGE) != 0) {
+        InvalidateCombinerSetups(context);
+        context.MarkDirty(Dirty::COMBINERS);
+    }
+    if ((changed & WHAT_IF_DEPTH_CULLING_OFF) != 0)
+        context.MarkDirty(Dirty::STENCIL);
+    if ((changed & WHAT_IF_BLEND_OFF) != 0)
+        context.MarkDirty(Dirty::BLEND);
+}
+
+uint32_t WhatIfMaskOf(const Context &context)
+{
+    return context.whatIfSuspended != 0 ? 0 : context.whatIfAppliedMask;
+}
+
+bool WhatIfSkipsDraw(Context &context)
+{
+    SyncWhatIf(context);
+    return (context.whatIfAppliedMask & WHAT_IF_SKIP_DRAWS) != 0;
+}
+
 void ClaimGpu(Context &context)
 {
+    SyncWhatIf(context);
+    if (context.whatIfSuspended == 0)
+        RecordTargetForProfile(context);
     if (gpu::ClaimState(context.owner))
         context.dirty = ALL_DIRTY;
     ResolveFixedFunctionDependencies(context);
@@ -346,40 +602,102 @@ size_t DirtyStateWords(const Context &context)
     return words;
 }
 
-void WriteDirtyState(Context &context, gpu::PushBuffer &push)
+namespace {
+
+// WriteDirtyState's work, made twice: MEASURED adds the profiler's measure of the draw (DrawMeasure: the groups sent, and
+// the stages', combiners' and program's cycles). The plain one is the code draws run when nothing records: tests made
+// at run time in it cost 0.8 to 2.7 microseconds a draw on a 1.4 (tests/gl_draw_cost).
+template <bool MEASURED>
+void WriteDirtyGroups(Context &context, gpu::PushBuffer &push)
 {
+    DrawMeasure &measure = context.drawMeasure;
+    uint64_t lap = 0;
+    if constexpr (MEASURED) {
+        measure.groups |= DrawGroupsOf(context.dirty);
+        lap = __builtin_ia32_rdtsc();
+    }
+    auto addLap = [&lap](uint64_t &part) {
+        if constexpr (MEASURED) {
+            uint64_t now = __builtin_ia32_rdtsc();
+            part += now - lap;
+            lap = now;
+        }
+    };
     // Another client drew, or the GL's own passes did: the vertex setup is sent again in full.
     if (context.IsDirty(Dirty::VERTEX_SETUP))
         context.vertexSetup = VertexSetupCache{};
     if (context.IsDirty(Dirty::VIEWPORT))
         WriteViewport(context, push);
-    // A vertex program replaces the fixed-function transform (VertexProgramModeChanged marks it again when it ends).
-    if (context.IsDirty(Dirty::TRANSFORM) && !VertexProgramActive(context))
+    // A vertex program replaces the fixed-function transform: changes made meanwhile go when draws go back to it
+    // (VertexProgramModeChanged).
+    bool programActive = VertexProgramActive(context);
+    if (programActive && (context.IsDirty(Dirty::TRANSFORM) || context.IsDirty(Dirty::VIEWPORT)))
+        context.vertexProgram.transformChangedUnderProgram = true;
+    if (!programActive && context.IsDirty(Dirty::TRANSFORM))
         WriteTransform(context, push);
+    else if (!programActive && context.IsDirty(Dirty::FIXED_FUNCTION_MODE))
+        WriteTransformMode(context, push);
     if (context.IsDirty(Dirty::TEXTURE_MATRICES))
         WriteTextureMatrices(context, push);
     if (context.IsDirty(Dirty::TEXTURE_GENERATION))
         WriteTextureGeneration(context, push);
     if (context.IsDirty(Dirty::LIGHTS))
         WriteLighting(context, push);
+    else if (!programActive && context.IsDirty(Dirty::FIXED_FUNCTION_MODE))
+        WriteLightingSwitches(context, push);
     if (context.IsDirty(Dirty::FOG))
         WriteFog(context, push);
+    uint64_t ignored = 0;
+    addLap(ignored);
     if (context.IsDirty(Dirty::TEXTURE_UNITS))
         WriteTextureUnits(context, push);
     else if (context.IsDirty(Dirty::TEXTURE_BINDINGS))
         WriteReboundTextureStages(context, push);
-    if (context.IsDirty(Dirty::COMBINERS)) {
-        // The texture environments' stages (their result in spare 0), then the fixed function's final combiner (fog,
-        // colour sum) and the clip planes' stages among those the textures leave free.
-        PrepareTextureCombiners(context);
-        PrepareFixedFunctionCombiners(context);
-        // NV_register_combiners replaces both, and the constant eye vector goes with them (emit/emit_combiners.cpp).
-        ApplyRegisterCombiners(context, context.combiners);
-        context.combiners.Write(push);
+    addLap(measure.stages);
+    if ((WhatIfMaskOf(context) & WHAT_IF_ONE_COMBINER_STAGE) != 0) {
+        if (context.IsDirty(Dirty::COMBINERS) || context.IsDirty(Dirty::COMBINER_MODE)) {
+            shader::PixelSetup &setup = context.combiners;
+            setup = shader::PixelSetup{};
+            setup.stageCount = 1;
+            setup.constantsPerStage = true;
+            shader::CombinerStage &stage = setup.stages[0];
+            stage.rgb.a = shader::CombinerInput{shader::CombinerRegister::TEXTURE_0, false, shader::InputMapping::UNSIGNED_IDENTITY};
+            stage.rgb.b = shader::CombinerInput{shader::CombinerRegister::DIFFUSE, false, shader::InputMapping::UNSIGNED_IDENTITY};
+            stage.rgb.sumOutput = shader::CombinerRegister::SPARE_0;
+            stage.alpha.a = shader::CombinerInput{shader::CombinerRegister::TEXTURE_0, true, shader::InputMapping::UNSIGNED_IDENTITY};
+            stage.alpha.b = shader::CombinerInput{shader::CombinerRegister::DIFFUSE, true, shader::InputMapping::UNSIGNED_IDENTITY};
+            stage.alpha.sumOutput = shader::CombinerRegister::SPARE_0;
+            shader::FinalCombiner &last = setup.finalCombiner;
+            last.d = shader::CombinerInput{shader::CombinerRegister::SPARE_0, false, shader::InputMapping::UNSIGNED_IDENTITY};
+            last.g = shader::CombinerInput{shader::CombinerRegister::SPARE_0, true, shader::InputMapping::UNSIGNED_IDENTITY};
+            context.combinerSetups.appliedIndex = -1;
+            setup.Write(push);
+            WritePixelPipeline(context, push);
+        }
+    } else if (context.IsDirty(Dirty::COMBINERS) || context.IsDirty(Dirty::COMBINER_MODE)) {
+        CombinerSetupChoice choice = BuildCombiners(context);
+        CombinerSetupCache &setups = context.combinerSetups;
+        if (choice.onGpu)
+            setups.onGpuCount++;
+        else if (choice.entry >= 0 && choice.replayed)
+            setups.replayedCount++;
+        else
+            setups.builtCount++;
+        if (choice.onGpu) {
+            context.combiners.WriteConstants(push);
+        } else if (choice.entry >= 0) {
+            // The kept set-up's words, then its constants as they are now (the words hold them as they were kept).
+            const CombinerSetupWords &encoded = *context.combinerSetups.encoded;
+            push.Words(encoded.words[choice.entry], encoded.counts[choice.entry]);
+            context.combiners.WriteConstants(push);
+        } else {
+            context.combiners.Write(push);
+        }
         WritePixelPipeline(context, push);
     } else if (context.IsDirty(Dirty::COMBINER_CONSTANTS) && ApplyRegisterCombinerConstants(context, context.combiners)) {
         context.combiners.WriteConstants(push);
     }
+    addLap(measure.combiners);
     if (context.IsDirty(Dirty::CLIP_PLANES))
         WriteClipPlanes(context, push);
     if (context.IsDirty(Dirty::RASTER))
@@ -402,13 +720,25 @@ void WriteDirtyState(Context &context, gpu::PushBuffer &push)
         WriteLogicOperation(context, push);
     if (context.IsDirty(Dirty::SCISSOR))
         WriteScissor(context, push);
+    addLap(ignored);
     // The vertex program, after the fixed-function groups whose transform mode, viewport constants and
     // lighting switches it overrides.
     if (context.dirty != 0)
         WriteVertexProgram(context, push);
+    addLap(measure.program);
     // SURFACE is ClaimGpu's: it is clean here.
     context.dirty = 0;
     context.reboundStages = 0;
+}
+
+}  // namespace
+
+void WriteDirtyState(Context &context, gpu::PushBuffer &push)
+{
+    if (context.drawMeasure.on) [[unlikely]]
+        WriteDirtyGroups<true>(context, push);
+    else
+        WriteDirtyGroups<false>(context, push);
 }
 
 SurfaceRectangle ScissorRectangle(const Context &context)
@@ -428,6 +758,10 @@ SurfaceRectangle DrawClipRectangle(const Context &context)
     uint32_t bottom = std::min(scissor.y + scissor.height, viewport.y + viewport.height);
     if (right <= left || bottom <= top)
         return SurfaceRectangle{0, 0, 0, 0};
+    if ((WhatIfMaskOf(context) & WHAT_IF_ONE_PIXEL_SCISSOR) != 0) {
+        right = std::min(right, left + 1);
+        bottom = std::min(bottom, top + 1);
+    }
     return SurfaceRectangle{left, top, right - left, bottom - top};
 }
 
@@ -463,6 +797,14 @@ void Clear(Context &context, GLbitfield mask)
 {
     if (!IsSurfaceComplete(context))
         return;
+    // A title that clears depth with the depth test on counts on a depth buffer: a window made without one draws
+    // everything over what is nearer, which looks like a fault of the GPU.
+    bool windowWithoutDepth = context.surface.framebufferName == 0 && !context.surface.hasDepth;
+    if (windowWithoutDepth && (mask & GL_DEPTH_BUFFER_BIT) != 0 && context.state.depth.test && !context.warnedNoWindowDepth) {
+        context.warnedNoWindowDepth = true;
+        debug::output::Print("OpenGL: the depth test is on in a window made without a depth buffer (0 depth bits asked for): nothing hides what "
+                             "is behind it\n");
+    }
     if (context.surface.swizzled || context.surface.colorStandIn) {
         ClearByDrawing(context, mask);
         return;
@@ -471,8 +813,11 @@ void Clear(Context &context, GLbitfield mask)
     SurfaceRectangle rectangle = ScissorRectangle(context);
     if (planes == 0 || rectangle.width == 0 || rectangle.height == 0)
         return;
+    StencilContent *stencilContent = context.surface.hasStencil ? TargetStencilContent(context) : nullptr;
     int stencil = 0;
     planes = PlanDepthStencilClear(context, planes, rectangle, stencil);
+    if ((planes & gpu::CLEAR_DEPTH) != 0 && (planes & gpu::CLEAR_STENCIL) == 0 && stencilContent != nullptr && !stencilContent->uniform)
+        NoteDepthOnlyClearAfterStencil(context);
     ClaimGpu(context);
     MarkAttachmentsUsed(context);
     constexpr size_t CLEAR_WORDS = 10;

@@ -20,6 +20,7 @@ static_assert(sizeof(xodk_audio_voice) == sizeof(apu::Voice) && alignof(xodk_aud
 static_assert(sizeof(xodk_audio_format) == sizeof(apu::Format));
 static_assert(offsetof(xodk_audio_format, codec) == offsetof(apu::Format, codec));
 static_assert(offsetof(xodk_audio_format, type) == offsetof(apu::Format, type));
+static_assert(XODK_AUDIO_POOL_SPARE_VOICES == apu::POOL_SPARE_VOICES);
 static_assert(sizeof(xodk_audio_buffer) == sizeof(apu::Buffer));
 static_assert(sizeof(xodk_audio_envelope) == sizeof(apu::Envelope));
 static_assert(sizeof(xodk_audio_hrtf_filter) == sizeof(apu::HrtfFilter));
@@ -417,4 +418,21 @@ extern "C" uint32_t xodk_audio_count_busy_pool_voices(const xodk_audio_voice_poo
 extern "C" void xodk_audio_stop_pool_voices(xodk_audio_voice_pool *pool)
 {
     apu::StopPoolVoices(reinterpret_cast<apu::VoicePool *>(pool));
+}
+
+extern "C" xodk_audio_pool_sound xodk_audio_get_pool_sound(const xodk_audio_voice_pool *pool, uint32_t voice_number)
+{
+    apu::PoolSound sound = apu::GetPoolSound(reinterpret_cast<const apu::VoicePool *>(pool), voice_number);
+    return xodk_audio_pool_sound{sound.voice, sound.play};
+}
+
+extern "C" xodk_audio_voice *xodk_audio_get_pool_sound_voice(xodk_audio_voice_pool *pool, xodk_audio_pool_sound sound)
+{
+    return reinterpret_cast<xodk_audio_voice *>(apu::GetPoolSoundVoice(reinterpret_cast<apu::VoicePool *>(pool), apu::PoolSound{sound.voice, sound.play}));
+}
+
+extern "C" xodk_audio_result xodk_audio_set_pool_sound_gain_and_pan(xodk_audio_voice_pool *pool, xodk_audio_pool_sound sound, float gain, float pan)
+{
+    return static_cast<xodk_audio_result>(
+        apu::SetPoolSoundGainAndPan(reinterpret_cast<apu::VoicePool *>(pool), apu::PoolSound{sound.voice, sound.play}, gain, pan));
 }

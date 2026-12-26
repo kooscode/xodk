@@ -1,16 +1,19 @@
-# The network area: the nForce NIC driver, lwIP (unchanged, third_party/lwip) with
-# XODK's port of it (src/network/lwip_port), the sockets on it (src/network/sockets.cpp), the console's network settings and the
-# network's start; the standard socket functions (<sys/socket.h>, <netdb.h>, <winsock2.h>, ...; their headers in
-# src/network/include, staged into the SDK's include/stdlib) in src/network/socket_api. libxodk_network.a. lwIP's file
-# list is its own (third_party/lwip/src/Filelists.mk).
+# The network area: the nForce NIC driver, lwIP (unchanged, third_party/lwip) with XODK's port of it
+# (src/network/lwip_port), the sockets on it (src/network/sockets.cpp), what SDK code uses on the stack's own thread
+# (src/network/stack_thread.cpp), the console's network settings and the network's start; the standard socket functions
+# (<sys/socket.h>, <netdb.h>, <winsock2.h>, ...; their headers in src/network/include, staged into the SDK's
+# include/stdlib) in src/network/socket_api. libxodk_network.a. lwIP's file list is its own
+# (third_party/lwip/src/Filelists.mk).
 
 # Mbed TLS (make/mbedtls/mbedtls.mk) comes in with the crypto area (src/crypto/crypto.mk), included before this file.
 
 LWIPDIR := third_party/lwip/src
 include $(XODK)/$(LWIPDIR)/Filelists.mk
 
+# lwIP's inet6.c only defines in6addr_any, which XODK's <netinet/in.h> has its own of (socket_api/address_text.cpp): with
+# both in the library, a title that names it did not link.
 NETWORK_SOURCES := \
-    $(COREFILES) $(CORE4FILES) $(CORE6FILES) $(APIFILES) $(filter-out %/slipif.c,$(NETIFFILES)) \
+    $(COREFILES) $(CORE4FILES) $(filter-out %/inet6.c,$(CORE6FILES)) $(APIFILES) $(filter-out %/slipif.c,$(NETIFFILES)) \
     src/network/lwip_port/sys_arch.cpp \
     src/network/nic/nic.cpp \
     src/network/nic/shared_card.cpp \
@@ -18,7 +21,9 @@ NETWORK_SOURCES := \
     src/network/settings.cpp \
     src/network/network_setup.cpp \
     src/network/sockets.cpp \
+    src/network/stack_thread.cpp \
     src/network/socket_api/stack.cpp \
+    src/network/socket_api/transfer_errors.cpp \
     src/network/socket_api/socket_functions.cpp \
     src/network/socket_api/waiting.cpp \
     src/network/socket_api/name_lookup.cpp \
@@ -41,6 +46,8 @@ $(call xodk_objects,$(filter src/%,$(NETWORK_SOURCES))): EXTRA_FLAGS := -I$(XODK
 $(call xodk_objects,$(filter src/network/tls/%,$(NETWORK_SOURCES))): EXTRA_FLAGS += $(MBEDTLS_FLAGS)
 # lwIP's SO_LINGER code (LWIP_SO_LINGER) writes a comparison in double parentheses.
 $(call xodk_objects,$(filter $(LWIPDIR)/%,$(NETWORK_SOURCES))): EXTRA_CFLAGS := -Wno-parentheses-equality
+# The DHCP client's DNS servers go to network_setup.cpp, which keeps the title's own in place over a lease's renewal.
+$(call xodk_objects,$(LWIPDIR)/core/ipv4/dhcp.c): EXTRA_CFLAGS += -Ddns_setserver=xodk_network_set_dhcp_dns_server
 $(NETWORK_ARCHIVE): $(NETWORK_OBJECTS)
 XODK_ARCHIVES += $(NETWORK_ARCHIVE)
 

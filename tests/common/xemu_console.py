@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 XODK contributors
 """xemu as a console for the tests, one per run: a work folder of its own (OXOS's kernel, a copy of a disk with
-oxos_gdb, its ini and the launcher written onto it before the boot, the launcher as the disc), started by XODK's
-`xodk xemu start` offscreen on free ports. Many runs can go at once: nothing is shared but the base files.
+oxos_gdb, its ini, the launcher and the settings that make it the dashboard written onto it before the boot), started
+by XODK's `xodk xemu start` offscreen on free ports. Many runs can go at once: nothing is shared but the base files.
 
-    python3 -I tests/common/xemu_console.py prepare WORK [--bios B] [--debugger XOS] [--launcher-iso ISO]
+    python3 -I tests/common/xemu_console.py prepare WORK [--bios B] [--debugger XOS]
         [--launcher-xbe XBE] [--base-disk QCOW2] [--wait-in E:\\FOLDER] [--file LOCAL=X:\\PATH ...]
     python3 -I tests/common/xemu_console.py start WORK [--iso ISO --emulator-gdb] [--window]   (prints the status JSON)
     python3 -I tests/common/xemu_console.py stop WORK
@@ -30,7 +30,6 @@ DASH = XODK / "build" / "sdk" / "xodk" / "tools" / "xodk_dash" / "build"
 DEFAULTS = {
     "bios": OXOS / "build" / "kernel" / "release" / "bios.bin",
     "debugger": OXOS / "build" / "kernel" / "extensions" / "oxos_gdb" / "oxos_gdb.xos",
-    "launcher_iso": DASH / "XODK_Dash" / "XODK_Dash.iso",
     "launcher_xbe": DASH / "xbox" / "default.xbe",
     "base_disk": OXOS / "third_party" / "xemu_dashboard" / "xemu_dashboard.qcow2",
 }
@@ -40,19 +39,20 @@ sys.path.insert(0, str(TOOL.parent))
 import xodk  # noqa: E402  (XODK's own tool: the ini files it writes)
 
 
-def prepare(work, bios, debugger, launcher_iso, launcher_xbe, base_disk, wait_in=None, extra_files=()):
+def prepare(work, bios, debugger, launcher_xbe, base_disk, wait_in=None, extra_files=()):
     """The work folder as `xodk xemu setup` makes it, with the files written straight onto the disk copy."""
     work = pathlib.Path(work)
     work.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(bios, work / "bios.bin")
-    shutil.copyfile(launcher_iso, work / "launcher.iso")
     shutil.copyfile(base_disk, work / "hdd.qcow2")
     ini = xodk.DEBUGGER_INI.format(wait="yes" if wait_in else "no", title_filter=xodk.title_filter(wait_in) if wait_in else "")
     texts = pathlib.Path(tempfile.mkdtemp(prefix="files_", dir=work))
     (texts / "oxos_gdb.ini").write_text(ini)
     (texts / "oxos_extensions.ini").write_text(xodk.EXTENSION_SECTION)
+    (texts / "oxos_settings.ini").write_text(xodk.with_xemu_boot_settings(""))
     files = [f"{debugger}=C:\\OXOS\\extensions\\oxos_gdb.xos", f"{texts / 'oxos_gdb.ini'}=C:\\OXOS\\extensions\\oxos_gdb.ini",
-             f"{texts / 'oxos_extensions.ini'}=C:\\OXOS\\oxos_extensions.ini", f"{launcher_xbe}=C:\\OXOS\\apps\\xodk_dash.xbe",
+             f"{texts / 'oxos_extensions.ini'}=C:\\OXOS\\oxos_extensions.ini", f"{texts / 'oxos_settings.ini'}=C:\\OXOS\\oxos_settings.ini",
+             f"{launcher_xbe}=C:\\OXOS\\apps\\xodk_dash.xbe",
              f"{launcher_xbe}=C:\\OXOS\\apps\\oxos_ftp.xbe", *extra_files]
     code = ("import sys; sys.path[:0] = [sys.argv[1] + '/tests', sys.argv[1] + '/tools']; "
             "from xemu_screenshot import write_files; write_files(sys.argv[2], sys.argv[3:])")
@@ -98,7 +98,7 @@ def main():
     stop_parser.add_argument("work")
     arguments = parser.parse_args()
     if arguments.command == "prepare":
-        prepare(arguments.work, arguments.bios, arguments.debugger, arguments.launcher_iso, arguments.launcher_xbe, arguments.base_disk,
+        prepare(arguments.work, arguments.bios, arguments.debugger, arguments.launcher_xbe, arguments.base_disk,
                 arguments.wait_in, arguments.file)
     elif arguments.command == "start":
         print(json.dumps(start(arguments.work, arguments.iso, arguments.emulator_gdb, arguments.window)))

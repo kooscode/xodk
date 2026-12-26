@@ -30,6 +30,7 @@
 
 #include "media/video/picture_renderer.h"
 
+#include "graphics/gpu/viewport.h"
 #include "media/video/picture_operations.h"
 
 #include <algorithm>
@@ -308,6 +309,7 @@ void PictureRenderer::Draw(const PictureArea &source, const Rectangle &target, u
     program.Bind();
 
     constexpr uint32_t VERTEX_ATTRIBUTES = 16;
+    const gpu::WindowClipWords windowClip = gpu::WindowClipForTarget(targetWidth, targetHeight);
     gpu::PushBuffer push = gpu::BeginPush();
     conversion.Write(push);
     push.SetDepthTestEnabled(false)
@@ -318,7 +320,12 @@ void PictureRenderer::Draw(const PictureArea &source, const Rectangle &target, u
         .SetCullFaceEnabled(false)
         .SetFogEnabled(false)
         .SetColorMask(gpu::COLOR_MASK_RED | gpu::COLOR_MASK_GREEN | gpu::COLOR_MASK_BLUE | gpu::COLOR_MASK_ALPHA)
-        .SetControl0(true, false, true, true, false);
+        .SetControl0(true, false, true, true, false)
+        // The window clip covers the whole target: another client leaves its own, the screen's for OpenGL and the
+        // canvas, which would cut a texture larger than the screen (DrawFrameToTexture).
+        .Method(NV097_SET_WINDOW_CLIP_TYPE, 0)
+        .Method(NV097_SET_WINDOW_CLIP_HORIZONTAL, windowClip.horizontal)
+        .Method(NV097_SET_WINDOW_CLIP_VERTICAL, windowClip.vertical);
     // The vertices come inline: no vertex arrays.
     for (uint32_t attribute = 0; attribute < VERTEX_ATTRIBUTES; attribute++)
         push.SetVertexArrayFormat(static_cast<gpu::VertexAttribute>(attribute), gpu::VertexFormat::FLOAT, 0, 0);

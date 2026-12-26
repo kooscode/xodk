@@ -54,7 +54,8 @@ Result SetHrtfFilter(uint32_t index, const HrtfFilter &filter)
     if (index >= HRTF_ENTRIES)
         return Result::INVALID_PARAMETER;
     PioSection section;
-    WaitForPio(17);
+    if (!WaitForPio(17))
+        return Result::TIMED_OUT;
     WriteMethod(PIO_SET_CURRENT_HRTF_ENTRY, index);
     for (uint32_t word = 0; word < 15; word++) {
         uint32_t tap = word * 2;

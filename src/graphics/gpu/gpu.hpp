@@ -135,6 +135,11 @@ void ResolveFrame();
 // Ends the block at push's cursor and lets the GPU read it.
 void EndPush(const PushBuffer &push);
 
+// Ends the block at push's cursor and lets the GPU read it once 1024 words wait or the next EndPush, fence or wait
+// comes: each start of the GPU (a write-combining flush and a register write) cost about 2 microseconds a draw. For
+// blocks a title follows with more (OpenGL's draws); a frame's swap, fences and waits start the GPU on what is pending.
+void EndPushBatched(const PushBuffer &push);
+
 // What the push buffer has carried since Initialize: the words of every block, the blocks, and the time Reserve spent
 // waiting for the GPU to read far enough to make room (processor cycles, as RDTSC counts them; the processor runs at
 // 733 MHz). Waiting means the GPU is behind the processor: time spent there is the GPU's, not the processor's, even when
@@ -147,6 +152,13 @@ struct PushBufferStatistics {
 };
 
 [[nodiscard]] PushBufferStatistics GetPushBufferStatistics();
+
+// The push buffer ring's physical base address and size in bytes, its current put position and the start of the block
+// being written (byte offsets from the base): for the profiler's per-draw and per-frame positions.
+[[nodiscard]] uint32_t GetPushBufferBase();
+[[nodiscard]] uint32_t GetPushBufferSize();
+[[nodiscard]] uint32_t GetPushBufferOffset();
+[[nodiscard]] uint32_t GetPushBufferBlockOffset();
 
 // Sends the GPU back to the start of the push buffer and waits until it is there. Not needed (the push buffer is a
 // ring); it drains the push buffer, for titles written for a push buffer that is rewound each frame.
@@ -236,7 +248,14 @@ struct RenderTarget {
 // The back buffer as a RenderTarget (with the GPU's depth-stencil buffer, or none when it has none).
 [[nodiscard]] RenderTarget GetBackBufferTarget();
 
-// The viewport: pixels x to x + width, y to y + height, depth zNear to zFar (0 to 1).
+// The render target set last (SetRenderTarget, TargetBackBuffer, TargetExtraBuffer), and where the CPU reads memory the
+// GPU draws into: buffers in the GPU's tiled regions (the framebuffers) through their linear view, other memory as it is.
+// For tools (the profiler's pictures), after the GPU is idle: reading GPU memory in a frame stalls the CPU.
+[[nodiscard]] RenderTarget GetRenderTarget();
+[[nodiscard]] const void *GetCpuView(const void *memory);
+
+// The viewport: pixels x to x + width, y to y + height of the current render target (cut to its size, which may be larger
+// than the screen), depth zNear to zFar (0 to 1).
 void SetViewport(int x, int y, int width, int height, float zNear, float zFar);
 
 // Fills a rectangle of the target with color (A8R8G8B8; converted to the framebuffer's format).
@@ -252,8 +271,19 @@ void FillDepthStencil(uint32_t depthFormat, uint32_t depth, uint8_t stencil, uin
 
 // Queues the back buffer to be shown at the next vertical blank and targets the next back buffer; the GPU draws into it
 // once it has left the screen. Returns false when every back buffer is still queued: the title can draw more and try
-// again. With one colour buffer, waits for the next vertical blank and returns true.
+// again. With one colour buffer, waits for the next vertical blank and returns true. A frame it queues is a frame for
+// the profiler, so a title that draws through this API alone is profiled as it is.
 [[nodiscard]] bool FinishFrame();
+
+namespace detail {
+// FinishFrame for XODK's engines (OpenGL, the canvas, SDL's renderer, the video player), which end the profiler's frame
+// themselves once their swap's waits are over.
+[[nodiscard]] bool FinishEngineFrame();
+// The times the GPU was started on the push buffer since Initialize, for XODK's engines: a count that moved says the
+// GPU may be reading the vertex memory of draws written before, so an engine writes its next vertices on another page
+// (xemu 0.8.136 can miss a write to a vertex page it is copying; AllocateVertices in src/graphics/canvas/canvas.cpp).
+[[nodiscard]] uint32_t CountPushStarts();
+}  // namespace detail
 
 // Shows the GPU's front buffer (the default), the video output's own framebuffer (where the debug screen draws), or the
 // depth-stencil buffer (when there is one); each sets the display's pitch to the buffer's.
@@ -281,6 +311,10 @@ uint32_t WaitForVerticalBlank();
 // class's report object is set again: send NV097_SET_CONTEXT_DMA_REPORT with REPORT_HANDLE after NV097_GET_REPORT.
 inline constexpr uint32_t REPORT_SLOTS = 256;
 inline constexpr uint32_t REPORT_HANDLE = 18;
+// Slots from REPORT_SLOTS on, in the same report memory, that only the profiler's frame captures use (OpenGL's report
+// after each draw of a captured frame, <xodk/profile/profile.hpp>): a title's slots are 0 to REPORT_SLOTS - 1. 8,192
+// slots cover up to 8,191 draws of one captured frame; the report buffer is 16 bytes a slot (132 KB in all).
+inline constexpr uint32_t PROFILE_REPORT_SLOTS = 8192;
 
 // The offset of a report slot in the report memory the 3D engine writes to.
 [[nodiscard]] uint32_t ReportOffset(uint32_t slot);
@@ -337,6 +371,17 @@ struct SurfaceMemory {
 // with tags, for the bandwidth, since 16-bit depth is not culled.
 [[nodiscard]] SurfaceMemory AllocateDepthBuffer(uint32_t depthFormat, uint32_t width, uint32_t height);
 
+// What a buffer in GPU memory lies in: a tile region and its depth compression, or none (GetCpuView's tiles): for
+// tools that report the target's layout.
+struct BufferTile {
+    bool tiled = false;
+    uint8_t index = 0;       // the tile region, 0 to 7
+    bool depth = false;      // a depth buffer's tile
+    bool compressed = false;
+    uint32_t firstTag = 0;   // the first depth compression tag
+};
+[[nodiscard]] BufferTile DescribeBufferTile(const void *memory);
+
 // A colour buffer of colorFormat (NV097_SET_SURFACE_FORMAT_COLOR_LE_...), width x height pixels, in a colour tile while
 // colour tiles are on.
 [[nodiscard]] SurfaceMemory AllocateColorBuffer(uint32_t colorFormat, uint32_t width, uint32_t height);
@@ -361,6 +406,8 @@ struct MemoryStatistics {
     size_t largestFreeBlock;
     uint32_t allocationCount;
     uint32_t regionCount;
+    uint32_t freeBlockCount;
+    uint32_t freeBlockHistogram[8];  // free blocks by size, the bucket bounds of src/profile/memory_buckets.hpp
 };
 
 [[nodiscard]] MemoryStatistics GetMemoryStatistics();

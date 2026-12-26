@@ -331,6 +331,8 @@ std::string FormatArguments(const char *format, va_list arguments)
 
 void Start(const char *testName, int groupCount, Display display)
 {
+    // Which SDK the test was built with, for the run's log.
+    std::printf("%s: built with XODK %s\n", testName, xodk::GetVersion());
     shownOn = display;
     if (display != Display::SDL_RENDERER && video::GetMode().width == 0)
         static_cast<void>(video::SetMode(640, 480, 32, video::DEFAULT_REFRESH_HZ));

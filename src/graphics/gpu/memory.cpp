@@ -28,6 +28,9 @@
 #include <xodk/runtime/memory.hpp>
 #include <unordered_map>
 #include <vector>
+#include <xodk/debug/output.hpp>
+#include <xodk/profile/profile.hpp>
+#include "profile/memory_buckets.hpp"
 
 namespace xodk::graphics::gpu {
 
@@ -259,6 +262,21 @@ void CollectLocked(Heap &heap)
     heap.pending.resize(kept);
 }
 
+// Says on the debug output what an allocation that failed asked for and what there was: a level or a map that does not
+// load names the GPU heap's state and the system's free memory instead of failing quietly. It allocates nothing.
+void ReportOutOfMemory(const Heap &heap, size_t bytes, size_t alignment)
+{
+    size_t largest = heap.freeBySize.empty() ? 0 : std::prev(heap.freeBySize.end())->first;
+    size_t region = bytes > REGION_BYTES ? AlignUp(bytes, LARGE_REGION_GRANULE) : REGION_BYTES;
+    debug::output::Print("GPU: out of memory: %lu KB asked (aligned to %lu); the GPU heap has %lu KB in %lu regions, %lu KB used, %lu KB waiting for the "
+                         "GPU, its largest free block %lu KB; a new %lu KB region did not fit in the system's %lu KB free\n",
+                         static_cast<unsigned long>(bytes / 1024), static_cast<unsigned long>(alignment), static_cast<unsigned long>(heap.reservedBytes / 1024),
+                         static_cast<unsigned long>(heap.regions.size()), static_cast<unsigned long>(heap.usedBytes / 1024),
+                         static_cast<unsigned long>(heap.pendingBytes / 1024), static_cast<unsigned long>(largest / 1024),
+                         static_cast<unsigned long>(region / 1024), static_cast<unsigned long>(runtime::memory::GetAvailableMemoryBytes() / 1024));
+    profile::Mark("GPU memory ran out", static_cast<int64_t>(bytes));
+}
+
 // AllocateMemory's work under the lock: every allocation of bookkeeping first (any of them may throw std::bad_alloc, with
 // nothing changed), then the block, which allocates nothing.
 void *AllocateLocked(Heap &heap, size_t bytes, size_t alignment)
@@ -269,8 +287,10 @@ void *AllocateLocked(Heap &heap, size_t bytes, size_t alignment)
         heap.pending.reserve(std::max(heap.pending.capacity() * 2, FIRST_PENDING_CAPACITY));
     std::optional<Placement> placement = FindPlacement(heap, bytes, alignment);
     if (!placement) {
-        if (!AddRegion(heap, bytes, alignment))
+        if (!AddRegion(heap, bytes, alignment)) {
+            ReportOutOfMemory(heap, bytes, alignment);
             return nullptr;
+        }
         placement = FindPlacement(heap, bytes, alignment);
     }
     // The entry is the last step that may fail; a region just added stays, free, for the next allocation.
@@ -366,6 +386,11 @@ MemoryStatistics GetMemoryStatistics()
         statistics.largestFreeBlock = std::prev(heap.freeBySize.end())->first;
     statistics.allocationCount = static_cast<uint32_t>(heap.allocations.size());
     statistics.regionCount = static_cast<uint32_t>(heap.regions.size());
+    statistics.freeBlockCount = static_cast<uint32_t>(heap.freeBySize.size());
+    for (const auto &[bytes, address] : heap.freeBySize) {
+        static_cast<void>(address);
+        statistics.freeBlockHistogram[profile::detail::MemoryBucket(bytes)]++;
+    }
     return statistics;
 }
 

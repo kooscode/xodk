@@ -269,6 +269,9 @@ struct TextureLevel {
 // Where a texture's texels are in GPU memory.
 struct TextureStorage {
     uint8_t *memory = nullptr;
+    // The memory is the window's back buffer (texture/back_buffer_texture.cpp), not the texture's own: never freed with
+    // the texture and never written by an upload.
+    bool borrowed = false;
     size_t bytes = 0;
     Storage format = Storage::RGBA8;
     bool swizzled = true;
@@ -319,6 +322,68 @@ struct TextureObject {
     // When the GPU is done with the texels and with the palette.
     GpuUse use;
     GpuUse paletteUse;
+    // The code that last uploaded its base image (UploadCallSite's return address), for the profiler's resources.
+    uint32_t uploadSite = 0;
+    // IsComplete's last answer and everything it depended on: textureLevelGeneration (bumped by every image definition
+    // and storage change of any texture), the storage, the base and maximum levels, the minification filter and the
+    // target. Draws ask once per bound texture per state change, and the full check walks every mipmap level.
+    struct CompletenessMemo {
+        uint32_t generation = 0;
+        const uint8_t *memory = nullptr;
+        uint32_t levelCount = 0;
+        GLint baseLevel = 0;
+        GLint maxLevel = 0;
+        GLenum minFilter = 0;
+        GLenum target = 0;
+        bool complete = false;
+    };
+    mutable CompletenessMemo completeness;
+    // WriteStage's arguments for this texture (emit/emit_textures.cpp) and everything they are worked out from:
+    // textureLevelGeneration, the storage, the target sampled and the sampling parameters. A bind sends them again
+    // without working them out (0.74 ms a frame of the Quake3 port's CPU samples on a 1.6, 200 draws a frame).
+    struct StageInputs {
+        uint32_t generation = 0;
+        const uint8_t *memory = nullptr;
+        Storage format = Storage::RGBA8;
+        bool swizzled = false;
+        TextureTarget target = TextureTarget::TWO_D;
+        // parameterSerial as it was: the sampling parameters (filters, wrap modes, levels, level-of-detail clamps,
+        // anisotropy, border colour, depth compare, convolution) as one number, so a write compares six fields, not
+        // twenty (the comparison was the largest part of the texture stages in the Quake3 port's samples on a 1.6).
+        uint32_t parameters = 0;
+
+        bool operator==(const StageInputs &) const = default;
+    };
+    struct StageArguments {
+        uint32_t offset = 0;
+        bool cube = false;
+        uint32_t dimensions = 2;
+        gpu::TextureFormat format = gpu::TextureFormat::A8R8G8B8_SWIZZLED;
+        uint32_t levels = 1;
+        uint32_t logWidth = 0;
+        uint32_t logHeight = 0;
+        uint32_t logDepth = 0;
+        gpu::TextureAddress u = gpu::TextureAddress::WRAP;
+        gpu::TextureAddress v = gpu::TextureAddress::WRAP;
+        gpu::TextureAddress p = gpu::TextureAddress::WRAP;
+        uint32_t control0 = 0;
+        uint32_t pitch = 0;
+        gpu::TextureFilter minification = gpu::TextureFilter::LINEAR;
+        gpu::TextureFilter magnification = gpu::TextureFilter::LINEAR;
+        gpu::ConvolutionKernel kernel = gpu::ConvolutionKernel::GAUSSIAN_3;
+        SignedChannels signedChannels{};
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint32_t border = 0;
+    };
+    // Advanced by TextureParametersChanged whenever a sampling parameter is set (StageInputs::parameters).
+    uint32_t parameterSerial = 0;
+    struct StageMemo {
+        bool known = false;
+        StageInputs inputs;
+        StageArguments arguments;
+    };
+    mutable StageMemo stage;
 };
 
 // The texture target of a GL target name (GL_TEXTURE_2D, ...; the cube map's faces are GL_TEXTURE_CUBE_MAP), or empty.
@@ -331,12 +396,49 @@ struct TextureObject {
 // The texture bound to target on the active unit.
 [[nodiscard]] TextureObject &BoundTexture(Context &context, TextureTarget target);
 
+// The code that called the entry point uploading a texture image now (its return address; 0 outside one), kept with the
+// texture so that the profiler's resources say where each was made. Made first thing in each image entry point with
+// __builtin_return_address(0): the outermost one's caller counts (UploadCompressedImage calls glCompressedTexImage2D).
+extern uint32_t uploadCallSite;
+
+class UploadCallSite {
+public:
+    explicit UploadCallSite(const void *returnAddress)
+    {
+        if (uploadCallSite == 0) {
+            uploadCallSite = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(returnAddress));
+            owner = true;
+        }
+    }
+
+    ~UploadCallSite()
+    {
+        if (owner)
+            uploadCallSite = 0;
+    }
+
+    UploadCallSite(const UploadCallSite &) = delete;
+    UploadCallSite &operator=(const UploadCallSite &) = delete;
+
+private:
+    bool owner = false;
+};
+
 // --- Images (texture/images.cpp)
 
 // Whether texture can be sampled (GL 1.5 §3.8.10): its base level is defined, and (with a mipmap filter) every level
 // down to 1 x 1 or the maximum level matches; a cube map's faces are square and alike. Textures stored linearly sample
 // level 0 only and need only that.
 [[nodiscard]] bool IsComplete(const TextureObject &texture);
+
+// Bumped whenever any texture's images or storage change, which makes every texture's completeness memo stale
+// (TextureObject::CompletenessMemo); TextureImagesChanged bumps it.
+extern uint32_t textureLevelGeneration;
+
+inline void TextureImagesChanged()
+{
+    textureLevelGeneration++;
+}
 
 // The base format the environment sees of a complete texture.
 [[nodiscard]] BaseFormat BaseFormatOf(const TextureObject &texture);
@@ -426,6 +528,22 @@ void MarkTexturesDirty(Context &context);
 
 // What a texture stage samples for a draw: the unit's highest-priority enabled target, when its texture is complete (with
 // GL_TEXTURE_SHADER_NV on: the target of the unit's shader operation, when the stage is consistent).
+// A sampling parameter of texture changed (glTexParameter, or the GL's own textures set up): its kept stage settings are
+// worked out again at its next write (TextureObject::StageMemo).
+// --- The window's back buffer as a texture (texture/back_buffer_texture.cpp)
+
+// Each texture that is the window's back buffer (gl::UseBackBufferAsTexture) follows it to the next back buffer: called
+// by the swap once the next frame's buffer is the one drawn.
+void FollowBackBuffer(Context &context);
+
+// The texture is no longer the window's back buffer (it is deleted, or takes storage of its own).
+void ForgetBackBufferTexture(Context &context, const TextureObject &texture);
+
+inline void TextureParametersChanged(TextureObject &texture)
+{
+    texture.parameterSerial++;
+}
+
 struct StageTexture {
     TextureObject *texture;
     TextureTarget target;

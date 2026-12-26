@@ -140,6 +140,25 @@ void CheckSending()
     for (const SentFrame &frame : frames)
         Complete(frame.context);
 
+    // A debugger that completes nothing: once every frame is taken, a send gives up after the driver's wait and
+    // says so; the frames that were taken go out when the debugger is done with them.
+    for (uint8_t number = 40; number < 40 + TRANSMIT_FRAMES; number++)
+        SendPacket(number);
+    auto waitStart = std::chrono::steady_clock::now();
+    bool sentWhenFull = SendPacket(60);
+    long long waited = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - waitStart).count();
+    frames = TakeSentFrames();
+    Check(!sentWhenFull && waited >= nic::TRANSMIT_WAIT_MILLISECONDS - 50 && waited < 3 * nic::TRANSMIT_WAIT_MILLISECONDS &&
+              frames.size() == TRANSMIT_FRAMES,
+          "with every frame taken and none completed, a send fails after the driver's wait",
+          (sentWhenFull ? "sent" : "not sent") + std::string(" after ") + std::to_string(waited) + " ms, " + std::to_string(frames.size()) +
+              " frames with the debugger");
+    for (const SentFrame &frame : frames)
+        Complete(frame.context);
+    Check(SendPacket(61) && TakeSentFrames().size() == 1, "and a send goes out again once the debugger has completed them");
+    for (const SentFrame &frame : TakeSentFrames())
+        Complete(frame.context);
+
     // Completed from inside method 5: three times as many packets as frames go out without waiting for good.
     SetCompleteInside(true);
     bool allSent = true;

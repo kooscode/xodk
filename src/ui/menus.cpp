@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // Menus and navigation (ui.hpp): directions from the D-pad or the stick, the tabs' buttons, menus of large buttons, and
-// the launch animation (XODK Dash's: a flash, the line, a fade to black).
+// the launch animation (a flash, the line, a fade to black).
 
+#include "ui/theme_private.h"
 #include <xodk/ui/ui.hpp>
 
 #include <algorithm>
@@ -188,18 +189,20 @@ void DrawMenuOf(const Rect &area, const Words &items, const MenuState &menu, flo
     float y = area.y + std::max(0.0f, (area.h - height) / 2);
     // The theme's menu size (3 at 720p, 2 at 480p unless the theme says), smaller where the button is not tall enough;
     // DrawBoxButton makes a label smaller still where the button is too narrow for it.
+    // In the menu's own font where the theme has one, else as any box button.
     const Theme &theme = GetTheme();
+    RoleFontScope font(theme.ownMenuFont || theme.ownButtonFont, theme.ownMenuFont ? theme.menuFont : theme.buttonFont);
     float wanted = theme.menuTextScale > 0 ? theme.menuTextScale : graphics::canvas::GetOutputHeight() > 480 ? 3.0f : 2.0f;
     float scale = std::clamp((buttonHeight - 16) / GetTextHeight(), 1.0f, wanted);
     // One size for every label: the largest the widest label fits at (DrawBoxButton's room for a menu button).
-    float room = width - 16 - 36;
+    float room = width - 16 - (theme.hideMenuChevron ? 0 : 36);
     for (std::string_view item : items) {
         float itemWidth = MeasureText(item);
         if (itemWidth > 0)
             scale = std::max(1.0f, std::min(scale, room / itemWidth));
     }
     for (int index = 0; index < static_cast<int>(items.size()); index++) {
-        DrawBoxButton(Rect{x, y, width, buttonHeight}, items[static_cast<size_t>(index)], index == menu.selected, BoxButtonOptions{scale, true});
+        DrawBoxButtonInThemeFont(Rect{x, y, width, buttonHeight}, items[static_cast<size_t>(index)], index == menu.selected, BoxButtonOptions{scale, true});
         y += buttonHeight + gap;
     }
 }
@@ -235,17 +238,19 @@ void PlayLaunch(const std::string &text, const std::string &detail, const DrawBe
         if (behind)
             behind();
         Rect screen = GetScreenArea();
-        FillDown(screen, FadeColour(theme.accentPale, std::max(0.0f, 0.6f - since * 3)), FadeColour(theme.accent, std::max(0.0f, 0.4f - since * 2)),
-                 Blend::ADD);
+        Colour flash = FadeColour(theme.accentPale, std::max(0.0f, 0.6f - since * 3));
+        FillDown(screen, flash, ShadeTo(flash, FadeColour(theme.accent, std::max(0.0f, 0.4f - since * 2))), Blend::ADD);
         float dark = SmoothStep(since / seconds);
         FillDown(screen, MakeColour(0, dark), MakeColour(0, dark));
         float scale = MeasureText(text, 2) > screen.w - 40 ? 1.0f : 2.0f;
         float shown = SmoothStep(since / 0.2f);
-        DrawShadowedText((screen.w - MeasureText(text, scale)) / 2, screen.h / 2 - 8, text, FadeColour(theme.accentLight, shown), scale);
+        // The text starts where a line at scale 2 centred on the screen starts, in any font.
+        float textY = screen.h / 2 - GetTextHeight(2) / 2;
+        DrawProminentText((screen.w - MeasureText(text, scale)) / 2, textY, text, FadeColour(theme.accentLight, shown), scale);
         // The detail under it, wrapped, as long as the text stands.
-        float y = screen.h / 2 - 8 + GetTextHeight(scale) + 10;
+        float y = textY + GetTextHeight(scale) + 10;
         for (const std::string &line : detailLines) {
-            DrawShadowedText((screen.w - MeasureText(line)) / 2, y, line, FadeColour(theme.dimText, shown));
+            DrawProminentText((screen.w - MeasureText(line)) / 2, y, line, FadeColour(theme.dimText, shown));
             y += GetTextHeight() + 4;
         }
         EndFrame();

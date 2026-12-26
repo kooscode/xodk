@@ -3,7 +3,9 @@
 
 // memcpy, memmove and memset for the Pentium III: x86 string instructions, measured on the debug kit and in xemu
 // (2026-11-21: 2.2-37x faster than byte loops, never slower in xemu). They replace picolibc's versions, whose 32-bit
-// x86 memcpy aligns the destination only to 4 bytes (2.4x slower for 4 KB copies with both pointers at +1).
+// x86 memcpy aligns the destination only to 4 bytes (2.4x slower for 4 KB copies with both pointers at +1). memcmp
+// compares four bytes at a time where picolibc's compares one byte (the OpenGL engine's comparisons of 16 to 64 bytes
+// were 1.6% of the Quake3 port's CPU samples on a 1.6).
 //
 // Built with -fno-builtin (src/runtime/runtime.mk), so the compiler does not turn their byte loops back into calls to
 // themselves.
@@ -95,4 +97,32 @@ extern "C" void *memset(void *destination, int value, size_t length)
     while (tail-- != 0)
         *to++ = byte;
     return destination;
+}
+
+// --- Comparing
+
+// Four bytes at a time; the first word that differs is compared byte-swapped, so that its first differing byte (the
+// lowest address on this little-endian processor) decides, as unsigned bytes do in C's memcmp.
+extern "C" int memcmp(const void *first, const void *second, size_t length)
+{
+    auto *left = static_cast<const unsigned char *>(first);
+    auto *right = static_cast<const unsigned char *>(second);
+    while (length >= 4) {
+        uint32_t leftWord;
+        uint32_t rightWord;
+        __builtin_memcpy(&leftWord, left, 4);
+        __builtin_memcpy(&rightWord, right, 4);
+        if (leftWord != rightWord)
+            return __builtin_bswap32(leftWord) < __builtin_bswap32(rightWord) ? -1 : 1;
+        left += 4;
+        right += 4;
+        length -= 4;
+    }
+    while (length-- != 0) {
+        if (*left != *right)
+            return *left < *right ? -1 : 1;
+        left++;
+        right++;
+    }
+    return 0;
 }

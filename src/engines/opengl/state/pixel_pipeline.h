@@ -9,9 +9,12 @@
 
 #pragma once
 
+#include "engines/opengl/state/same_words.h"
 #include <GL/gl.h>
 #include <GL/glext.h>
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <xodk/graphics/gpu.hpp>
 
 namespace xodk::graphics::gl {
@@ -28,6 +31,8 @@ struct CombinerVariableState {
     GLenum input;
     GLenum mapping;
     GLenum componentUsage;
+
+    bool operator==(const CombinerVariableState &) const = default;
 };
 
 // The RGB or alpha portion of a general combiner (table NV_register_combiners.5, the outputs' initial values).
@@ -41,6 +46,8 @@ struct CombinerPortionState {
     bool abDotProduct = false;
     bool cdDotProduct = false;
     bool muxSum = false;
+
+    bool operator==(const CombinerPortionState &) const = default;
 };
 
 // A portion's initial inputs: A the primary colour, B one (zero inverted), C and D zero, in the portion's component
@@ -83,6 +90,53 @@ struct RegisterCombinerState {
         {GL_SPARE0_NV, GL_UNSIGNED_IDENTITY_NV, GL_ALPHA},
     };
 };
+
+// Whether two register combiner states wire the same set-up: everything but the enable, the constant colours (a kept
+// set-up takes them as they are) and the stages past the stage count (the set-up writes them off).
+[[nodiscard]] inline bool SameCombinerWiring(const RegisterCombinerState &first, const RegisterCombinerState &second)
+{
+    if (first.perStageConstants != second.perStageConstants || first.generalCombinerCount != second.generalCombinerCount
+        || first.colorSumClamp != second.colorSumClamp)
+        return false;
+    int stages = std::clamp(first.generalCombinerCount, 1, GENERAL_COMBINERS);
+    for (int stage = 0; stage < stages; stage++) {
+        if (!(first.stages[stage].rgb == second.stages[stage].rgb) || !(first.stages[stage].alpha == second.stages[stage].alpha))
+            return false;
+    }
+    return SameWords(first.finalVariables, second.finalVariables);
+}
+
+// A hash of what SameCombinerWiring compares, so a lookup compares in full only the wiring whose hash matches.
+[[nodiscard]] inline uint32_t CombinerWiringHash(const RegisterCombinerState &state)
+{
+    uint32_t hash = 2166136261u;
+    auto mix = [&hash](uint32_t word) {
+        hash = (hash ^ word) * 16777619u;
+    };
+    auto mixVariable = [&mix](const CombinerVariableState &variable) {
+        mix(variable.input);
+        mix(variable.mapping);
+        mix(variable.componentUsage);
+    };
+    auto mixPortion = [&mix, &mixVariable](const CombinerPortionState &portion) {
+        for (const CombinerVariableState &variable : portion.variables)
+            mixVariable(variable);
+        mix(portion.abOutput);
+        mix(portion.cdOutput);
+        mix(portion.sumOutput);
+        mix(portion.scale ^ (portion.bias << 1));
+        mix((portion.abDotProduct ? 1u : 0u) | (portion.cdDotProduct ? 2u : 0u) | (portion.muxSum ? 4u : 0u));
+    };
+    mix(static_cast<uint32_t>(state.generalCombinerCount) | (state.perStageConstants ? 0x100u : 0u) | (state.colorSumClamp ? 0x200u : 0u));
+    int stages = std::clamp(state.generalCombinerCount, 1, GENERAL_COMBINERS);
+    for (int stage = 0; stage < stages; stage++) {
+        mixPortion(state.stages[stage].rgb);
+        mixPortion(state.stages[stage].alpha);
+    }
+    for (const CombinerVariableState &variable : state.finalVariables)
+        mixVariable(variable);
+    return hash;
+}
 
 // --- NV_texture_shader and NV_texture_shader2
 

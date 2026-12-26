@@ -12,6 +12,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <xodk/profile/profile.hpp>
 #include "runtime/kernel/kernel.h"
 #include <windows.h>
 
@@ -159,7 +160,7 @@ bool FindNewPosition(HANDLE file, LARGE_INTEGER distance, DWORD method, LARGE_IN
     return true;
 }
 
-bool SetPosition(HANDLE file, LARGE_INTEGER position)
+bool SetPositionUnrecorded(HANDLE file, LARGE_INTEGER position)
 {
     FILE_POSITION_INFORMATION information;
     information.CurrentByteOffset = position;
@@ -172,14 +173,57 @@ bool SetPosition(HANDLE file, LARGE_INTEGER position)
     return true;
 }
 
+// The file's current position after a call, for the profiler (-1 when it cannot be read).
+int64_t CurrentPosition(HANDLE file)
+{
+    FILE_POSITION_INFORMATION information;
+    IO_STATUS_BLOCK ioStatus;
+    NTSTATUS status = NtQueryInformationFile(file, &ioStatus, &information, sizeof(information), FilePositionInformation);
+    return NT_SUCCESS(status) ? information.CurrentByteOffset.QuadPart : -1;
+}
+
+// Moves the file's position, recorded as a seek while the profiler records.
+bool SetPosition(HANDLE file, LARGE_INTEGER position)
+{
+    if (!xodk::profile::RecordsFiles()) [[likely]]
+        return SetPositionUnrecorded(file, position);
+    const char *path = xodk::profile::PathOf(file);
+    xodk::profile::BeginFile(xodk::profile::FileOperation::SEEK, path);
+    bool moved = SetPositionUnrecorded(file, position);
+    xodk::profile::EndFile(xodk::profile::FileOperation::SEEK, path, moved ? position.QuadPart : -1);
+    if (moved)
+        xodk::profile::RecordFileOffset(xodk::profile::FileOperation::SEEK, path, position.QuadPart);
+    return moved;
+}
+
+// Reads or writes, recorded while the profiler records: the bytes moved, or -1 when the call failed or goes on
+// overlapped.
+BOOL TransferRecorded(Direction direction, HANDLE file, void *buffer, DWORD size, LPDWORD transferred, LPOVERLAPPED overlapped)
+{
+    if (!xodk::profile::RecordsFiles()) [[likely]]
+        return TransferFile(direction, file, buffer, size, transferred, overlapped);
+    auto operation = direction == Direction::READ ? xodk::profile::FileOperation::READ : xodk::profile::FileOperation::WRITE;
+    const char *path = xodk::profile::PathOf(file);
+    xodk::profile::BeginFile(operation, path);
+    BOOL done = TransferFile(direction, file, buffer, size, transferred, overlapped);
+    xodk::profile::EndFile(operation, path, done && transferred != nullptr ? static_cast<int64_t>(*transferred) : -1);
+    if (done && transferred != nullptr) {
+        int64_t position = overlapped == nullptr ? CurrentPosition(file) : -1;
+        if (position >= 0)
+            xodk::profile::RecordFileOffset(operation, path, position);
+    }
+    return done;
+}
+
 }  // namespace
 
 // --- Opening
 
 // Template files (extended attributes) do not exist on the console. Without FILE_FLAG_POSIX_SEMANTICS names are not
 // case-sensitive. Like Windows, CREATE_ALWAYS and OPEN_ALWAYS leave ERROR_ALREADY_EXISTS when the file was there.
-extern "C" HANDLE CreateFileA(LPCSTR path, DWORD access, DWORD shareMode, LPSECURITY_ATTRIBUTES, DWORD disposition, DWORD flagsAndAttributes,
-                              HANDLE templateFile)
+namespace {
+
+HANDLE OpenFile(LPCSTR path, DWORD access, DWORD shareMode, DWORD disposition, DWORD flagsAndAttributes, HANDLE templateFile)
 {
     assert(templateFile == nullptr);
     if (path == nullptr || path[0] == '\0') {
@@ -224,6 +268,28 @@ extern "C" HANDLE CreateFileA(LPCSTR path, DWORD access, DWORD shareMode, LPSECU
     return handle;
 }
 
+}  // namespace
+
+extern "C" HANDLE CreateFileA(LPCSTR path, DWORD access, DWORD shareMode, LPSECURITY_ATTRIBUTES, DWORD disposition, DWORD flagsAndAttributes,
+                              HANDLE templateFile)
+{
+    // While the profiler records, the open is recorded and the handle remembered with its path for its reads.
+    const char *kept = xodk::profile::RecordsFiles() ? xodk::profile::KeepPath(path) : nullptr;
+    if (kept == nullptr) [[likely]]
+        return OpenFile(path, access, shareMode, disposition, flagsAndAttributes, templateFile);
+    xodk::profile::BeginFile(xodk::profile::FileOperation::OPEN, kept);
+    HANDLE handle = OpenFile(path, access, shareMode, disposition, flagsAndAttributes, templateFile);
+    DWORD error = GetLastError();
+    xodk::profile::EndFile(xodk::profile::FileOperation::OPEN, kept, handle == INVALID_HANDLE_VALUE ? -1 : 0);
+    if (handle != INVALID_HANDLE_VALUE) {
+        xodk::profile::RememberFile(handle, kept);
+        xodk::profile::RecordFileOffset(xodk::profile::FileOperation::OPEN, kept, 0);
+    }
+    // The profiler's calls leave the open's last error as it was.
+    SetLastError(error);
+    return handle;
+}
+
 // --- Reading and writing
 
 namespace {
@@ -252,12 +318,12 @@ bool WriteZeros(HANDLE file, LARGE_INTEGER start, LARGE_INTEGER end)
 
 extern "C" BOOL ReadFile(HANDLE file, LPVOID buffer, DWORD size, LPDWORD bytesRead, LPOVERLAPPED overlapped)
 {
-    return TransferFile(Direction::READ, file, buffer, size, bytesRead, overlapped);
+    return TransferRecorded(Direction::READ, file, buffer, size, bytesRead, overlapped);
 }
 
 extern "C" BOOL WriteFile(HANDLE file, LPCVOID buffer, DWORD size, LPDWORD bytesWritten, LPOVERLAPPED overlapped)
 {
-    return TransferFile(Direction::WRITE, file, const_cast<LPVOID>(buffer), size, bytesWritten, overlapped);
+    return TransferRecorded(Direction::WRITE, file, const_cast<LPVOID>(buffer), size, bytesWritten, overlapped);
 }
 
 // Ends the file at its current position, releasing the clusters after it. A file made longer reads zeros in its new

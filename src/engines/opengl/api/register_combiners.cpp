@@ -142,17 +142,23 @@ void SetParameter(GLenum name, const GLfloat *values)
             RecordError(*context, GL_INVALID_VALUE);
             return;
         }
+        if (combiners.generalCombinerCount == count)
+            return;
         combiners.generalCombinerCount = count;
         break;
     }
-    case GL_COLOR_SUM_CLAMP_NV:
-        combiners.colorSumClamp = values[0] != 0.0f;
+    case GL_COLOR_SUM_CLAMP_NV: {
+        bool clamp = values[0] != 0.0f;
+        if (combiners.colorSumClamp == clamp)
+            return;
+        combiners.colorSumClamp = clamp;
         break;
+    }
     default:
         RecordError(*context, GL_INVALID_ENUM);
         return;
     }
-    context->MarkDirty(Dirty::COMBINERS);
+    CombinerWiringChanged(*context);
 }
 
 bool IsColorParameter(GLenum name)
@@ -180,8 +186,12 @@ void SetInput(GLenum stageName, GLenum portionName, GLenum variableName, GLenum 
         RecordError(*context, GL_INVALID_OPERATION);
         return;
     }
-    portion->variables[variable] = CombinerVariableState{input, mapping, usage};
-    context->MarkDirty(Dirty::COMBINERS);
+    CombinerVariableState wired{input, mapping, usage};
+    // Titles send whole set-ups again, most of them unchanged.
+    if (portion->variables[variable] == wired)
+        return;
+    portion->variables[variable] = wired;
+    CombinerWiringChanged(*context);
 }
 
 bool IsScale(GLenum scale)
@@ -216,15 +226,19 @@ void SetOutput(GLenum stageName, GLenum portionName, GLenum abOutput, GLenum cdO
         RecordError(*context, GL_INVALID_OPERATION);
         return;
     }
-    portion->abOutput = abOutput;
-    portion->cdOutput = cdOutput;
-    portion->sumOutput = sumOutput;
-    portion->scale = scale;
-    portion->bias = bias;
-    portion->abDotProduct = abDotProduct != GL_FALSE;
-    portion->cdDotProduct = cdDotProduct != GL_FALSE;
-    portion->muxSum = muxSum != GL_FALSE;
-    context->MarkDirty(Dirty::COMBINERS);
+    CombinerPortionState wired = *portion;
+    wired.abOutput = abOutput;
+    wired.cdOutput = cdOutput;
+    wired.sumOutput = sumOutput;
+    wired.scale = scale;
+    wired.bias = bias;
+    wired.abDotProduct = abDotProduct != GL_FALSE;
+    wired.cdDotProduct = cdDotProduct != GL_FALSE;
+    wired.muxSum = muxSum != GL_FALSE;
+    if (*portion == wired)
+        return;
+    *portion = wired;
+    CombinerWiringChanged(*context);
 }
 
 void SetFinalInput(GLenum variableName, GLenum input, GLenum mapping, GLenum usage)
@@ -247,8 +261,12 @@ void SetFinalInput(GLenum variableName, GLenum input, GLenum mapping, GLenum usa
         RecordError(*context, GL_INVALID_OPERATION);
         return;
     }
-    context->state.registerCombiners.finalVariables[variable] = CombinerVariableState{input, mapping, usage};
-    context->MarkDirty(Dirty::COMBINERS);
+    CombinerVariableState wired{input, mapping, usage};
+    CombinerVariableState &kept = context->state.registerCombiners.finalVariables[variable];
+    if (kept == wired)
+        return;
+    kept = wired;
+    CombinerWiringChanged(*context);
 }
 
 // --- Queries
@@ -343,14 +361,19 @@ bool SetPixelPipelineCapability(Context &context, GLenum capability, bool enable
 {
     switch (capability) {
     case GL_REGISTER_COMBINERS_NV:
+        if (context.state.registerCombiners.enabled == enabled)
+            return true;
         context.state.registerCombiners.enabled = enabled;
-        context.MarkDirty(Dirty::COMBINERS);
-        // The secondary colour register (emit/fixed_function.cpp).
-        context.MarkDirty(Dirty::LIGHTS);
+        context.MarkDirty(Dirty::COMBINER_MODE);
+        // The fixed function's specular switch, which passes the secondary colour register (emit/fixed_function.cpp,
+        // WriteLightingSwitches); a vertex program passes it always. Not the lights themselves.
+        context.MarkDirty(Dirty::FIXED_FUNCTION_MODE);
         return true;
     case GL_PER_STAGE_CONSTANTS_NV:
+        if (context.state.registerCombiners.perStageConstants == enabled)
+            return true;
         context.state.registerCombiners.perStageConstants = enabled;
-        context.MarkDirty(Dirty::COMBINERS);
+        CombinerWiringChanged(context);
         return true;
     case GL_TEXTURE_SHADER_NV:
         context.state.textureShaders.enabled = enabled;

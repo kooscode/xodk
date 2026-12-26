@@ -94,6 +94,7 @@ void DrawPixelsNow(Context &context, GLsizei width, GLsizei height, GLenum forma
     texture.magFilter = GL_NEAREST;
     texture.wrapS = GL_CLAMP_TO_EDGE;
     texture.wrapT = GL_CLAMP_TO_EDGE;
+    TextureParametersChanged(texture);
     ImageSpecification image{0, 0, GL_RGBA8, *internal, width, height, 1, 0};
     if (!DefineImage(context, texture, image))
         return;
@@ -135,7 +136,7 @@ void DrawPixelsNow(Context &context, GLsizei width, GLsizei height, GLenum forma
                   1.0f - 2.0f * raster.position[2],
                   {{0.0f, 0.0f}, {texelsWide, 0.0f}, {texelsWide, texelsHigh}, {0.0f, texelsHigh}},
                   true};
-    DrawPassQuad(context, setUp, quad);
+    DrawPassQuad(context, "OpenGL: glDrawPixels", setUp, quad);
 }
 
 }  // namespace

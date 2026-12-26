@@ -42,6 +42,7 @@
 #include <xodk/debug/output.hpp>
 #include <xodk/graphics/gpu.hpp>
 #include <xodk/graphics/video.hpp>
+#include <xodk/profile/profile.hpp>
 #include <thread>
 #include <vector>
 
@@ -200,6 +201,7 @@ PictureRenderer &GetRenderer(Video &video)
 
 bool NextFrame(Video &video, Frame *frame)
 {
+    XODK_PROFILE_SCOPE("video: decode picture");
     bool decoded = false;
     try {
         decoded = video.decoder->Decode(frame, nullptr);
@@ -330,6 +332,7 @@ double GetSoundSeconds(Video &video)
 
 bool DrawFrame(Video &video, const Frame &frame, const Rectangle &target)
 {
+    XODK_PROFILE_SCOPE("video: draw picture");
     if (!video.renderer.Upload(frame, -1))
         return false;
     PictureArea source{0.0f, 0.0f, static_cast<float>(frame.width), static_cast<float>(frame.height)};
@@ -533,6 +536,7 @@ double Playback::TakeReadingMilliseconds()
 
 bool Playback::DecodePicture(Frame *frame, int *storage)
 {
+    XODK_PROFILE_SCOPE("video: decode picture");
     static_cast<void>(TakeReadingMilliseconds());
     auto started = Clock::now();
     bool decoded = false;
@@ -592,6 +596,7 @@ void Playback::FeedSound()
 {
     if (!withSound)
         return;
+    XODK_PROFILE_SCOPE("video: sound");
     static_cast<void>(TakeReadingMilliseconds());
     auto started = Clock::now();
     track.Feed();
@@ -619,7 +624,7 @@ void Playback::ShowBlack()
     for (int buffer = 0; buffer < gpu::GetFramebufferCount(); buffer++) {
         gpu::Fill(0, 0, static_cast<int>(screenWidth), static_cast<int>(screenHeight), 0xFF000000);
         auto waited = Clock::now();
-        while (!gpu::FinishFrame() && SecondsBetween(waited, Clock::now()) < BACK_BUFFER_TIMEOUT_SECONDS)
+        while (!gpu::detail::FinishEngineFrame() && SecondsBetween(waited, Clock::now()) < BACK_BUFFER_TIMEOUT_SECONDS)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
@@ -806,8 +811,11 @@ bool Playback::SeekTo(Frame *frame, int *storage)
 PlayResult Playback::ShowPicture(const Frame &frame, int storage, const PictureArea &source, const Rectangle &target, double due)
 {
     auto uploadStarted = Clock::now();
-    if (!video.renderer.Upload(frame, storage))
+    profile::BeginScope("video: draw picture");
+    if (!video.renderer.Upload(frame, storage)) {
+        profile::EndScope("video: draw picture");
         return PlayResult::OUT_OF_MEMORY;
+    }
     double uploaded = MillisecondsSince(uploadStarted);
     totals.upload += uploaded;
     interval.upload += uploaded;
@@ -817,15 +825,20 @@ PlayResult Playback::ShowPicture(const Frame &frame, int storage, const PictureA
     auto drawStarted = Clock::now();
     FillAround(target, screenWidth, screenHeight);
     video.renderer.Draw(source, target, screenWidth, screenHeight);
+    profile::EndScope("video: draw picture");
     double drawn = MillisecondsSince(drawStarted);
     if (!WaitUntil(due - screenRefresh / 2.0))
         return PlayResult::STOPPED;
     auto queueStarted = Clock::now();
     bool queued = false;
-    while (!(queued = gpu::FinishFrame()) && SecondsBetween(queueStarted, Clock::now()) < BACK_BUFFER_TIMEOUT_SECONDS) {
+    profile::BeginWait("swap");
+    while (!(queued = gpu::detail::FinishEngineFrame()) && SecondsBetween(queueStarted, Clock::now()) < BACK_BUFFER_TIMEOUT_SECONDS) {
         FeedSound();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    profile::EndWait("swap");
+    // A picture shown is the player's frame, as a swap is a title's.
+    profile::EndFrame();
     double presented = drawn + MillisecondsSince(queueStarted);
     totals.present += presented;
     interval.present += presented;

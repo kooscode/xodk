@@ -25,6 +25,8 @@ using Clock = std::chrono::steady_clock;
 constexpr uint8_t BUTTON_THRESHOLD = 0x20;
 constexpr uint8_t TRIGGER_THRESHOLD = 0x7F;
 constexpr int16_t STICK_THRESHOLD = 16384;
+// In place of a controller port: the pads on every port.
+constexpr int ANY_PORT = -1;
 // Start-up walks the hubs until they have been quiet this long, but not before the ports have had time to report what
 // is plugged in (about 0.5 s on a console; a pad is set up by 1.4 s), and never longer than the cap, as SDL's joystick
 // driver does: a pad found later is set up by a walk in ReadPads, which stalls the title's frames for 0.3 to 0.5 s.
@@ -175,6 +177,23 @@ void ReadPads()
     }
 }
 
+// The buttons the newest reports of the pads on port hold (ANY_PORT: of every pad).
+uint32_t ReadHeldButtons(int port)
+{
+    if (!started)
+        return 0;
+    uint32_t buttons = 0;
+    for (xid::Device *device = xid::FirstDevice(); device != nullptr; device = xid::NextDevice(device)) {
+        if (xid::GetClass(device) != xid::DeviceClass::GAME_CONTROLLER || (port != ANY_PORT && xid::GetPort(device) != port))
+            continue;
+        // Looked at, not taken: the events still see the report.
+        xid::GamepadReport report{};
+        if (xid::PeekReport(device, &report, sizeof(report)) >= sizeof(report))
+            buttons |= HeldButtonsOf(report);
+    }
+    return buttons;
+}
+
 }  // namespace
 
 void Start(bool waitForPads)
@@ -234,6 +253,26 @@ void SetRepeat(int delayMilliseconds, int intervalMilliseconds)
     repeat.interval = std::chrono::milliseconds(std::max(0, intervalMilliseconds));
     if (repeat.interval.count() == 0)
         repeat.held = false;
+}
+
+uint32_t GetHeldButtons()
+{
+    return ReadHeldButtons(ANY_PORT);
+}
+
+uint32_t GetHeldButtons(int port)
+{
+    return ReadHeldButtons(port);
+}
+
+bool IsHeld(Button button)
+{
+    return (ReadHeldButtons(ANY_PORT) & MakeButtonMask(button)) != 0;
+}
+
+bool IsHeld(Button button, int port)
+{
+    return (ReadHeldButtons(port) & MakeButtonMask(button)) != 0;
 }
 
 ButtonKind GetButtonKind(Button button)

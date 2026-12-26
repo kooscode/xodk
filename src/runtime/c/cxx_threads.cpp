@@ -6,6 +6,7 @@
 // fiber-local storage. A mutex hands itself to the first waiter when it is unlocked.
 
 #include "runtime/win32/wait_queue.h"
+#include <xodk/profile/profile.hpp>
 
 #include <__external_threading>
 #include <chrono>
@@ -330,6 +331,7 @@ void __libcpp_thread_sleep_for(const chrono::nanoseconds &duration)
     long long ticks = (duration.count() + 99) / 100;
     LARGE_INTEGER interval;
     interval.QuadPart = -(ticks > 0 ? ticks : 1);
+    xodk::profile::BlockScope block(xodk::profile::BlockKind::SLEEP, nullptr);
     KeDelayExecutionThread(UserMode, FALSE, &interval);
 }
 

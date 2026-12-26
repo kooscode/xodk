@@ -175,7 +175,10 @@ Result RequestResponse(const Url &url, const ClientSettings &settings, std::span
     }
     request += "Connection: close\r\n\r\n";
 
-    Result result = Connect(reader->connection, url.host.c_str(), url.port, settings);
+    ClientSettings connectionSettings = settings;
+    if (connectionSettings.applicationProtocol == nullptr)
+        connectionSettings.applicationProtocol = "http/1.1";
+    Result result = Connect(reader->connection, url.host.c_str(), url.port, connectionSettings);
     if (result != Result::SUCCESS)
         return result;
     result = Send(reader->connection, request);

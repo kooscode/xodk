@@ -13,6 +13,7 @@
 #include <sys/times.h>
 #include <time.h>
 #include <unistd.h>
+#include <xodk/profile/profile.hpp>
 
 namespace {
 
@@ -89,7 +90,12 @@ extern "C" int nanosleep(const struct timespec *duration, struct timespec *remai
     // A negative interval is relative, in 100 ns units.
     LARGE_INTEGER interval;
     interval.QuadPart = -(static_cast<long long>(duration->tv_sec) * KERNEL_TICKS_PER_SECOND + (duration->tv_nsec + 99) / 100);
-    KeDelayExecutionThread(UserMode, FALSE, &interval);
+    if (duration->tv_sec == 0 && duration->tv_nsec == 0)
+        KeDelayExecutionThread(UserMode, FALSE, &interval);
+    else {
+        xodk::profile::BlockScope block(xodk::profile::BlockKind::SLEEP, nullptr);
+        KeDelayExecutionThread(UserMode, FALSE, &interval);
+    }
     if (remaining != nullptr) {
         remaining->tv_sec = 0;
         remaining->tv_nsec = 0;

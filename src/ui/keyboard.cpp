@@ -6,6 +6,7 @@
 
 #include <xodk/ui/ui.hpp>
 #include "ui/scratch_text.h"
+#include "ui/theme_private.h"
 #include "ui/utf8.h"
 
 #include <algorithm>
@@ -20,33 +21,60 @@ namespace {
 namespace layouts = input::screen_keyboard;
 using input::gamepad::Button;
 
+// A key's height at the least, the gap between keys, the room round them, and the room a row of hints has over the
+// hints' own height.
 constexpr float KEY_HEIGHT = 24;
 constexpr float KEY_GAP = 4;
 constexpr float KEYBOARD_PADDING = 10;
-constexpr float HINTS_HEIGHT = 24;
+constexpr float HINTS_ROW_ROOM = 6;
 // How wide the keyboard is at most, in canvas units: the letters and the keypads, as SDL's are.
 constexpr float LETTERS_WIDTH = 620;
 constexpr float KEYPAD_WIDTH = 280;
 // A toast's time to fade in and out.
 constexpr float TOAST_FADE = 0.25f;
+// The room above and below a toast's text, and each side of it.
+constexpr float TOAST_TEXT_MARGIN = 8;
+constexpr float TOAST_SIDE_PADDING = 16;
 
 static_assert(static_cast<int>(KeyboardLayout::IPV4) == static_cast<int>(layouts::LayoutKind::IPV4));
 static_assert(static_cast<int>(KeyboardLayout::URL) == static_cast<int>(layouts::LayoutKind::URL));
 static_assert(static_cast<int>(KeyboardLayout::ACCENTS) == static_cast<int>(layouts::LayoutKind::ACCENTS));
 static_assert(static_cast<int>(KeyboardLayout::LATIN1_ACCENTS) == static_cast<int>(layouts::LayoutKind::LATIN1_ACCENTS));
+static_assert(static_cast<int>(KeyboardLayout::ALPHANUMERIC) == static_cast<int>(layouts::LayoutKind::ALPHANUMERIC));
+
+// A key's height: KEY_HEIGHT, or more for a font taller than the built-in ones.
+float KeyHeight()
+{
+    return std::max(KEY_HEIGHT, GetTextHeight() + 4);
+}
+
+// The height of a row of hints under the keys.
+float HintsRowHeight()
+{
+    return GetHintsHeight() + HINTS_ROW_ROOM;
+}
 
 const layouts::Layout &LayoutOf(const KeyboardState &keyboard)
 {
     return layouts::GetLayout(static_cast<layouts::LayoutKind>(keyboard.layout));
 }
 
-// What a key shows: its label, else what it types (with shift, when the keyboard is shifted).
-std::string_view LabelOf(const layouts::Key &key, bool shifted)
+// The word for entering the text: the keyboard's own (KeyboardState::enterLabel) or ENTER, through the translator.
+std::string_view EnterWordOf(const KeyboardState &keyboard)
 {
-    // A key's own label (SHIFT, SPACE, DEL, ENTER) is a word, through the translator; what a key types is not.
+    bool own = keyboard.enterLabel != nullptr && keyboard.enterLabel[0] != '\0';
+    return Translate(own ? std::string_view(keyboard.enterLabel) : std::string_view("ENTER"));
+}
+
+// What a key shows: its label, else what it types (with shift, when the keyboard is shifted).
+std::string_view LabelOf(const layouts::Key &key, const KeyboardState &keyboard)
+{
+    if (key.action == layouts::KeyAction::ENTER)
+        return EnterWordOf(keyboard);
+    // A key's own label (SHIFT, SPACE, DEL) is a word, through the translator; what a key types is not.
     if (!key.label.empty())
         return Translate(key.label);
-    return shifted ? key.shiftedText : key.text;
+    return keyboard.shifted ? key.shiftedText : key.text;
 }
 
 // hints in rows of at most width each (a hint wider than width on a row of its own).
@@ -93,7 +121,8 @@ void DrawTextBox(const Rect &box, const TextBoxState &state, bool focused, std::
 {
     const Theme &theme = GetTheme();
     float radius = theme.buttonRadius;
-    FillRounded(box, radius, MixColours(theme.plateBottom, MakeColour(0x000000), 0.4f), theme.plateBottom);
+    Colour boxTop = MixColours(theme.plateBottom, MakeColour(0x000000), 0.4f);
+    FillRounded(box, radius, boxTop, ShadeTo(boxTop, theme.plateBottom));
     if (focused) {
         float pulse = 0.7f + 0.3f * std::sin(GetTime() * 3.2f);
         DrawGlow(box, radius, FadeColour(theme.accent, 0.25f * pulse), 8);
@@ -136,7 +165,7 @@ void DrawTextBox(const Rect &box, const TextBoxState &state, bool focused, std::
     part.assign(shown, first, last - first);
     DrawTextInFont(textX, textY, part, theme.text, 1, theme.font);
     if (focused && std::fmod(GetTime(), 1.0f) < 0.6f)
-        FillDown(Rect{textX + width(first, caret), textY - 2, 2, textHeight + 4}, theme.accentPale, theme.accent);
+        FillDown(Rect{textX + width(first, caret), textY - 2, 2, textHeight + 4}, theme.accentPale, ShadeTo(theme.accentPale, theme.accent));
 }
 
 // --- The on-screen keyboard
@@ -201,6 +230,8 @@ KeyboardResult PressKeyboard(KeyboardState &keyboard, TextBoxState &box, Button 
         break;
     }
     case Button::B:
+        if (keyboard.cancelWithB)
+            return KeyboardResult::CANCEL;
         Backspace(box);
         break;
     case Button::X:
@@ -234,13 +265,14 @@ void GetKeyboardHints(const KeyboardState &keyboard, std::vector<Hint> &hints)
     std::array<std::pair<Button, std::string_view>, 6> shown{};
     size_t count = 0;
     shown[count++] = {Button::A, Translate("TYPE")};
-    shown[count++] = {Button::B, Translate("DELETE")};
+    if (!keyboard.cancelWithB)
+        shown[count++] = {Button::B, Translate("DELETE")};
     if (!keys.spaceText.empty())
         shown[count++] = {Button::X, Translate(keys.spaceText == " " ? "SPACE" : "DOT")};
     if (keys.shifts)
         shown[count++] = {Button::Y, Translate("SHIFT")};
-    shown[count++] = {Button::START, Translate("ENTER")};
-    shown[count++] = {Button::BACK, Translate("CANCEL")};
+    shown[count++] = {Button::START, EnterWordOf(keyboard)};
+    shown[count++] = {keyboard.cancelWithB ? Button::B : Button::BACK, Translate("CANCEL")};
     hints.resize(count);
     for (size_t index = 0; index < count; index++)
         AssignHint(hints[index], shown[index].first, shown[index].second);
@@ -263,13 +295,16 @@ const std::vector<std::vector<Hint>> &FindHintRows(const KeyboardState &keyboard
     static int madeLayout = -1;
     static float madeWidth = -1;
     static std::string madeWord;
+    static std::string madeEnterWord;
     int layout = static_cast<int>(keyboard.layout);
     const std::string &word = Translate("TYPE");
-    if (layout != madeLayout || width != madeWidth || word != madeWord) {
+    std::string_view enterWord = EnterWordOf(keyboard);
+    if (layout != madeLayout || width != madeWidth || word != madeWord || enterWord != madeEnterWord) {
         rows = WrapHints(GetKeyboardHints(keyboard), width);
         madeLayout = layout;
         madeWidth = width;
         madeWord = word;
+        madeEnterWord.assign(enterWord);
     }
     return rows;
 }
@@ -280,9 +315,9 @@ Rect PlaceKeyboard(const KeyboardState &keyboard, const Rect &within, float y, b
 {
     const layouts::Layout &keys = LayoutOf(keyboard);
     float width = std::min(keys.columns > 3 ? LETTERS_WIDTH : KEYPAD_WIDTH, within.w);
-    float keysHeight = static_cast<float>(keys.rows.size()) * (KEY_HEIGHT + KEY_GAP) - KEY_GAP;
+    float keysHeight = static_cast<float>(keys.rows.size()) * (KeyHeight() + KEY_GAP) - KEY_GAP;
     float hintRows = hints ? static_cast<float>(FindHintRows(keyboard, width - 2 * KEYBOARD_PADDING).size()) : 0;
-    float height = 2 * KEYBOARD_PADDING + keysHeight + (hints ? 8 + hintRows * HINTS_HEIGHT : 0);
+    float height = 2 * KEYBOARD_PADDING + keysHeight + (hints ? 8 + hintRows * HintsRowHeight() : 0);
     return Rect{within.x + (within.w - width) / 2, y, width, height};
 }
 
@@ -290,34 +325,48 @@ void DrawKeyboard(const Rect &area, const KeyboardState &keyboard, bool hints)
 {
     const Theme &theme = GetTheme();
     const layouts::Layout &keys = LayoutOf(keyboard);
-    FillRounded(area, theme.panelRadius, MixColours(theme.panelTop, MakeColour(0x000000, 1), 0.2f), theme.panelBottom);
+    Colour areaTop = MixColours(theme.panelTop, MakeColour(0x000000, 1), 0.2f);
+    FillRounded(area, theme.panelRadius, areaTop, ShadeTo(areaTop, theme.panelBottom));
     StrokeRounded(area, theme.panelRadius, 1, FadeColour(theme.accent, 0.6f));
     float inner = area.w - 2 * KEYBOARD_PADDING;
     float keyWidth = (inner - static_cast<float>(keys.columns - 1) * KEY_GAP) / static_cast<float>(keys.columns);
     layouts::PlacedKey selected = layouts::KeyAt(keys, keyboard.row, keyboard.column);
+    float keyHeight = KeyHeight();
     for (int row = 0; row < static_cast<int>(keys.rows.size()); row++) {
         int firstColumn = 0;
         for (const layouts::Key &key : keys.rows[static_cast<size_t>(row)]) {
             float keyX = area.x + KEYBOARD_PADDING + static_cast<float>(firstColumn) * (keyWidth + KEY_GAP);
-            float keyY = area.y + KEYBOARD_PADDING + static_cast<float>(row) * (KEY_HEIGHT + KEY_GAP);
-            Rect rect{keyX, keyY, static_cast<float>(key.columns) * keyWidth + static_cast<float>(key.columns - 1) * KEY_GAP, KEY_HEIGHT};
+            float keyY = area.y + KEYBOARD_PADDING + static_cast<float>(row) * (keyHeight + KEY_GAP);
+            Rect rect{keyX, keyY, static_cast<float>(key.columns) * keyWidth + static_cast<float>(key.columns - 1) * KEY_GAP, keyHeight};
             bool isSelected = row == keyboard.row && selected.key == &key;
             bool lit = key.action == layouts::KeyAction::SHIFT && keyboard.shifted;
             // The label in a buffer kept between keys and frames, ended by a NUL for the canvas.
             static std::string label;
-            label.assign(LabelOf(key, keyboard.shifted));
+            label.assign(LabelOf(key, keyboard));
             // Measured as drawn: a key's label is never put in the theme's capitals.
             float labelWidth = graphics::canvas::MeasureText(label.c_str(), theme.font);
             float scale = labelWidth * 2 <= rect.w - 6 && GetTextHeight(2) <= rect.h - 4 ? 2.0f : 1.0f;
+            // A title's own enter word may be wider than the key at the font's size: it is shortened to the key.
+            if (scale == 1 && labelWidth > rect.w - 6) {
+                static std::string shortened;
+                AsWrittenScope asWritten;
+                label.assign(ShortenInto(label, rect.w - 6, 1, shortened));
+                labelWidth = graphics::canvas::MeasureText(label.c_str(), theme.font);
+            }
             float labelX = rect.x + (rect.w - labelWidth * scale) / 2;
             float labelY = rect.y + (rect.h - GetTextHeight(scale)) / 2;
             if (isSelected) {
-                DrawGlow(rect, 4, FadeColour(theme.accent, 0.3f), 6);
-                FillRounded(rect, 4, theme.accentLight, theme.accentDark);
+                if (!DrawThemeSurface(rect, 4, Surface::KEY, SurfaceState::LIT)) {
+                    DrawGlow(rect, 4, FadeColour(theme.accent, 0.3f), 6);
+                    LitShades litKey = GetLitShades();
+                    FillRounded(rect, 4, litKey.top, litKey.bottom);
+                }
                 DrawTextInFont(labelX, labelY, label, theme.textOnAccent, scale, theme.font);
             } else {
-                FillRounded(rect, 4, theme.plateTop, theme.plateBottom);
-                StrokeRounded(rect, 4, lit ? 2.0f : 1.0f, FadeColour(lit ? theme.accentLight : theme.accent, lit ? 1.0f : 0.4f));
+                if (!DrawThemeSurface(rect, 4, Surface::KEY, SurfaceState::NORMAL)) {
+                    FillRounded(rect, 4, theme.plateTop, ShadeTo(theme.plateTop, theme.plateBottom));
+                    StrokeRounded(rect, 4, lit ? 2.0f : 1.0f, FadeColour(lit ? theme.accentLight : theme.accent, lit ? 1.0f : 0.4f));
+                }
                 DrawTextInFont(labelX, labelY, label, lit ? theme.accentPale : theme.text, scale, theme.font);
             }
             firstColumn += key.columns;
@@ -326,10 +375,10 @@ void DrawKeyboard(const Rect &area, const KeyboardState &keyboard, bool hints)
     if (!hints)
         return;
     // The hints under the keys, in as many centred rows as the width needs.
-    float hintsY = area.y + KEYBOARD_PADDING + static_cast<float>(keys.rows.size()) * (KEY_HEIGHT + KEY_GAP) - KEY_GAP + 8;
+    float hintsY = area.y + KEYBOARD_PADDING + static_cast<float>(keys.rows.size()) * (keyHeight + KEY_GAP) - KEY_GAP + 8;
     for (const std::vector<Hint> &row : FindHintRows(keyboard, inner)) {
         DrawHints(area.x + (area.w - MeasureHints(row)) / 2, hintsY + 3, row);
-        hintsY += HINTS_HEIGHT;
+        hintsY += HintsRowHeight();
     }
 }
 
@@ -342,7 +391,39 @@ void ShowToast(Toast &toast, const std::string &text, float seconds)
     toast.seconds = seconds;
 }
 
-void DrawToast(const Toast &toast, float centreX, float y)
+namespace {
+
+// The toast's text height in the options' font and scale.
+float GetToastTextHeight(const ToastOptions &options)
+{
+    if (options.font.has_value())
+        return GetTextHeight(options.textScale, *options.font);
+    return GetTextHeight(options.textScale);
+}
+
+// How much of the toast shows at age: rising over the fade in, falling over the fade out, a time of 0 being no fade.
+float GetToastAlpha(float age, float seconds, const ToastOptions &options)
+{
+    float fadeIn = options.fadeInSeconds < 0 ? TOAST_FADE : options.fadeInSeconds;
+    float fadeOut = options.fadeOutSeconds < 0 ? TOAST_FADE : options.fadeOutSeconds;
+    float alpha = 1;
+    if (fadeIn > 0)
+        alpha = std::min(alpha, age / fadeIn);
+    if (fadeOut > 0)
+        alpha = std::min(alpha, (seconds - age) / fadeOut);
+    return alpha;
+}
+
+}  // namespace
+
+float GetToastHeight(const ToastOptions &options)
+{
+    if (options.height > 0)
+        return options.height;
+    return GetToastTextHeight(options) + 2 * TOAST_TEXT_MARGIN;
+}
+
+void DrawToast(const Toast &toast, float centreX, float y, const ToastOptions &options)
 {
     if (toast.text.empty() || toast.shownAt < 0)
         return;
@@ -350,13 +431,26 @@ void DrawToast(const Toast &toast, float centreX, float y)
     if (age > toast.seconds)
         return;
     const Theme &theme = GetTheme();
-    float alpha = std::min({1.0f, age / TOAST_FADE, (toast.seconds - age) / TOAST_FADE});
-    float width = MeasureText(toast.text) + 32;
-    Rect plate{centreX - width / 2, y, width, GetTextHeight() + 16};
-    DrawGlow(plate, plate.h / 2, FadeColour(theme.accent, 0.25f * alpha), 8);
-    FillRounded(plate, plate.h / 2, FadeColour(theme.plateTop, alpha), FadeColour(theme.plateBottom, alpha));
-    StrokeRounded(plate, plate.h / 2, 1, FadeColour(theme.accentLight, 0.8f * alpha));
-    DrawText(plate.x + 16, plate.y + 8, toast.text, FadeColour(theme.text, alpha));
+    float alpha = GetToastAlpha(age, toast.seconds, options);
+    float sidePadding = options.sidePadding > 0 ? options.sidePadding : TOAST_SIDE_PADDING;
+    float textWidth = options.font.has_value() ? MeasureText(toast.text, options.textScale, *options.font) : MeasureText(toast.text, options.textScale);
+    float width = textWidth + 2 * sidePadding;
+    Rect plate{centreX - width / 2, y, width, GetToastHeight(options)};
+    float radius = options.cornerRadius < 0 ? plate.h / 2 : options.cornerRadius;
+    Colour fillTop = options.fillTop.value_or(theme.plateTop);
+    // The theme's plate shades down to plateBottom; with flatShading it is plateTop alone. Colours the options give stay.
+    Colour fillBottom = options.fillBottom.value_or(options.fillTop.value_or(ShadeTo(theme.plateTop, theme.plateBottom)));
+    Colour edge = options.edge.value_or(FadeColour(theme.accentLight, 0.8f));
+    Colour textColour = FadeColour(options.text.value_or(theme.text), alpha);
+    if (!options.hideGlow)
+        DrawGlow(plate, radius, FadeColour(theme.accent, 0.25f * alpha), 8);
+    FillRounded(plate, radius, FadeColour(fillTop, alpha), FadeColour(fillBottom, alpha));
+    StrokeRounded(plate, radius, options.edgeWidth > 0 ? options.edgeWidth : 1, FadeColour(edge, alpha));
+    float textY = plate.y + (plate.h - GetToastTextHeight(options)) / 2;
+    if (options.font.has_value())
+        DrawTextInFont(plate.x + sidePadding, textY, toast.text, textColour, options.textScale, *options.font);
+    else
+        DrawText(plate.x + sidePadding, textY, toast.text, textColour, options.textScale);
 }
 
 }  // namespace xodk::ui

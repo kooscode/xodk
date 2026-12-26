@@ -9,6 +9,7 @@
 #include "engines/opengl/geometry/geometry.h"
 
 #include <xodk/debug/output.hpp>
+#include <xodk/profile/profile.hpp>
 
 namespace xodk::graphics::gl {
 
@@ -16,6 +17,11 @@ namespace {
 
 // Staged arrays start on 16-byte boundaries.
 constexpr size_t STAGING_ALIGNMENT = 16;
+// Arrays staged after the GPU was started on earlier draws begin on a new page, past what those draws read: xemu 0.8.136
+// copies a draw's vertex pages when it reaches the draw and can miss a write to a page it is copying, and it takes an
+// attribute's memory as whole records from the attribute's own offset, up to a record past the draw's last vertex.
+constexpr size_t STAGING_PAGE_BYTES = 4096;
+constexpr size_t LARGEST_RECORD_BYTES = 256;
 // How long the head waits for the GPU to finish with a segment.
 constexpr uint32_t STAGING_TIMEOUT_MILLISECONDS = 1000;
 
@@ -45,8 +51,13 @@ void EnterSegment(Staging &staging, size_t segment)
     uint32_t fence = staging.segmentFences[segment];
     if (fence == 0 || gpu::HasPassed(fence))
         return;
+    uint64_t started = __builtin_ia32_rdtsc();
+    profile::BeginWait("staging room");
     if (!gpu::WaitForFence(fence, STAGING_TIMEOUT_MILLISECONDS))
         debug::output::Print("OpenGL: the GPU did not finish with the staging memory within %u ms\n", STAGING_TIMEOUT_MILLISECONDS);
+    profile::EndWait("staging room");
+    staging.waits++;
+    staging.waitCycles += __builtin_ia32_rdtsc() - started;
 }
 
 }  // namespace
@@ -54,16 +65,22 @@ void EnterSegment(Staging &staging, size_t segment)
 uint8_t *AllocateStaging(Context &context, size_t bytes)
 {
     Staging &staging = context.staging;
-    if (bytes == 0 || bytes > staging.bytes)
+    if (bytes == 0 || bytes + LARGEST_RECORD_BYTES > staging.bytes)
         return nullptr;
     FenceLeftSegments(staging);
     size_t start = (staging.head + STAGING_ALIGNMENT - 1) & ~(STAGING_ALIGNMENT - 1);
-    if (start + bytes > staging.bytes) {
+    uint32_t pushStarts = gpu::detail::CountPushStarts();
+    if (pushStarts != staging.pushStarts) {
+        staging.pushStarts = pushStarts;
+        start = (staging.head + LARGEST_RECORD_BYTES + STAGING_PAGE_BYTES - 1) & ~(STAGING_PAGE_BYTES - 1);
+    }
+    if (start + bytes + LARGEST_RECORD_BYTES > staging.bytes) {
         // Around to the front: the segments to the end are behind the head now (and only earlier draws read them).
         LeaveSegments(staging, staging.segment, STAGING_SEGMENTS - 1);
         FenceLeftSegments(staging);
         start = 0;
         staging.segment = 0;
+        staging.laps++;
         EnterSegment(staging, 0);
     }
     size_t last = (start + bytes - 1) / (staging.bytes / STAGING_SEGMENTS);

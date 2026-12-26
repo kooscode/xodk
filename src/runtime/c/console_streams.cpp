@@ -7,6 +7,7 @@
 
 #include "runtime/kernel/kernel.h"
 #include <stdio.h>
+#include <xodk/profile/profile.hpp>
 
 namespace {
 
@@ -31,6 +32,7 @@ int FlushConsole(FILE *file)
     ConsoleStream *stream = StreamOf(file);
     if (stream->length == 0)
         return 0;
+    xodk::profile::detail::WriteLog(stream->line, stream->length);
     stream->line[stream->length] = '\0';
     DbgPrint("%s", stream->line);
     stream->length = 0;

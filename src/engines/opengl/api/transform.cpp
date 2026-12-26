@@ -9,6 +9,7 @@
 #include "engines/opengl/state/display_lists.h"
 #include <algorithm>
 #include <array>
+#include <cstring>
 
 namespace xodk::graphics::gl {
 
@@ -45,7 +46,9 @@ mat4 &CurrentMatrix(Context &context, Dirty *group)
     }
 }
 
-// Runs change on the current matrix and marks its group dirty.
+// Runs change on the current matrix and marks its group dirty when the matrix changed: renderers load the same matrix
+// again for each batch, and each such load sent the whole transform (the Quake3 port's transform group went with 61%
+// of its draws).
 template <typename Change>
 void ChangeCurrentMatrix(Change change)
 {
@@ -53,8 +56,12 @@ void ChangeCurrentMatrix(Change change)
     if (context == nullptr)
         return;
     Dirty group = Dirty::TRANSFORM;
-    change(CurrentMatrix(*context, &group));
-    context->MarkDirty(group);
+    mat4 &current = CurrentMatrix(*context, &group);
+    mat4 before;
+    std::memcpy(before, current, sizeof(mat4));
+    change(current);
+    if (std::memcmp(before, current, sizeof(mat4)) != 0)
+        context->MarkDirty(group);
 }
 
 // The current matrix times matrix (GL's order: the new transformation applies first).
@@ -108,10 +115,11 @@ bool PushStack(MatrixStack<DEPTH> &stack)
 }
 
 template <int DEPTH>
-bool PopStack(MatrixStack<DEPTH> &stack)
+bool PopStack(MatrixStack<DEPTH> &stack, bool &changed)
 {
     if (stack.depth == 1)
         return false;
+    changed = std::memcmp(stack.entries[stack.depth - 1], stack.entries[stack.depth - 2], sizeof(mat4)) != 0;
     stack.depth--;
     return true;
 }
@@ -147,8 +155,12 @@ void SetDepthRange(float zNear, float zFar)
     if (context == nullptr)
         return;
     GLfloat *range = context->state.transform.depthRange;
-    range[0] = std::clamp(zNear, 0.0f, 1.0f);
-    range[1] = std::clamp(zFar, 0.0f, 1.0f);
+    float nearValue = std::clamp(zNear, 0.0f, 1.0f);
+    float farValue = std::clamp(zFar, 0.0f, 1.0f);
+    if (range[0] == nearValue && range[1] == farValue)
+        return;
+    range[0] = nearValue;
+    range[1] = farValue;
     context->MarkDirty(Dirty::VIEWPORT);
     context->MarkDirty(Dirty::TRANSFORM);
 }
@@ -171,10 +183,14 @@ extern "C" void APIENTRY glViewport(GLint x, GLint y, GLsizei width, GLsizei hei
         return;
     }
     GLint *viewport = context->state.transform.viewport;
+    GLsizei clampedWidth = std::min(width, MAX_VIEWPORT_SIDE);
+    GLsizei clampedHeight = std::min(height, MAX_VIEWPORT_SIDE);
+    if (viewport[0] == x && viewport[1] == y && viewport[2] == clampedWidth && viewport[3] == clampedHeight)
+        return;
     viewport[0] = x;
     viewport[1] = y;
-    viewport[2] = std::min(width, MAX_VIEWPORT_SIDE);
-    viewport[3] = std::min(height, MAX_VIEWPORT_SIDE);
+    viewport[2] = clampedWidth;
+    viewport[3] = clampedHeight;
     context->MarkDirty(Dirty::TRANSFORM);
     // The draws' window clip is the viewport cut to the scissor box (emit/emitter.h, DrawClipRectangle).
     context->MarkDirty(Dirty::SCISSOR);
@@ -246,23 +262,26 @@ extern "C" void APIENTRY glPopMatrix()
         return;
     TransformState &transform = context->state.transform;
     bool popped = false;
+    // A push and pop around a draw that left the matrix as it was changes nothing.
+    bool changed = false;
     Dirty group = Dirty::TRANSFORM;
     if (int program = ProgramMatrixIndex(transform.matrixMode); program >= 0) {
-        popped = PopStack(transform.program[program]);
+        popped = PopStack(transform.program[program], changed);
         group = Dirty::PROGRAM_CONSTANTS;
     } else if (transform.matrixMode == GL_PROJECTION) {
-        popped = PopStack(transform.projection);
+        popped = PopStack(transform.projection, changed);
     } else if (transform.matrixMode == GL_TEXTURE) {
-        popped = PopStack(transform.texture[transform.activeTextureUnit]);
+        popped = PopStack(transform.texture[transform.activeTextureUnit], changed);
         group = Dirty::TEXTURE_MATRICES;
     } else {
-        popped = PopStack(transform.modelView);
+        popped = PopStack(transform.modelView, changed);
     }
     if (!popped) {
         RecordError(*context, GL_STACK_UNDERFLOW);
         return;
     }
-    context->MarkDirty(group);
+    if (changed)
+        context->MarkDirty(group);
 }
 
 extern "C" void APIENTRY glLoadIdentity()

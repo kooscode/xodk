@@ -19,6 +19,7 @@
 #include <cstdint>
 #include "runtime/kernel/kernel.h"
 #include <windows.h>
+#include <xodk/profile/profile.hpp>
 
 using xodk::runtime::win32::SetLastErrorFromStatus;
 
@@ -207,6 +208,10 @@ extern "C" VOID DeleteCriticalSection(LPCRITICAL_SECTION section)
 
 extern "C" VOID EnterCriticalSection(LPCRITICAL_SECTION section)
 {
+    // Only a contended enter (the fast try fails) is a block worth recording, with a stack copy.
+    if (RtlTryEnterCriticalSection(section) != FALSE)
+        return;
+    xodk::profile::BlockScope block(xodk::profile::BlockKind::CRITICAL_SECTION, section);
     RtlEnterCriticalSection(section);
 }
 
@@ -438,11 +443,17 @@ extern "C" DWORD SleepEx(DWORD milliseconds, BOOL alertable)
         duration.QuadPart = INT64_MIN;
     else
         duration.QuadPart = static_cast<LONGLONG>(milliseconds) * -10000;
-    for (;;) {
-        NTSTATUS status = KeDelayExecutionThread(UserMode, alertable, &duration);
-        if (status != STATUS_ALERTED)
-            return status == STATUS_USER_APC ? WAIT_IO_COMPLETION : 0;
-    }
+    auto wait = [&]() -> DWORD {
+        for (;;) {
+            NTSTATUS status = KeDelayExecutionThread(UserMode, alertable, &duration);
+            if (status != STATUS_ALERTED)
+                return status == STATUS_USER_APC ? WAIT_IO_COMPLETION : 0;
+        }
+    };
+    if (milliseconds == 0)
+        return wait();
+    xodk::profile::BlockScope block(xodk::profile::BlockKind::SLEEP, nullptr);
+    return wait();
 }
 
 extern "C" VOID Sleep(DWORD milliseconds)
@@ -454,9 +465,15 @@ extern "C" DWORD WaitForSingleObjectEx(HANDLE object, DWORD milliseconds, BOOL a
 {
     LARGE_INTEGER duration;
     PLARGE_INTEGER timeout = TimeoutOf(milliseconds, duration);
-    return WaitRepeatingAlerts([&] {
-        return NtWaitForSingleObjectEx(object, UserMode, alertable, timeout);
-    });
+    auto wait = [&]() {
+        return WaitRepeatingAlerts([&] {
+            return NtWaitForSingleObjectEx(object, UserMode, alertable, timeout);
+        });
+    };
+    if (milliseconds == 0)
+        return wait();
+    xodk::profile::BlockScope block(xodk::profile::BlockKind::EVENT, object);
+    return wait();
 }
 
 extern "C" DWORD WaitForSingleObject(HANDLE object, DWORD milliseconds)
@@ -469,9 +486,16 @@ extern "C" DWORD WaitForMultipleObjectsEx(DWORD count, const HANDLE *objects, BO
     LARGE_INTEGER duration;
     PLARGE_INTEGER timeout = TimeoutOf(milliseconds, duration);
     WAIT_TYPE waitType = waitAll ? WaitAll : WaitAny;
-    return WaitRepeatingAlerts([&] {
-        return NtWaitForMultipleObjectsEx(count, objects, waitType, UserMode, alertable, timeout);
-    });
+    auto wait = [&]() {
+        return WaitRepeatingAlerts([&] {
+            return NtWaitForMultipleObjectsEx(count, objects, waitType, UserMode, alertable, timeout);
+        });
+    };
+    if (milliseconds == 0)
+        return wait();
+    const void *object = count == 1 && objects != nullptr ? static_cast<const void *>(objects[0]) : nullptr;
+    xodk::profile::BlockScope block(xodk::profile::BlockKind::EVENT, object);
+    return wait();
 }
 
 extern "C" DWORD WaitForMultipleObjects(DWORD count, const HANDLE *objects, BOOL waitAll, DWORD milliseconds)

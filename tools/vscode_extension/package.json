@@ -2,7 +2,7 @@
     "name": "xodk",
     "displayName": "XODK",
     "description": "Debug XODK titles on original Xbox consoles and xemu through OXOS's debugger: the consoles, their dev builds, F5.",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "publisher": "xodk",
     "license": "MIT",
     "engines": {
@@ -19,7 +19,8 @@
         "onStartupFinished",
         "onDebugResolve:xodk",
         "onDebugDynamicConfigurations:xodk",
-        "onView:xodkConsoles"
+        "onView:xodkConsoles",
+        "onCustomEditor:xodk.profile"
     ],
     "contributes": {
         "views": {
@@ -33,7 +34,7 @@
         "viewsWelcome": [
             {
                 "view": "xodkConsoles",
-                "contents": "No console found yet.\n[Start Xemu](command:xodk.startXemu)\nAn emulated console: OXOS's latest release in xemu, with its debugger and XODK Dash, created the first time. It needs xemu.\n[Add Console](command:xodk.addConsole)\nA console on the network or a serial port."
+                "contents": "No console found yet.\n[Start Xemu](command:xodk.startXemu)\nAn emulated console: OXOS's newest release in xemu, with its debugger and XODK Dash, created the first time. It needs xemu.\n[Add Console](command:xodk.addConsole)\nA console on the network or a serial port."
             }
         ],
         "commands": [
@@ -82,9 +83,15 @@
             },
             {
                 "command": "xodk.deployAndLaunch",
-                "title": "Deploy & Launch",
+                "title": "Deploy & Start Debugging",
                 "category": "XODK",
                 "icon": "$(debug-start)"
+            },
+            {
+                "command": "xodk.deployAndRun",
+                "title": "Deploy & Start Without Debugging",
+                "category": "XODK",
+                "icon": "$(run)"
             },
             {
                 "command": "xodk.launchBuild",
@@ -164,6 +171,12 @@
                 "icon": "$(debug-stop)"
             },
             {
+                "command": "xodk.deleteXemu",
+                "title": "Delete Xemu Instance…",
+                "category": "XODK",
+                "icon": "$(trash)"
+            },
+            {
                 "command": "xodk.stopTitle",
                 "title": "Stop the title (back to XODK Debug Dash)",
                 "category": "XODK",
@@ -182,6 +195,12 @@
                 "icon": "$(device-camera)"
             },
             {
+                "command": "xodk.profiler",
+                "title": "Profiler",
+                "category": "XODK",
+                "icon": "$(pulse)"
+            },
+            {
                 "command": "xodk.virtualController",
                 "title": "Virtual Controller",
                 "category": "XODK",
@@ -195,6 +214,11 @@
         ],
         "menus": {
             "view/title": [
+                {
+                    "command": "xodk.profiler",
+                    "when": "view == xodkConsoles",
+                    "group": "navigation@9"
+                },
                 {
                     "command": "xodk.refreshConsoles",
                     "when": "view == xodkConsoles",
@@ -220,7 +244,12 @@
                 {
                     "command": "xodk.deployAndLaunch",
                     "when": "view == xodkConsoles && viewItem =~ /^xodkConsole(\\.manual|\\.xemuRunning)?(\\.serial|\\.port)?(\\.debuggerOff)?$/",
-                    "group": "inline"
+                    "group": "inline@1"
+                },
+                {
+                    "command": "xodk.deployAndRun",
+                    "when": "view == xodkConsoles && viewItem =~ /^xodkConsole(\\.manual|\\.xemuRunning)?(\\.serial|\\.port)?(\\.debuggerOff)?$/",
+                    "group": "inline@2"
                 },
                 {
                     "command": "xodk.attach",
@@ -236,6 +265,11 @@
                     "command": "xodk.deployAndLaunch",
                     "when": "view == xodkConsoles && viewItem =~ /^xodkConsole(\\.manual|\\.xemuRunning)?(\\.serial|\\.port)?(\\.debuggerOff)?$/",
                     "group": "1_debug@3"
+                },
+                {
+                    "command": "xodk.deployAndRun",
+                    "when": "view == xodkConsoles && viewItem =~ /^xodkConsole(\\.manual|\\.xemuRunning)?(\\.serial|\\.port)?(\\.debuggerOff)?$/",
+                    "group": "1_debug@4"
                 },
                 {
                     "command": "xodk.useSerial",
@@ -298,6 +332,11 @@
                     "group": "3_xemu"
                 },
                 {
+                    "command": "xodk.deleteXemu",
+                    "when": "view == xodkConsoles && viewItem == xodkConsole.xemuStopped",
+                    "group": "4_list"
+                },
+                {
                     "command": "xodk.removeConsole",
                     "when": "view == xodkConsoles && viewItem =~ /^xodkConsole\\.manual(\\.serial|\\.port)?(\\.debuggerOff)?$/",
                     "group": "4_list"
@@ -333,6 +372,11 @@
                     "group": "2_console@3"
                 },
                 {
+                    "command": "xodk.profiler",
+                    "when": "view == xodkConsoles && viewItem =~ /^xodkConsole(\\.manual|\\.xemuRunning)?(\\.serial|\\.port)?(\\.debuggerOff)?$/",
+                    "group": "2_console@4"
+                },
+                {
                     "command": "xodk.virtualController",
                     "when": "view == xodkConsoles && viewItem =~ /^xodkConsole(\\.manual|\\.xemuRunning)?(\\.serial|\\.port)?(\\.debuggerOff)?$/",
                     "group": "inline"
@@ -365,6 +409,10 @@
                     "when": "false"
                 },
                 {
+                    "command": "xodk.deployAndRun",
+                    "when": "false"
+                },
+                {
                     "command": "xodk.launchBuild",
                     "when": "false"
                 },
@@ -394,6 +442,10 @@
                 },
                 {
                     "command": "xodk.stopXemu",
+                    "when": "false"
+                },
+                {
+                    "command": "xodk.deleteXemu",
                     "when": "false"
                 },
                 {
@@ -546,7 +598,12 @@
                 "xodk.xemuPath": {
                     "type": "string",
                     "default": "",
-                    "description": "xemu (empty: xemu on the PATH)."
+                    "description": "xemu (empty: xemu on the PATH, or where its own installs and `xodk xemu install` put it)."
+                },
+                "xodk.kernelSymbols": {
+                    "type": "string",
+                    "default": "",
+                    "description": "The console's oxoskrnl.elf: names kernel functions in profile captures with CPU samples (checked against the console's kernel)."
                 },
                 "xodk.xemuWindow": {
                     "type": "boolean",
@@ -581,12 +638,22 @@
                 "xodk.oxosSymbols": {
                     "type": "string",
                     "default": "",
-                    "description": "Folders with OXOS's oxoskrnl.elf and oxos_gdb.xos (':'-separated), for kernel names."
+                    "description": "Folders with OXOS's oxoskrnl.elf and oxos_gdb.xos (':'-separated; ';' on Windows), for kernel names. An xemu instance's own (unpacked by its setup) are added by themselves."
                 },
                 "xodk.gdbPath": {
                     "type": "string",
-                    "default": "/usr/bin/gdb-multiarch",
-                    "description": "gdb for the i386."
+                    "default": "",
+                    "description": "gdb for the i386 (empty: gdb-multiarch on Linux, Homebrew's i386-elf-gdb on macOS, the gdb on the PATH on Windows: w64devkit's)."
+                },
+                "xodk.pythonPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Python 3.10 or later, which runs the xodk tool (empty: python3; python on Windows)."
+                },
+                "xodk.makePath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "GNU make, which builds a title (empty: make on the PATH)."
                 },
                 "xodk.sdkPath": {
                     "type": "string",
@@ -596,7 +663,7 @@
                 "xodk.xemuVirtualPad": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Start xemu with a virtual pad on controller port 1 (Linux, needs write access to /dev/uinput), for the Virtual Controller panel and `xodk pad`. Port 1 then takes no real controller; turn it off to play with a real one."
+                    "description": "Start xemu with a virtual pad on controller port 1 (Linux, needs write access to /dev/uinput), for the Virtual Controller panel and `xodk pad`. Port 1 then takes no real controller; turn it off to play with a real one. On macOS and Windows the Virtual Controller drives xemu through OXOS's remote pad instead."
                 },
                 "xodk.screenshotBeside": {
                     "type": "boolean",
@@ -604,11 +671,23 @@
                     "description": "Open screenshots in a split beside the editor instead of in the editor area itself."
                 }
             }
-        }
+        },
+        "customEditors": [
+            {
+                "viewType": "xodk.profile",
+                "displayName": "XODK Profile",
+                "selector": [
+                    {
+                        "filenamePattern": "*.xprof"
+                    }
+                ],
+                "priority": "default"
+            }
+        ]
     },
     "scripts": {
         "compile": "tsc -p .",
-        "test": "node --test test/"
+        "test": "node --test test/*.test.js"
     },
     "devDependencies": {
         "@types/node": "18.19.130",

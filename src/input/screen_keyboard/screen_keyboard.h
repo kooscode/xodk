@@ -21,6 +21,7 @@ enum class LayoutKind : uint8_t {
     IPV4,    // a keypad of digits with a dot
     ACCENTS, // TEXT's page of accented letters (Latin-1, then Central European), reached from TEXT's page key
     LATIN1_ACCENTS,  // the same with Latin-1's letters only, for a font that has no others (the built-in ones, SDL's)
+    ALPHANUMERIC,    // letters and digits only: no punctuation and no space (codes, names of accounts)
 };
 
 enum class KeyAction : uint8_t {

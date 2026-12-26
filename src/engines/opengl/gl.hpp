@@ -99,6 +99,24 @@ void SwapBuffers();
 // False without a context.
 [[nodiscard]] bool SetDepthCullingEnabled(bool enabled);
 
+// What-if switches: on purpose and wrongly change how draws are sent, to measure what each costs on the GPU
+// (programmatic profiler switches). The picture is wrong while one is on; site selects one call site (0: every draw).
+inline constexpr uint32_t WHAT_IF_ONE_PIXEL_SCISSOR = 1u << 0;   // scissor every draw to one pixel: what is left is vertex work
+inline constexpr uint32_t WHAT_IF_TINY_TEXTURES = 1u << 1;       // sample a 2 x 2 texel area in place of every texture
+inline constexpr uint32_t WHAT_IF_ONE_COMBINER_STAGE = 1u << 2;  // send one combiner stage (texture 0 x primary colour)
+inline constexpr uint32_t WHAT_IF_ANISOTROPY_OFF = 1u << 3;      // anisotropy 1 on every texture stage
+inline constexpr uint32_t WHAT_IF_NEAREST_FILTERING = 1u << 4;   // nearest filtering without mipmaps
+inline constexpr uint32_t WHAT_IF_DEPTH_CULLING_OFF = 1u << 5;   // turn depth culling off
+inline constexpr uint32_t WHAT_IF_SKIP_DRAWS = 1u << 6;          // drop the draws of the selected call site
+inline constexpr uint32_t WHAT_IF_BLEND_OFF = 1u << 7;           // send blending disabled
+[[nodiscard]] bool SetWhatIf(uint32_t mask, uint32_t site = 0);
+// The active what-if mask, or 0 when none is applied.
+[[nodiscard]] uint32_t GetWhatIf();
+// The entries the profiler's vertex cache model assumes for a captured frame's indexed draws (1 to 1024; default 16):
+// for measuring a title's index order against the NV2A's post-transform vertex cache.
+[[nodiscard]] bool SetVertexCacheSize(uint32_t entries);
+[[nodiscard]] uint32_t GetVertexCacheSize();
+
 // A compressed image (a DDS file's, from image::LoadDDS, or image::Compress's) as the texture bound to the active unit's
 // GL_TEXTURE_2D, or GL_TEXTURE_CUBE_MAP for a cube map: each level of each face through glCompressedTexImage2D, kept as
 // the blocks it is (the GPU decodes them as it samples), and GL_TEXTURE_MAX_LEVEL at its last level, so an image with
@@ -113,10 +131,43 @@ void SwapBuffers();
 //     }
 [[nodiscard]] bool UploadCompressedImage(const image::CompressedImage &image);
 
+// Makes the texture bound to the active unit's GL_TEXTURE_RECTANGLE_ARB the window's back buffer itself: sampling it reads
+// what the frame has drawn into the window so far, with no copy, and it stays the buffer being drawn from swap to swap.
+// For post-processing without a render target of the window's size: draw the scene into the window, sample it in a pass
+// into a smaller target (a bloom's bright pass), then blend that over the window. Rules:
+// - Its row 0 is the top line of the screen, the other way up from a texture a framebuffer object drew into.
+// - It is the window's size in the window's colour format, read as RGB; one level, no repeat (a rectangle texture).
+// - Draw into another target while a stage samples it: a draw into the window that samples the window reads pixels
+//   the GPU may not have written yet.
+// - The GPU reads the window's tiled memory more slowly than a texture's own: sample it once into a smaller target
+//   and measure (sdk/PERFORMANCE.md, section 4).
+// - glTexImage2D on the texture gives it storage of its own again; glTexSubImage2D and glCopyTexSubImage2D on it record
+//   GL_INVALID_OPERATION.
+// False without a context, with a multisampled window (its frame is in the sample buffers until the swap), or with
+// texture 0 bound.
+//
+//     glBindTexture(GL_TEXTURE_RECTANGLE_ARB, sceneTexture);
+//     glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+//     glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+//     if (!xodk::graphics::gl::UseBackBufferAsTexture())
+//         FallBackToASceneTarget();
+[[nodiscard]] bool UseBackBufferAsTexture();
+
 // The draws the current context has sent to the GPU since it was made (0 without a context): each glDrawArrays,
 // glDrawElements, display list draw and batch of immediate-mode vertices (glBegin to glEnd, up to 1024 vertices) counts
 // once, a large client-array draw split into parts once a part. For frame statistics: draws a frame is what costs the CPU.
 [[nodiscard]] uint64_t GetDrawCount();
+
+// The current context's waits for room in its staging ring since it was made (all 0 without a context): client arrays
+// are copied into the ring at each draw, and a draw that comes back to a part of it the GPU still reads waits inside the
+// draw call, which the push buffer's statistics do not show. Waits a frame mean the ring is small for the frame's
+// client arrays (XODK_GL_STAGING_BYTES, ContextAttributes::stagingBytes) or the GPU is far behind. The frame
+// statistics report them beside the push buffer's.
+struct StagingStatistics {
+    uint64_t waits;
+    uint64_t waitCycles;  // the processor's cycles spent waiting (733 a microsecond)
+};
+[[nodiscard]] StagingStatistics GetStagingStatistics();
 
 // The address of a GL or GL ES entry point (glClear, glBindBufferARB, ...) by name, or null when XODK has no such
 // function; what SDL_GL_GetProcAddress returns.

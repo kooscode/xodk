@@ -6,7 +6,7 @@
 //   - DrawFrameToTexture: decoded colour bars drawn into textures of the picture's size (a linear 2D texture at 640 x
 //     480, a swizzled one at 256 x 256, a rectangle texture), read back with glGetTexImage and compared with BT.601
 //     worked out on the processor, as tests/video_playback compares DrawFrame's; a picture stretched over a smaller
-//     texture, where the bars are wide; OpenGL's state after it (the bound framebuffer object, the viewport, the
+//     texture and over one larger than the screen, where the bars are wide; OpenGL's state after it (the bound framebuffer object, the viewport, the
 //     combiners, the active texture unit) and draws after it going where the title's state says, with the texture as
 //     drawn; the failures (no such texture, no level 0, no current context); and the C API.
 //   - The sound (StartSound): a clip without sound; the clock against the processor's over two seconds; pausing and
@@ -250,44 +250,51 @@ void TestPictureSize(const char *path, GLenum target, const char *check)
     video::Close(clip);
 }
 
-// The 640 x 480 bars stretched over a 160 x 120 texture: each texel against the reference at its centre's place in the
-// picture, where the picture is the same 4 pixels around it (inside a bar, away from its edges).
-void TestStretched()
+// The 640 x 480 bars stretched over a texture of sizeX x sizeY, every step-th texel each way: each against the reference
+// at its centre's place in the picture, where the picture is the same 4 pixels around it (inside a bar, away from its
+// edges). A texture larger than the screen (1280 x 720 on this 640 x 480 screen) is drawn whole: the viewport and the
+// window clip cover the texture, not the screen.
+void TestStretched(int sizeX, int sizeY, int step, int least, const char *check)
 {
     video::Frame frame{};
     video::Video *clip = OpenWithPicture(BARS_CLIP, frame);
     if (clip == nullptr)
         return;
-    constexpr int SIZE_X = 160;
-    constexpr int SIZE_Y = 120;
-    GLuint texture = MakeTexture(GL_TEXTURE_2D, SIZE_X, SIZE_Y);
+    GLuint texture = MakeTexture(GL_TEXTURE_2D, sizeX, sizeY);
     if (!video::DrawFrameToTexture(*clip, frame, texture)) {
-        Report(false, "stretched over 160 x 120", "DrawFrameToTexture returned false");
+        Report(false, check, "DrawFrameToTexture returned false");
     } else {
-        const std::vector<uint8_t> rgba = ReadTexture(GL_TEXTURE_2D, texture, SIZE_X, SIZE_Y);
+        const std::vector<uint8_t> rgba = ReadTexture(GL_TEXTURE_2D, texture, sizeX, sizeY);
         int largest = 0;
         int compared = 0;
-        for (int y = 0; y < SIZE_Y; y++) {
-            for (int x = 0; x < SIZE_X; x++) {
-                const auto pictureX = static_cast<uint32_t>((x + 0.5) * frame.width / SIZE_X);
-                const auto pictureY = static_cast<uint32_t>((y + 0.5) * frame.height / SIZE_Y);
+        int worstX = 0;
+        int worstY = 0;
+        for (int y = 0; y < sizeY; y += step) {
+            for (int x = 0; x < sizeX; x += step) {
+                const auto pictureX = static_cast<uint32_t>((x + 0.5) * frame.width / sizeX);
+                const auto pictureY = static_cast<uint32_t>((y + 0.5) * frame.height / sizeY);
                 if (pictureX < 4 || pictureY < 4 || pictureX + 4 >= frame.width || pictureY + 4 >= frame.height)
                     continue;
                 const Color reference = ReferenceAt(frame, pictureX, pictureY);
                 bool even = true;
-                for (int step : {-4, 4}) {
-                    even = even && Difference(ReferenceAt(frame, pictureX + static_cast<uint32_t>(step), pictureY), reference) <= 1;
-                    even = even && Difference(ReferenceAt(frame, pictureX, pictureY + static_cast<uint32_t>(step)), reference) <= 1;
+                for (int offset : {-4, 4}) {
+                    even = even && Difference(ReferenceAt(frame, pictureX + static_cast<uint32_t>(offset), pictureY), reference) <= 1;
+                    even = even && Difference(ReferenceAt(frame, pictureX, pictureY + static_cast<uint32_t>(offset)), reference) <= 1;
                 }
                 if (!even)
                     continue;
                 compared++;
-                largest = std::max(largest, Difference(TexelAt(rgba, SIZE_X, x, y), reference));
+                const int difference = Difference(TexelAt(rgba, sizeX, x, y), reference);
+                if (difference > largest) {
+                    largest = difference;
+                    worstX = x;
+                    worstY = y;
+                }
             }
         }
-        char detail[96];
-        std::snprintf(detail, sizeof(detail), "%d texels inside bars, largest difference %d", compared, largest);
-        Report(compared > 1000 && largest <= PICTURE_TOLERANCE, "stretched over 160 x 120", detail);
+        char detail[128];
+        std::snprintf(detail, sizeof(detail), "%d texels inside bars, largest difference %d at (%d, %d)", compared, largest, worstX, worstY);
+        Report(compared > least && largest <= PICTURE_TOLERANCE, check, detail);
     }
     glDeleteTextures(1, &texture);
     video::Close(clip);
@@ -570,7 +577,8 @@ int main()
     TestPictureSize(SQUARE_CLIP, GL_TEXTURE_2D, "256 x 256, swizzled 2D");
     TestPictureSize(BARS_CLIP, GL_TEXTURE_RECTANGLE_ARB, "640 x 480, rectangle");
     BeginGroup("stretched picture");
-    TestStretched();
+    TestStretched(160, 120, 1, 1000, "stretched over 160 x 120");
+    TestStretched(1280, 720, 4, 10000, "stretched over 1280 x 720, larger than the screen");
     BeginGroup("OpenGL state after it");
     TestStateAfter();
     BeginGroup("failures and the C API");

@@ -94,11 +94,11 @@ MPEG2_VIDEO := -pix_fmt yuv420p -c:v mpeg2video
 MP2_SOUND := -c:a mp2 -b:a 192k -ac 2
 TONE := -f lavfi -i sine=frequency=440:sample_rate=48000
 # Interlaced pictures: 60 pictures a second woven into 30 frames, each field from its own time.
-# (the filter after every input).
+# (the filter after every input). The setfield filter names the first field: ffmpeg 8 dropped the encoder's -top option.
 FIELDS_SOURCE := -f lavfi -i testsrc2=size=720x480:rate=60000/1001
 WEAVE_TOP := -vf tinterlace=mode=interleave_top
 WEAVE_BOTTOM := -vf tinterlace=mode=interleave_bottom
-OXOS_BOOT_VIDEO ?= $(XODK)/../OXOS/kernel/splash/oxos_boot_video.mpg
+OXOS_BOOT_VIDEO ?= $(or $(XODK_TEST_OXOS),$(XODK)/../OXOS)/kernel/splash/oxos_boot_video.mpg
 GSTREAMER ?= gst-launch-1.0
 HAVE_MPEG2ENC := $(shell gst-inspect-1.0 mpeg2enc >/dev/null 2>&1 && echo yes)
 WRITER_STREAMS := writer_fields_720x496 writer_dual_prime_352x288 writer_frames_352x240 writer_repeats_320x240 writer_large_4112x2832
@@ -111,9 +111,9 @@ MPEG2_CLIPS := $(addprefix $(MPEG2)/,progressive_848x480_mp2.mpg interlaced_720x
 $(MPEG2)/progressive_848x480_mp2.mpg: $(lastword $(MAKEFILE_LIST))
 	$(MAKE_CLIP) -f lavfi -i testsrc2=size=848x480:rate=30 $(TONE) -t 4 $(MPEG2_VIDEO) -bf 2 -g 15 -b:v 4M $(MP2_SOUND) -f vob $@
 $(MPEG2)/interlaced_720x480_top_first.mpg: $(lastword $(MAKEFILE_LIST))
-	$(MAKE_CLIP) $(FIELDS_SOURCE) $(TONE) $(WEAVE_TOP) -t 3 $(MPEG2_VIDEO) -flags +ilme+ildct -top 1 -bf 2 -b:v 6M $(MP2_SOUND) -f vob $@
+	$(MAKE_CLIP) $(FIELDS_SOURCE) $(TONE) $(WEAVE_TOP),setfield=tff -t 3 $(MPEG2_VIDEO) -flags +ilme+ildct -bf 2 -b:v 6M $(MP2_SOUND) -f vob $@
 $(MPEG2)/interlaced_720x480_bottom_first.mpg: $(lastword $(MAKEFILE_LIST))
-	$(MAKE_CLIP) $(FIELDS_SOURCE) $(TONE) $(WEAVE_BOTTOM) -t 3 $(MPEG2_VIDEO) -flags +ilme+ildct -top 0 -alternate_scan 1 -bf 2 -b:v 5M $(MP2_SOUND) -f mpeg $@
+	$(MAKE_CLIP) $(FIELDS_SOURCE) $(TONE) $(WEAVE_BOTTOM),setfield=bff -t 3 $(MPEG2_VIDEO) -flags +ilme+ildct -alternate_scan 1 -bf 2 -b:v 5M $(MP2_SOUND) -f mpeg $@
 $(MPEG2)/pattern_1280x720.mpg: $(lastword $(MAKEFILE_LIST))
 	$(MAKE_CLIP) -f lavfi -i testsrc2=size=1280x720:rate=30 $(TONE) -t 3 $(MPEG2_VIDEO) -bf 2 -g 15 -b:v 8M $(MP2_SOUND) -f vob $@
 $(MPEG2)/long_groups_640x480.mpg: $(lastword $(MAKEFILE_LIST))

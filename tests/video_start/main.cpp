@@ -3,13 +3,15 @@
 
 // How the screen starts: SetMode keeping the picture on screen or starting black, the GPU leaving a kept picture on
 // screen until its first frame (at the mode's pitch and at a different one), and Play keeping a splash until the
-// video's first frame. Each check prints PASS or FAIL to the debug output ("video_start: PASS ..."), then
-// "video_start: done, N failed". The test draws its own pictures, so it shows no status screen.
+// video's first frame, and the debug screen drawn from another thread while modes change and the framebuffer is given
+// back (the frees must wait for the drawing). Each check prints PASS or FAIL to the debug output ("video_start: PASS
+// ..."), then "video_start: done, N failed". The test draws its own pictures, so it shows no status screen.
 
 #include <chrono>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <atomic>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -204,6 +206,35 @@ void TestPlayKeepsPicture(bool keepPicture)
                 watch.keptAtFirstCall ? "yes" : "no", watch.videoShownLater ? "yes" : "no"));
 }
 
+// A thread prints on the debug screen without a pause while the main thread changes the mode 30 times (32- and 16-bit,
+// 640 x 480 and 720 x 480) and gives the framebuffer back between: each free waits for a print in progress, so the
+// title survives (a free under a print was a bug check), and the prints went on throughout.
+void TestDebugScreenDuringModeChanges()
+{
+    std::atomic<bool> stop{false};
+    std::atomic<uint32_t> prints{0};
+    std::thread printer([&stop, &prints] {
+        while (!stop.load()) {
+            xodk::debug::screen::Print("video_start: debug text drawn while modes change %u\n", prints.load());
+            prints++;
+        }
+    });
+    const int sizes[2][2] = {{640, 480}, {720, 480}};
+    int changes = 0;
+    for (int round = 0; round < 30; round++) {
+        const int *size = sizes[round % 2];
+        if (video::SetMode(size[0], size[1], round % 3 == 0 ? 16 : 32, video::DEFAULT_REFRESH_HZ))
+            changes++;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        static_cast<void>(video::ReleaseFramebuffer());
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    stop = true;
+    printer.join();
+    Report(changes == 30 && prints.load() > 30, "the debug screen drawn from a thread while the mode changes 30 times",
+           std::to_string(changes) + " changes, " + std::to_string(prints.load()) + " prints");
+}
+
 }  // namespace
 
 int main()
@@ -213,6 +244,7 @@ int main()
     TestGpuKeepsPicture(720);
     TestPlayKeepsPicture(true);
     TestPlayKeepsPicture(false);
+    TestDebugScreenDuringModeChanges();
     xodk::debug::output::Print("video_start: done, %d failed\n", failures);
     for (;;)
         std::this_thread::sleep_for(std::chrono::seconds(1));

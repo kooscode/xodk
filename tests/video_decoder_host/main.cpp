@@ -38,6 +38,7 @@
 #include <memory>
 #include <pl_mpeg.h>
 #include <initializer_list>
+#include <numbers>
 #include <random>
 #include <string>
 #include <vector>
@@ -374,7 +375,7 @@ Basis MakeBasis()
     Basis basis{};
     for (int x = 0; x < 8; x++) {
         for (int u = 0; u < 8; u++)
-            basis[x][u] = (u == 0 ? std::sqrt(0.125) : 0.5) * std::cos((2 * x + 1) * u * M_PI / 16.0);
+            basis[x][u] = (u == 0 ? std::sqrt(0.125) : 0.5) * std::cos((2 * x + 1) * u * std::numbers::pi / 16.0);
     }
     return basis;
 }

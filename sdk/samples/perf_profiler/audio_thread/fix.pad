@@ -1,0 +1,4 @@
+# Toggle the fixes in Audio thread.
+wait 0.5
+press A
+wait 0.8

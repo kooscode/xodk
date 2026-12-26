@@ -46,6 +46,7 @@ static_assert(offsetof(xodk_ipv4_settings, secondary_dns) == offsetof(Ipv4Settin
 static_assert(sizeof(xodk_network_interface_addresses) == sizeof(InterfaceAddresses));
 static_assert(offsetof(xodk_network_interface_addresses, mac_address) == offsetof(InterfaceAddresses, macAddress));
 static_assert(offsetof(xodk_network_interface_addresses, link_up) == offsetof(InterfaceAddresses, linkUp));
+static_assert(offsetof(xodk_network_interface_addresses, uses_dhcp) == offsetof(InterfaceAddresses, usesDhcp));
 static_assert(XODK_NETWORK_FAILED == static_cast<int>(Result::FAILED) && XODK_NETWORK_CLOSED == static_cast<int>(Result::CLOSED));
 static_assert(sizeof(xodk_network_endpoint) == sizeof(Endpoint) && offsetof(xodk_network_endpoint, port) == offsetof(Endpoint, port));
 static_assert(sizeof(xodk_network_socket_wait) == sizeof(SocketWait) && offsetof(xodk_network_socket_wait, ready) == offsetof(SocketWait, ready));
@@ -91,6 +92,11 @@ extern "C" void xodk_network_shutdown(void)
     Shutdown();
 }
 
+extern "C" void xodk_network_shutdown_releasing_lease(void)
+{
+    Shutdown(true);
+}
+
 extern "C" bool xodk_network_is_started(void)
 {
     return IsStarted();
@@ -114,6 +120,16 @@ extern "C" bool xodk_network_parse_address(const char *text, xodk_ipv4_address *
 extern "C" void xodk_network_get_addresses(xodk_network_interface_addresses *addresses)
 {
     *reinterpret_cast<InterfaceAddresses *>(addresses) = GetAddresses();
+}
+
+extern "C" bool xodk_network_set_dns_servers(xodk_ipv4_address primary, xodk_ipv4_address secondary)
+{
+    return SetDnsServers(*reinterpret_cast<Ipv4Address *>(&primary), *reinterpret_cast<Ipv4Address *>(&secondary));
+}
+
+extern "C" void xodk_network_clear_name_cache(void)
+{
+    ClearNameCache();
 }
 
 // --- Sockets
@@ -223,6 +239,13 @@ extern "C" xodk_network_result xodk_network_resolve_host(const char *name, xodk_
     return ResultOf(ResolveHost(name, reinterpret_cast<Ipv4Address *>(address)));
 }
 
+extern "C" xodk_network_result xodk_network_resolve_host_through(xodk_ipv4_address server, const char *name, xodk_ipv4_address *address,
+                                                                 int timeout_milliseconds)
+{
+    return ResultOf(ResolveHostThrough(*reinterpret_cast<Ipv4Address *>(&server), name, reinterpret_cast<Ipv4Address *>(address),
+                                       std::chrono::milliseconds(timeout_milliseconds)));
+}
+
 // --- Settings
 
 extern "C" bool xodk_network_load_settings(xodk_network_settings *settings)
@@ -295,8 +318,10 @@ namespace tls = xodk::network::tls;
 // The C TLS objects are the C++ ones (standard layout, no members of their own).
 struct xodk_tls_authorities : tls::CertificateAuthorities {};
 struct xodk_tls_connection : tls::Connection {};
+struct xodk_tls_server_identity : tls::ServerIdentity {};
 static_assert(XODK_TLS_FAILED == static_cast<int>(tls::Result::FAILED));
 static_assert(XODK_TLS_STOPPED == static_cast<int>(tls::Result::STOPPED));
+static_assert(XODK_TLS_CERTIFICATE_PIN_MISMATCH == static_cast<int>(tls::Result::CERTIFICATE_PIN_MISMATCH));
 static_assert(XODK_TLS_NEVER_CHECK_DATES == static_cast<int>(tls::ValidityDates::NEVER_CHECK));
 
 namespace {
@@ -310,6 +335,9 @@ tls::ClientSettings ClientSettingsOf(const xodk_tls_settings *settings)
     converted.verification = settings->verify ? tls::Verification::VERIFY : tls::Verification::DO_NOT_VERIFY;
     converted.validityDates = static_cast<tls::ValidityDates>(settings->validity_dates);
     converted.timeout = std::chrono::milliseconds(settings->timeout_milliseconds);
+    converted.applicationProtocol = settings->application_protocol;
+    converted.pinnedCertificate = reinterpret_cast<const tls::SHA256Fingerprint *>(settings->pinned_certificate);
+    converted.pinnedPublicKey = reinterpret_cast<const tls::SHA256Fingerprint *>(settings->pinned_public_key);
     return converted;
 }
 
@@ -370,7 +398,34 @@ extern "C" void xodk_tls_settings_default(xodk_tls_settings *settings)
 {
     tls::ClientSettings defaults;
     *settings = xodk_tls_settings{nullptr, true, static_cast<xodk_tls_validity_dates>(defaults.validityDates),
-                                  static_cast<uint32_t>(defaults.timeout.count())};
+                                  static_cast<uint32_t>(defaults.timeout.count()), nullptr, nullptr, nullptr};
+}
+
+extern "C" xodk_tls_result xodk_tls_secure(int socket, const char *host_name, const xodk_tls_settings *settings, xodk_tls_connection **connection)
+{
+    *connection = new (std::nothrow) xodk_tls_connection;
+    if (*connection == nullptr) {
+        // Secure closes the socket on every path, as its caller is told: also on this one.
+        tls::Connection unused;
+        static_cast<void>(tls::Secure(unused, socket, nullptr, ClientSettingsOf(settings)));
+        return XODK_TLS_OUT_OF_MEMORY;
+    }
+    tls::Result result = tls::Secure(**connection, socket, host_name, ClientSettingsOf(settings));
+    if (result != tls::Result::SUCCESS) {
+        delete *connection;
+        *connection = nullptr;
+    }
+    return static_cast<xodk_tls_result>(result);
+}
+
+extern "C" void xodk_tls_set_random_seed_file(const char *path)
+{
+    tls::SetRandomSeedFile(path);
+}
+
+extern "C" bool xodk_tls_generate_random(void *buffer, size_t size)
+{
+    return tls::GenerateRandom(std::span(static_cast<std::byte *>(buffer), size)) == tls::Result::SUCCESS;
 }
 
 extern "C" xodk_tls_result xodk_tls_connect(const char *host_name, uint16_t port, const xodk_tls_settings *settings,
@@ -395,6 +450,64 @@ extern "C" xodk_tls_result xodk_tls_send(xodk_tls_connection *connection, const 
 extern "C" xodk_tls_result xodk_tls_receive(xodk_tls_connection *connection, void *buffer, size_t length, size_t *received)
 {
     return static_cast<xodk_tls_result>(tls::Receive(*connection, std::span(static_cast<std::byte *>(buffer), length), received));
+}
+
+extern "C" bool xodk_tls_get_certificate_fingerprints(const xodk_tls_connection *connection, uint8_t certificate[32], uint8_t public_key[32])
+{
+    return tls::GetCertificateFingerprints(*connection, reinterpret_cast<tls::SHA256Fingerprint *>(certificate),
+                                           reinterpret_cast<tls::SHA256Fingerprint *>(public_key));
+}
+
+extern "C" xodk_tls_result xodk_tls_server_identity_load(const char *certificate_path, const char *key_path, xodk_tls_server_identity **identity)
+{
+    *identity = new (std::nothrow) xodk_tls_server_identity;
+    if (*identity == nullptr)
+        return XODK_TLS_OUT_OF_MEMORY;
+    tls::Result result = tls::LoadServerIdentity(**identity, certificate_path, key_path);
+    if (result != tls::Result::SUCCESS) {
+        delete *identity;
+        *identity = nullptr;
+    }
+    return static_cast<xodk_tls_result>(result);
+}
+
+extern "C" xodk_tls_result xodk_tls_server_identity_add(const void *certificate, size_t certificate_size, const void *key, size_t key_size,
+                                                        xodk_tls_server_identity **identity)
+{
+    *identity = new (std::nothrow) xodk_tls_server_identity;
+    if (*identity == nullptr)
+        return XODK_TLS_OUT_OF_MEMORY;
+    tls::Result result = tls::AddServerIdentity(**identity, std::span(static_cast<const std::byte *>(certificate), certificate_size),
+                                                std::span(static_cast<const std::byte *>(key), key_size));
+    if (result != tls::Result::SUCCESS) {
+        delete *identity;
+        *identity = nullptr;
+    }
+    return static_cast<xodk_tls_result>(result);
+}
+
+extern "C" void xodk_tls_server_identity_destroy(xodk_tls_server_identity *identity)
+{
+    delete identity;
+}
+
+extern "C" xodk_tls_result xodk_tls_secure_as_server(int socket, const xodk_tls_server_identity *identity, uint32_t timeout_milliseconds,
+                                                     xodk_tls_connection **connection, bool *resumed)
+{
+    *connection = new (std::nothrow) xodk_tls_connection;
+    if (*connection == nullptr)
+        return XODK_TLS_OUT_OF_MEMORY;
+    tls::ServerSettings settings;
+    settings.identity = identity;
+    settings.timeout = std::chrono::milliseconds(timeout_milliseconds);
+    tls::Result result = tls::SecureAsServer(**connection, socket, settings);
+    if (resumed != nullptr)
+        *resumed = tls::GetSessionInfo(**connection).resumed;
+    if (result != tls::Result::SUCCESS) {
+        delete *connection;
+        *connection = nullptr;
+    }
+    return static_cast<xodk_tls_result>(result);
 }
 
 extern "C" void xodk_tls_close(xodk_tls_connection *connection)

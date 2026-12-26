@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
-// Reports (<xodk/graphics/gpu.hpp>): the slots NV097_GET_REPORT writes the 3D engine's pixel count into, one uncached
-// page the report DMA object covers (start_and_stop.cpp binds it as the 3D class's report object). A slot is 16 bytes: a
-// 64-bit time stamp, the count, a word the GPU writes 0 into (nxdk_pgraph_tests' zpass tests). The GPU never writes a
-// time stamp of 0, so 0 marks a slot not written yet. And the GPU's timer, PTIMER (envytools' PTIMER page: TIME_0 holds
-// the low 32 bits, TIME_1 the high ones).
+// Reports (<xodk/graphics/gpu.hpp>): the slots NV097_GET_REPORT writes the 3D engine's pixel count into (a title's, then
+// the profiler's), uncached pages the report DMA object covers (start_and_stop.cpp binds it as the 3D class's report
+// object). A slot is 16 bytes: a 64-bit time stamp, the count, a word the GPU writes 0 into (nxdk_pgraph_tests' zpass
+// tests). The GPU never writes a time stamp of 0, so 0 marks a slot not written yet. And the GPU's timer, PTIMER
+// (envytools' PTIMER page: TIME_0 holds the low 32 bits, TIME_1 the high ones).
 
 #include "graphics/gpu/driver.h"
 
@@ -22,7 +22,7 @@ volatile uint32_t *SlotWords(uint32_t slot)
 
 uint32_t ReportOffset(uint32_t slot)
 {
-    return (slot % REPORT_SLOTS) * REPORT_SLOT_BYTES;
+    return (slot % (REPORT_SLOTS + PROFILE_REPORT_SLOTS)) * REPORT_SLOT_BYTES;
 }
 
 void ClearReport(uint32_t slot)

@@ -469,8 +469,11 @@ bool ReserveTransmitBuffers(size_t count)
         return false;
     if (sharedWithDebugger)
         return ReserveSharedTransmit(count);
+    LARGE_INTEGER limit;
+    limit.QuadPart = -static_cast<LONGLONG>(TRANSMIT_WAIT_MILLISECONDS) * 10000;
     for (;;) {
-        KeWaitForSingleObject(&transmitFree, Executive, KernelMode, FALSE, nullptr);
+        if (KeWaitForSingleObject(&transmitFree, Executive, KernelMode, FALSE, &limit) == STATUS_TIMEOUT)
+            return false;
         if (!running)
             return false;
         size_t taken = 1;

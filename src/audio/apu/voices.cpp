@@ -12,7 +12,9 @@
 // 5 the reverb send, 6 and 7 the submix send.
 
 #include "audio/apu/driver.h"
+#include "audio/apu/hardware_stop.h"
 
+#include <algorithm>
 #include <cmath>
 #include <xodk/audio/effects.hpp>
 #include <cstring>
@@ -52,10 +54,12 @@ void FreeVoice(uint32_t index)
     freeVoices[index / 32] |= 1u << (index % 32);
 }
 
-// The pitch word's value for a sample rate: 4096 * log2(rate / 48000).
+// The pitch word's value for a sample rate: 4096 * log2(rate / 48000), within the field's playable range (callers check
+// PlayableRate first; the clamp keeps a value that slipped through from trapping the APU).
 uint32_t PitchOf(float sampleRate)
 {
     auto pitch = static_cast<int32_t>(4096.0f * std::log2(sampleRate / 48000.0f));
+    pitch = std::clamp(pitch, -0x8000, 0x1FFF);
     return Field(PITCH_PITCH, static_cast<uint16_t>(static_cast<int16_t>(pitch)));
 }
 
@@ -166,7 +170,8 @@ uint32_t SampleSizeOf(const Format &format)
 void WriteVoiceConfiguration(const Voice &voice)
 {
     PioSection section;
-    WaitForPio(18);
+    if (!WaitForPio(18))
+        return;
     WriteMethod(PIO_SET_CURRENT_VOICE, voice.index);
     WriteMethod(PIO_VOICE_UNKNOWN_350, 0);
     WriteMethod(PIO_VOICE_UNKNOWN_370, 0);
@@ -190,7 +195,8 @@ void WriteVoiceConfiguration(const Voice &voice)
 void WriteVoiceMethods(const Voice &voice, std::initializer_list<std::pair<uint32_t, uint32_t>> methods)
 {
     PioSection section;
-    WaitForPio(static_cast<uint32_t>(methods.size()) + 3);
+    if (!WaitForPio(static_cast<uint32_t>(methods.size()) + 3))
+        return;
     WriteMethod(PIO_SET_CURRENT_VOICE, voice.index);
     WriteMethod(PIO_VOICE_LOCK, 1);
     for (const auto &[method, value] : methods)
@@ -202,6 +208,8 @@ void WriteVoiceMethods(const Voice &voice, std::initializer_list<std::pair<uint3
 
 Result CreateVoice(Voice &voice, const Format &format)
 {
+    if (!PlayableRate(static_cast<float>(format.sampleRate), 1.0f))
+        return Result::INVALID_PARAMETER;
     int32_t index = AllocateVoice(IsThreeD(format.type));
     if (index < 0)
         return Result::OUT_OF_VOICES;
@@ -251,9 +259,10 @@ Result StartVoice(Voice &voice)
     if (voice.queuedBuffers[0] == nullptr && voice.queuedBuffers[1] == nullptr)
         return Result::INVALID_STATE;
     if (voice.state == VoiceState::PAUSED) {
-        voice.state = VoiceState::PLAYING;
         DispatchLevel dispatch;
-        WaitForPio(1);
+        if (!WaitForPio(1))
+            return Result::TIMED_OUT;
+        voice.state = VoiceState::PLAYING;
         WriteMethod(PIO_VOICE_PAUSE, voice.index);
         return Result::SUCCESS;
     }
@@ -263,6 +272,8 @@ Result StartVoice(Voice &voice)
     bool twoD = !IsThreeD(voice.format.type);
     uint32_t antecedent = Field(ANTECEDENT_HANDLE, NO_VOICE) | Field(ANTECEDENT_LIST, twoD ? ANTECEDENT_LIST_TOP_2D : ANTECEDENT_LIST_TOP_3D);
     DispatchLevel dispatch;
+    if (!WaitForPio(7))
+        return Result::TIMED_OUT;
     // A stream persists on the voice list while it waits for buffers.
     SetBits(voice.formatWord, FORMAT_PERSIST, voice.streaming ? 1 : 0);
     SetBits(voice.formatWord, FORMAT_LOOP, voice.looping ? 1 : 0);
@@ -270,7 +281,6 @@ Result StartVoice(Voice &voice)
     startedVoices[voice.index] = &voice;
     notifiers[NotifierOf(voice.index, 0)].status = NOTIFICATION_IN_PROGRESS;
     notifiers[NotifierOf(voice.index, 1)].status = NOTIFICATION_IN_PROGRESS;
-    WaitForPio(7);
     WriteMethod(PIO_SET_CURRENT_VOICE, voice.index);
     WriteMethod(PIO_VOICE_LOCK, 1);
     WriteMethod(PIO_SET_VOICE_FORMAT, voice.formatWord);
@@ -286,9 +296,10 @@ Result ReleaseVoice(Voice &voice)
     if (voice.state != VoiceState::PLAYING)
         return Result::SUCCESS;
     DispatchLevel dispatch;
+    if (!WaitForPio(5))
+        return Result::TIMED_OUT;
     voice.formatWord &= ~FORMAT_PERSIST;
     voice.state = VoiceState::STOPPING;
-    WaitForPio(5);
     WriteMethod(PIO_SET_CURRENT_VOICE, voice.index);
     WriteMethod(PIO_VOICE_LOCK, 1);
     WriteMethod(PIO_SET_VOICE_FORMAT, voice.formatWord);
@@ -302,9 +313,10 @@ Result StopVoice(Voice &voice)
     if (voice.state == VoiceState::STOPPED)
         return Result::SUCCESS;
     DispatchLevel dispatch;
+    if (!WaitForPio(5))
+        return Result::TIMED_OUT;
     voice.formatWord &= ~(FORMAT_PERSIST | FORMAT_LOOP);
     voice.state = VoiceState::STOPPING;
-    WaitForPio(5);
     WriteMethod(PIO_SET_CURRENT_VOICE, voice.index);
     WriteMethod(PIO_VOICE_LOCK, 1);
     WriteMethod(PIO_SET_VOICE_FORMAT, voice.formatWord);
@@ -318,8 +330,9 @@ Result PauseVoice(Voice &voice)
     if (voice.state == VoiceState::STOPPED)
         return Result::SUCCESS;
     DispatchLevel dispatch;
+    if (!WaitForPio(1))
+        return Result::TIMED_OUT;
     voice.state = VoiceState::PAUSED;
-    WaitForPio(1);
     WriteMethod(PIO_VOICE_PAUSE, voice.index | VOICE_PAUSE_PAUSED);
     return Result::SUCCESS;
 }
@@ -361,7 +374,7 @@ Result RestartVoice(Voice &voice)
 
 Result SetFormat(Voice &voice, const Format &format)
 {
-    if (format.channels == 0)
+    if (format.channels == 0 || !PlayableRate(static_cast<float>(format.sampleRate), voice.pitch > 0.0f ? voice.pitch : 1.0f))
         return Result::INVALID_PARAMETER;
     if (voice.state != VoiceState::STOPPED)
         return Result::INVALID_STATE;
@@ -431,9 +444,15 @@ Result SetLooping(Voice &voice, bool looping)
 
 // The pitch method is written without changing the voice's copy of the pitch word, as the voice processor keeps the
 // voice list link in the same word.
+bool PlayableRate(float sampleRate, float pitch)
+{
+    float rate = sampleRate * pitch;
+    return rate >= MIN_PLAYBACK_RATE && rate <= MAX_PLAYBACK_RATE;
+}
+
 Result SetPitch(Voice &voice, float pitch)
 {
-    if (pitch <= 0.0f)
+    if (!PlayableRate(static_cast<float>(voice.format.sampleRate), pitch))
         return Result::INVALID_PARAMETER;
     voice.pitch = pitch;
     WriteVoiceMethods(voice, {{PIO_SET_VOICE_PITCH, PitchOf(static_cast<float>(voice.format.sampleRate) * pitch)}});
@@ -514,9 +533,13 @@ Result SetPlaybackOffset(Voice &voice, uint32_t byteOffset)
     uint32_t sampleOffset = BytesToSamples(voice.format, byteOffset);
     // A voice just started is not set up in memory until the voice processor has taken it.
     if (GetVoiceState(voice) != VoiceState::STOPPED) {
-        while ((hardwareVoices[voice.index].state & STATE_NEW_VOICE) != 0) {
-            // Waits for the voice processor to take the new voice.
-        }
+        // The voice processor takes a new voice within a frame (667 microseconds) while it runs.
+        constexpr uint32_t NEW_VOICE_TIMEOUT = 100'000;
+        auto taken = [&] {
+            return (hardwareVoices[voice.index].state & STATE_NEW_VOICE) == 0;
+        };
+        if (!WaitFor(taken, NEW_VOICE_TIMEOUT, 10))
+            return Result::TIMED_OUT;
     }
     if (sampleOffset > (hardwareVoices[voice.index].next & NEXT_END_OFFSET))
         return Result::INVALID_PARAMETER;

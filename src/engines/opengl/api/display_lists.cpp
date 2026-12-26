@@ -8,6 +8,7 @@
 
 #include "engines/opengl/state/display_lists.h"
 #include <cstring>
+#include <xodk/profile/profile.hpp>
 
 namespace xodk::graphics::gl {
 
@@ -131,6 +132,7 @@ extern "C" void APIENTRY glEndList()
 
 extern "C" void APIENTRY glCallList(GLuint name)
 {
+    profile::DrawCallSite callSite(__builtin_return_address(0));
     GuardAllocations([&] {
         if (RecordInList([=] { glCallList(name); }))
             return;
@@ -142,6 +144,7 @@ extern "C" void APIENTRY glCallList(GLuint name)
 
 extern "C" void APIENTRY glCallLists(GLsizei count, GLenum type, const void *names)
 {
+    profile::DrawCallSite callSite(__builtin_return_address(0));
     GuardAllocations([&] {
         Context *context = ContextForCommand();
         if (context == nullptr)

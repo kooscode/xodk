@@ -49,8 +49,9 @@ struct LogLine {
 // Adds a line to the log on screen and prints it to the debug output as "ftp: TEXT". Any thread.
 void Log(LogKind kind, const char *format, ...) __attribute__((format(printf, 2, 3)));
 
-// Up to count lines of the log, oldest first, ending skipNewest lines before the newest (scrolled back).
-[[nodiscard]] std::vector<LogLine> GetLogLines(size_t count, size_t skipNewest);
+// Up to count lines of the log into lines, oldest first, ending skipNewest lines before the newest (scrolled back).
+// lines' entries and their strings are reused: a list read again into the same vector allocates nothing once grown.
+void ReadLogLines(size_t count, size_t skipNewest, std::vector<LogLine> &lines);
 
 // How many lines the log holds.
 [[nodiscard]] size_t GetLogLineCount();
@@ -96,15 +97,16 @@ struct TransferTotals {
     std::string lastName;  // the file the newest transfer moves
 };
 
-[[nodiscard]] TransferTotals GetTransferTotals(bool upload);
+// One direction's transfers into totals, whose name's string is reused (read every second, it allocates nothing).
+void ReadTransferTotals(bool upload, TransferTotals &totals);
 
 // --- Clients
 
 void AddClient(const std::string &address);
 void RemoveClient(const std::string &address);
 
-// The addresses of the connected clients, one entry per connection.
-[[nodiscard]] std::vector<std::string> GetClients();
+// How many clients are connected, counting each connection.
+[[nodiscard]] size_t CountClients();
 
 // --- Requests to the main thread
 

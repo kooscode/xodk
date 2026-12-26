@@ -77,7 +77,7 @@ in GPU memory too. Indices always go into the push buffer (the NV2A has no index
 ## Vertex programs
 
 `GL_ARB_vertex_program`, `GL_NV_vertex_program` and `GL_NV_vertex_program1_1` run on the transform engine through XODK's
-shader assembler (`xodk::graphics::shader`, docs/shaders.md): `glProgramStringARB` takes `!!ARBvp1.0`, `glLoadProgramNV`
+shader assembler (`xodk::graphics::shader`, sdk/docs/shaders.md): `glProgramStringARB` takes `!!ARBvp1.0`, `glLoadProgramNV`
 `!!VP1.0` and `!!VP1.1`, into one namespace of program objects. A failed load sets `GL_PROGRAM_ERROR_POSITION_ARB` to the
 error's byte offset and `GL_PROGRAM_ERROR_STRING_ARB` to "line L, column C: what is wrong". Text loaded again (into any
 object) is not assembled again.

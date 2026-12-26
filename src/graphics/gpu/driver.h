@@ -70,7 +70,7 @@ inline constexpr int NO_CONTEXT = -1;
 inline constexpr uint32_t ENGINE_TIMEOUT_TICKS = 100;
 // A report slot: a 64-bit time stamp, the count, a word the GPU writes 0 into (nxdk_pgraph_tests' zpass tests).
 inline constexpr uint32_t REPORT_SLOT_BYTES = 16;
-inline constexpr uint32_t REPORT_BUFFER_BYTES = REPORT_SLOTS * REPORT_SLOT_BYTES;
+inline constexpr uint32_t REPORT_BUFFER_BYTES = (REPORT_SLOTS + PROFILE_REPORT_SLOTS) * REPORT_SLOT_BYTES;
 
 struct DriverState {
     bool running = false;
@@ -111,6 +111,9 @@ struct DriverState {
     uint32_t *head = nullptr;
     uint32_t *tail = nullptr;
     uint32_t *put = nullptr;
+    // put as the GPU was last told it (StartPushBuffer): blocks after it wait for the next start (EndPushBatched).
+    uint32_t *startedPut = nullptr;
+    uint32_t pushStarts = 0;  // the times the GPU was started on the push buffer (detail::CountPushStarts)
     uint32_t *reservedEnd = nullptr;
     volatile uint32_t *userArea = nullptr;
     // Where the block being written started, and what the push buffer has carried since the GPU started
@@ -176,6 +179,8 @@ struct DriverState {
     // Whether the render target set last has a depth-stencil buffer (ClearDepthStencil and FillDepthStencil skip it
     // otherwise, since the colour buffer stands in for it).
     bool targetHasDepthStencil = true;
+    // The render target set last (GetRenderTarget).
+    RenderTarget renderTarget;
     float depthScale = 0;
     float globalScale = 1;
     int frontIndex = 0;
@@ -275,11 +280,18 @@ void CopyTilesToGraphics();
 bool AssignTile(int index, uint32_t address, uint32_t bytes, uint32_t pitch, uint32_t zStartTag, uint32_t zOffset, uint32_t flags);
 void ReleaseTile(int index, bool clearZOffset);
 
+// Makes every framebuffer tile the title before left invalid, in PFB (CopyTilesToGraphics then carries that into
+// PGRAPH). For a driver start, with the FIFO stopped and PGRAPH reset.
+void ReleaseInheritedTiles();
+
 // A graphics object of objectClass with handle, in new instance memory.
 [[nodiscard]] DmaObject CreateGraphicsObject(uint32_t handle, uint32_t objectClass);
 
 // Makes the engine read the push buffer up to put.
 void StartPushBuffer();
+
+// Starts the GPU on blocks EndPushBatched left waiting, before anything waits for the GPU.
+void StartPendingBlocks();
 
 // The pusher's get register (where it reads next). A thread other than the one shutting the GPU down stops here for
 // good; once the GPU is shut down, the push buffer reads as fully read (get = put).

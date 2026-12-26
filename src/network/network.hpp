@@ -74,8 +74,10 @@ enum class InitializeResult : uint8_t {
 [[nodiscard]] InitializeResult Initialize(const Ipv4Settings *settings);
 
 // Stops the network: DHCP, the interface and the NIC (its interrupt and buffers). Every socket must be closed first.
-// Initialize can start it again, with other settings. Nothing happens when it is not running.
-void Shutdown();
+// Initialize can start it again, with other settings. Nothing happens when it is not running. releaseLease also gives
+// a DHCP address back to the server first (one message, no answer waited for), for a launcher whose next title asks
+// for an address of its own.
+void Shutdown(bool releaseLease = false);
 
 // Whether Initialize has succeeded (and Shutdown has not run since), so sockets can be opened.
 [[nodiscard]] bool IsStarted();
@@ -90,9 +92,22 @@ struct InterfaceAddresses {
     Ipv4Address primaryDns;
     Ipv4Address secondaryDns;
     std::array<uint8_t, 6> macAddress;
-    bool linkUp;  // a cable is connected
+    bool linkUp;    // a cable is connected
+    bool usesDhcp;  // the address came from DHCP, not from the settings
 };
 
 [[nodiscard]] InterfaceAddresses GetAddresses();
+
+// --- The DNS servers while the network runs
+
+// Looks names up with these servers from now on, without a Shutdown and Initialize: for a title that is pointed at
+// another service's DNS at run time. ANY_ADDRESS for one goes back to the server the network started with for it: the
+// one the console's settings or Initialize's settings name, else the one DHCP gave (none with a static address and no
+// server named). The servers stay over a DHCP lease's renewal, and names already looked up are forgotten
+// (ClearNameCache). False when the network is not started.
+[[nodiscard]] bool SetDnsServers(Ipv4Address primary, Ipv4Address secondary);
+
+// Forgets every name looked up so far, so the next look-up of each asks the DNS servers again.
+void ClearNameCache();
 
 }  // namespace xodk::network

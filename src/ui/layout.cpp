@@ -7,6 +7,7 @@
 #include <xodk/ui/ui.hpp>
 
 #include "ui/scratch_text.h"
+#include "ui/theme_private.h"
 
 #include <algorithm>
 #include <array>
@@ -126,6 +127,14 @@ float FitScale(std::string_view text, float width, float largest, float smallest
     return 0;
 }
 
+float FitScaleInBox(std::string_view text, float width, float height, float largest, float smallest)
+{
+    smallest = std::min(smallest, largest);
+    while (largest > smallest && GetTextHeight(largest) > height + 0.01f)
+        largest -= 1;
+    return FitScale(text, width, largest, smallest);
+}
+
 namespace {
 
 // A text fitted once, kept so fitting it again (each frame) costs nothing: what it was fitted for, and the result.
@@ -222,6 +231,38 @@ float DrawFittedTextCentred(float centreX, float y, const FittedText &text, Colo
         DrawCentredText(centreX, lineY, line, colour, text.scale);
         lineY += GetTextHeight(text.scale) + lineGap;
     }
+    return MeasureFittedHeight(text, lineGap);
+}
+
+// The fitting calls in a given font: the theme's font is that font while the call above each runs.
+
+const FittedText &FitText(std::string_view text, float width, float largest, float smallest, int maxLines, Font font)
+{
+    RoleFontScope fitted(true, font);
+    return FitText(text, width, largest, smallest, maxLines);
+}
+
+float FitScale(std::string_view text, float width, float largest, float smallest, Font font)
+{
+    RoleFontScope fitted(true, font);
+    return FitScale(text, width, largest, smallest);
+}
+
+float DrawFittedText(float x, float y, const FittedText &text, Colour colour, float lineGap, Font font)
+{
+    RoleFontScope drawn(true, font);
+    return DrawFittedText(x, y, text, colour, lineGap);
+}
+
+float DrawFittedTextCentred(float centreX, float y, const FittedText &text, Colour colour, float lineGap, Font font)
+{
+    RoleFontScope drawn(true, font);
+    return DrawFittedTextCentred(centreX, y, text, colour, lineGap);
+}
+
+float MeasureFittedHeight(const FittedText &text, float lineGap, Font font)
+{
+    RoleFontScope measured(true, font);
     return MeasureFittedHeight(text, lineGap);
 }
 

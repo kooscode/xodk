@@ -9,21 +9,29 @@
 // directory and the temporary folder; what the console cannot do (links), which must fail with errc::not_supported;
 // and names: spaces, FATX's 42-character limit (and the drive's own, from pathconf, with safe saves), MAX_PATH,
 // characters FATX may not hold. Each check prints
-// "cxx_files: PASS ...", "FAIL ..." or "INFO ..." to the debug output.
+// "cxx_files: PASS ...", "FAIL ..." or "INFO ..." to the debug output, and the run ends with
+// "cxx_files: done, N passed, M failed".
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <dirent.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <xodk.hpp>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
+#include <utime.h>
 #include <vector>
 
 #include "test_status.hpp"
@@ -34,11 +42,14 @@ namespace status = tests::status;
 
 namespace {
 
+int passes = 0;
 int failures = 0;
 
 void Check(bool passed, const char *check, const std::string &detail = {})
 {
-    if (!passed)
+    if (passed)
+        passes++;
+    else
         failures++;
     status::Report(passed ? status::Verdict::PASS : status::Verdict::FAIL, "cxx_files: %s %s %s\n", passed ? "PASS" : "FAIL", check, detail.c_str());
 }
@@ -555,11 +566,92 @@ void CheckNames()
     Check(!error && !fs::exists(folder), "remove_all the names", std::format("{} removed", removed));
 }
 
+// The POSIX calls ported C code uses on the same files: a directory read entry by entry, the drive's space, a file's
+// times, its read-only attribute and its length by path.
+void CheckPosixCalls()
+{
+    fs::path folder = work / "posix";
+    std::error_code error;
+    fs::create_directory(folder, error);
+    fs::create_directory(folder / "inner", error);
+    WriteAll(folder / "one.txt", "0123456789", std::ios::out | std::ios::binary);
+    WriteAll(folder / "two.txt", "two", std::ios::out | std::ios::binary);
+    for (int pass = 0; pass < 2; pass++) {
+        DIR *directory = opendir(folder.string().c_str());
+        int files = 0;
+        int folders = 0;
+        bool named = false;
+        if (directory != nullptr && pass == 1) {
+            readdir(directory);
+            rewinddir(directory);
+        }
+        while (directory != nullptr) {
+            const dirent *entry = readdir(directory);
+            if (entry == nullptr)
+                break;
+            (entry->d_type == DT_DIR ? folders : files)++;
+            named = named || (std::string_view(entry->d_name) == "one.txt" && entry->d_type == DT_REG);
+        }
+        Check(directory != nullptr && files == 2 && folders == 1 && named, pass == 0 ? "opendir, readdir" : "rewinddir starts over",
+              std::format("{} files, {} folders", files, folders));
+        if (directory != nullptr)
+            Check(closedir(directory) == 0, "closedir");
+    }
+    DIR *empty = opendir((folder / "inner").string().c_str());
+    Check(empty != nullptr && readdir(empty) == nullptr, "an empty directory has no entries");
+    if (empty != nullptr)
+        closedir(empty);
+    errno = 0;
+    Check(opendir((folder / "missing").string().c_str()) == nullptr && errno == ENOENT, "opendir of a missing folder", std::format("errno {}", errno));
+    errno = 0;
+    Check(opendir((folder / "one.txt").string().c_str()) == nullptr && errno == ENOTDIR, "opendir of a file", std::format("errno {}", errno));
+
+    struct statvfs space {};
+    fs::space_info expected = fs::space(folder, error);
+    bool measured = statvfs(folder.string().c_str(), &space) == 0;
+    std::uintmax_t capacity = static_cast<std::uintmax_t>(space.f_blocks) * space.f_frsize;
+    Check(measured && space.f_frsize != 0 && capacity == expected.capacity && space.f_bavail <= space.f_blocks, "statvfs gives filesystem::space's capacity",
+          std::format("{} blocks of {}, {} free", space.f_blocks, space.f_frsize, space.f_bavail));
+
+    std::optional<xodk::console::storage::DriveSpace> drive = xodk::console::storage::GetDriveSpace(folder.string().c_str());
+    Check(drive.has_value() && drive->clusterBytes != 0 && drive->clusterBytes == space.f_frsize, "GetDriveSpace gives the cluster's size",
+          std::format("{} bytes", drive ? drive->clusterBytes : 0));
+
+    std::string one = (folder / "one.txt").string();
+    struct utimbuf times {};
+    times.actime = 1'700'000'000;
+    times.modtime = 1'700'000'000;
+    struct stat status {};
+    bool timed = utime(one.c_str(), &times) == 0 && stat(one.c_str(), &status) == 0;
+    Check(timed && status.st_mtime >= 1'700'000'000 && status.st_mtime <= 1'700'000'002, "utime sets the last write time",
+          std::format("{}", static_cast<long long>(status.st_mtime)));
+    struct timeval exact[2] = {{1'600'000'000, 0}, {1'600'000'000, 0}};
+    timed = utimes(one.c_str(), exact) == 0 && stat(one.c_str(), &status) == 0;
+    Check(timed && status.st_mtime >= 1'600'000'000 && status.st_mtime <= 1'600'000'002, "utimes sets the last write time",
+          std::format("{}", static_cast<long long>(status.st_mtime)));
+
+    bool locked = chmod(one.c_str(), S_IRUSR) == 0;
+    std::FILE *refused = std::fopen(one.c_str(), "r+b");
+    Check(locked && refused == nullptr, "chmod without the write bit makes the file read-only");
+    if (refused != nullptr)
+        std::fclose(refused);
+    bool unlocked = chmod(one.c_str(), S_IRUSR | S_IWUSR) == 0;
+    std::FILE *allowed = std::fopen(one.c_str(), "r+b");
+    Check(unlocked && allowed != nullptr, "chmod with the write bit makes it writable again");
+    if (allowed != nullptr)
+        std::fclose(allowed);
+
+    Check(truncate(one.c_str(), 4) == 0 && fs::file_size(one, error) == 4, "truncate shortens a file by its path",
+          std::format("{} bytes", fs::file_size(one, error)));
+    errno = 0;
+    Check(truncate((folder / "missing.txt").string().c_str(), 0) == -1 && errno == ENOENT, "truncate of a missing file", std::format("errno {}", errno));
+}
+
 }  // namespace
 
 int main()
 {
-    constexpr int GROUPS = 10;
+    constexpr int GROUPS = 11;
     status::Start("cxx_files", GROUPS);
     try {
         status::Begin("paths");
@@ -591,13 +683,15 @@ int main()
         CheckUnsupported();
         status::Begin("names");
         CheckNames();
+        status::Begin("POSIX directory, space, time and attribute calls");
+        CheckPosixCalls();
 
         std::uintmax_t removed = fs::remove_all(work, error);
         Check(!error && !fs::exists(work), "the work folder removed", std::format("{} removed", removed));
     } catch (const std::exception &thrown) {
         Check(false, "unexpected exception", thrown.what());
     }
-    std::printf("cxx_files: %s (%d failures)\n", failures == 0 ? "ALL PASS" : "DONE", failures);
+    std::printf("cxx_files: done, %d passed, %d failed\n", passes, failures);
     status::Finish();
     for (;;)
         std::this_thread::sleep_for(std::chrono::seconds(1));

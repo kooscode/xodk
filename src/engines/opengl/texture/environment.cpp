@@ -17,6 +17,7 @@
 
 #include "engines/opengl/texture/textures.h"
 
+#include "engines/opengl/state/rounding.h"
 #include "engines/opengl/texture/texture_shader.h"
 
 #include <algorithm>
@@ -218,7 +219,7 @@ ModeFunctions FunctionsOf(const TextureEnvironment &environment, BaseFormat base
 uint32_t PackColor(const GLfloat (&color)[4])
 {
     auto channel = [&color](int index) {
-        return static_cast<uint32_t>(std::lround(std::clamp(color[index], 0.0f, 1.0f) * 255.0f));
+        return static_cast<uint32_t>(RoundToInteger(std::clamp(color[index], 0.0f, 1.0f) * 255.0f));
     };
     return (channel(3) << 24) | (channel(0) << 16) | (channel(1) << 8) | channel(2);
 }

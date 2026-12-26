@@ -266,7 +266,7 @@ void CheckIniFiles(const std::filesystem::path &folder)
     ini::Document loaded;
     Check("load", ini::Document::LoadFile(path.c_str(), &loaded) == ini::Result::SUCCESS);
     Check("it loads what was saved", loaded.WriteText(), document.WriteText());
-    std::string longName = (folder / std::string(safe_save::GetLongestNameCharacters(folder.c_str()) + 1, 'n')).string();
+    std::string longName = (folder / std::string(safe_save::GetLongestNameCharacters(folder.string().c_str()) + 1, 'n')).string();
     Check("a name longer than FATX allows", document.SaveFile(longName.c_str()) == ini::Result::INVALID_NAME);
     std::string noFolder = (folder / "missing" / "settings.ini").string();
     Check("a folder that is not there", document.SaveFile(noFolder.c_str()) == ini::Result::WRITE_FAILED);
@@ -428,7 +428,7 @@ void CheckJsonFiles(const std::filesystem::path &folder)
     Check("it loads what was saved", Write(loaded), TITLE);
     std::ofstream(path, std::ios::binary) << "{ broken";
     Check("a broken file", json::Document::LoadFile(path.c_str(), {}, &loaded, &error) == json::Result::INVALID_JSON && error.line == 1);
-    std::string longName = (folder / std::string(safe_save::GetLongestNameCharacters(folder.c_str()) + 1, 'n')).string();
+    std::string longName = (folder / std::string(safe_save::GetLongestNameCharacters(folder.string().c_str()) + 1, 'n')).string();
     Check("a name longer than FATX allows", document.SaveFile(longName.c_str(), json::Formatting::COMPACT) == json::Result::INVALID_NAME);
 }
 
@@ -453,9 +453,9 @@ void CheckSafeSave(const std::filesystem::path &folder)
                                safe_save::ReadFileContents(path.c_str(), &text) == safe_save::Result::SUCCESS && text.empty());
     Check("a missing file", safe_save::ReadFileContents((folder / "none.bin").string().c_str(), &text) == safe_save::Result::FILE_NOT_FOUND);
     // The build machine's drive takes longer names than FATX (255 on Linux); the console's FATX drives take 42.
-    size_t longest = safe_save::GetLongestNameCharacters(folder.c_str());
+    size_t longest = safe_save::GetLongestNameCharacters(folder.string().c_str());
     Check("the drive's longest name", longest >= safe_save::FATX_NAME_CHARACTERS &&
-                                          safe_save::GetLongestNameCharacters((folder / "not" / "there.bin").c_str()) == longest);
+                                          safe_save::GetLongestNameCharacters((folder / "not" / "there.bin").string().c_str()) == longest);
     std::string fits = (folder / std::string(longest, 'a')).string();
     Check("a name of the drive's longest", safe_save::ReplaceFileContents(fits.c_str(), std::string_view("x")) == safe_save::Result::SUCCESS);
     std::string profileTemporary = safe_save::MakeTemporaryPath("E:\\UDATA\\584f0001\\profile.bin");
@@ -636,8 +636,8 @@ void CheckZipFromPython(const std::filesystem::path &folder)
                                                                !std::filesystem::exists(safe_save::MakeTemporaryPath(target)));
 
     std::string unsafe = (folder / "unsafe.zip").string();
-    std::string longFile(safe_save::GetLongestNameCharacters(folder.c_str()) + 1, 'f');
-    std::string longFolder(safe_save::GetLongestNameCharacters(folder.c_str()) + 1, 'd');
+    std::string longFile(safe_save::GetLongestNameCharacters(folder.string().c_str()) + 1, 'f');
+    std::string longFolder(safe_save::GetLongestNameCharacters(folder.string().c_str()) + 1, 'd');
     RunPython("import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1], \"w\")\nz.writestr(\"fine.txt\", \"x\")\n"
               "z.writestr(\"../evil.txt\", \"x\")\nz.writestr(sys.argv[2], \"x\")\nz.writestr(sys.argv[3] + \"/a.txt\", \"x\")\n"
               "z.writestr(\"bad:name.txt\", \"x\")\nz.close()",
@@ -667,7 +667,7 @@ void CheckZipFromPython(const std::filesystem::path &folder)
     zip::Reader beyond;
     Check("zip: a 43-character name fails the check for FATX", zip::Reader::OpenFile(beyondFATX.c_str(), &beyond) == zip::Result::SUCCESS &&
                                                                     beyond.CheckEntries(&report) == zip::Result::NAME_TOO_LONG);
-    Check("zip: and passes the check for a drive that takes it", beyond.CheckEntries(&report, folder.c_str()) == zip::Result::SUCCESS);
+    Check("zip: and passes the check for a drive that takes it", beyond.CheckEntries(&report, folder.string().c_str()) == zip::Result::SUCCESS);
 
     std::string notZip = (folder / "not.zip").string();
     WriteWhole(notZip, "this is not a zip archive at all");

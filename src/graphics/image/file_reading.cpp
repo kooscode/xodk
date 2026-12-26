@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <memory>
+#include <new>
 
 namespace xodk::graphics::image {
 
@@ -31,7 +32,12 @@ LoadResult ReadWholeFile(const char *path, std::vector<uint8_t> *bytes)
     long size = ftell(file.get());
     if (size < 0 || fseek(file.get(), 0, SEEK_SET) != 0)
         return LoadResult::READ_FAILED;
-    bytes->resize(static_cast<size_t>(size));
+    // A file larger than the memory left is the title's to handle: a result, not an exception through C callers.
+    try {
+        bytes->resize(static_cast<size_t>(size));
+    } catch (const std::bad_alloc &) {
+        return LoadResult::OUT_OF_MEMORY;
+    }
     if (fread(bytes->data(), 1, bytes->size(), file.get()) != bytes->size())
         return LoadResult::READ_FAILED;
     return LoadResult::SUCCESS;

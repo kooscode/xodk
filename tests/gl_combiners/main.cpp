@@ -513,6 +513,90 @@ void TestFullChain()
     CheckError("no error after the full chain", GL_NO_ERROR);
 }
 
+// Titles take turns between a few wirings and send each whole again before its draws: a wiring drawn before is
+// built from the set-up kept for it (with the constants as they are now), and fixed-function draws in between keep
+// theirs.
+void TestKeptWirings()
+{
+    BeginGroup("register combiner wirings taken in turn");
+    ResetState();
+    // Wiring A: spare 0 is constant colour 0. Wiring B: spare 0 is the primary colour.
+    auto wireConstant = []() {
+        SumInto(GL_COMBINER0_NV, GL_RGB, GL_CONSTANT_COLOR0_NV, GL_UNSIGNED_IDENTITY_NV, GL_ZERO, GL_UNSIGNED_IDENTITY_NV);
+        OutputSpareZero(GL_RGB);
+    };
+    auto wirePrimary = []() {
+        SumInto(GL_COMBINER0_NV, GL_RGB, GL_PRIMARY_COLOR_NV, GL_UNSIGNED_IDENTITY_NV, GL_ZERO, GL_UNSIGNED_IDENTITY_NV);
+        OutputSpareZero(GL_RGB);
+    };
+    const GLfloat constants[3][3] = {{0.8f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.8f}, {0.4f, 0.4f, 0.0f}};
+    float x = 20.0f;
+    for (int turn = 0; turn < 3; turn++) {
+        glEnable(GL_REGISTER_COMBINERS_NV);
+        wireConstant();
+        SetConstant(GL_CONSTANT_COLOR0_NV, constants[turn][0], constants[turn][1], constants[turn][2]);
+        glColor3f(0.0f, 0.6f, 0.0f);
+        Quad(x, 300.0f, 32.0f);
+        char name[64];
+        std::snprintf(name, sizeof(name), "turn %d: constant wiring takes the current constant", turn + 1);
+        CheckPixel(name, static_cast<int>(x) + 16, 316, static_cast<int>(constants[turn][0] * 255.0f + 0.5f),
+                   static_cast<int>(constants[turn][1] * 255.0f + 0.5f), static_cast<int>(constants[turn][2] * 255.0f + 0.5f), 2);
+        x += 40.0f;
+        wirePrimary();
+        Quad(x, 300.0f, 32.0f);
+        std::snprintf(name, sizeof(name), "turn %d: primary colour wiring", turn + 1);
+        CheckPixel(name, static_cast<int>(x) + 16, 316, 0, 153, 0, 2);
+        x += 40.0f;
+        glDisable(GL_REGISTER_COMBINERS_NV);
+        glColor3f(0.6f, 0.6f, 0.6f);
+        Quad(x, 300.0f, 32.0f);
+        std::snprintf(name, sizeof(name), "turn %d: fixed function in between", turn + 1);
+        CheckPixel(name, static_cast<int>(x) + 16, 316, 153, 153, 153, 2);
+        x += 40.0f;
+    }
+    CheckError("no error after the wirings in turn", GL_NO_ERROR);
+}
+
+// More wirings in turn than the GL keeps (CombinerWirings): each still draws its own result at every turn, the ones
+// that lost their slot included.
+void TestManyWiringsInTurn()
+{
+    BeginGroup("more register combiner wirings in turn than are kept");
+    ResetState();
+    glEnable(GL_REGISTER_COMBINERS_NV);
+    constexpr int WIRINGS = 40;
+    SetConstant(GL_CONSTANT_COLOR0_NV, 0.8f, 0.4f, 0.2f);
+    glColor3f(0.2f, 0.4f, 0.8f);
+    int failures = 0;
+    for (int turn = 0; turn < 3; turn++) {
+        for (int wiring = 0; wiring < WIRINGS; wiring++) {
+            // The wirings differ in their stage count and in what the last stage puts in spare 0: the constant or the
+            // primary colour.
+            int stages = 1 + wiring / 2 % 8;
+            bool constant = wiring % 2 == 0;
+            // 40 wirings from 16 shapes would repeat: the mapping of an unused input of stage 0's alpha tells them apart.
+            GLenum spareMapping = wiring < 16 ? GL_UNSIGNED_IDENTITY_NV : wiring < 32 ? GL_UNSIGNED_INVERT_NV : GL_EXPAND_NORMAL_NV;
+            glCombinerParameteriNV(GL_NUM_GENERAL_COMBINERS_NV, stages);
+            GLenum last = static_cast<GLenum>(GL_COMBINER0_NV + stages - 1);
+            SumInto(last, GL_RGB, constant ? GL_CONSTANT_COLOR0_NV : GL_PRIMARY_COLOR_NV, GL_UNSIGNED_IDENTITY_NV, GL_ZERO,
+                    GL_UNSIGNED_IDENTITY_NV);
+            glCombinerInputNV(GL_COMBINER0_NV, GL_ALPHA, GL_VARIABLE_D_NV, GL_ZERO, spareMapping, GL_ALPHA);
+            OutputSpareZero(GL_RGB);
+            float x = 20.0f + 14.0f * static_cast<float>(wiring);
+            float y = 340.0f + 14.0f * static_cast<float>(turn);
+            Quad(x, y, 12.0f);
+            char pixel[128];
+            if (!PixelMatches(static_cast<int>(x) + 6, static_cast<int>(y) + 6, constant ? 204 : 51, 102, constant ? 51 : 204, 2, pixel))
+                failures++;
+        }
+    }
+    char detail[48];
+    std::snprintf(detail, sizeof(detail), "%d of 120 quads wrong", failures);
+    Report(failures == 0, "40 wirings in turn, three turns: each draws its own colour", detail);
+    glCombinerParameteriNV(GL_NUM_GENERAL_COMBINERS_NV, 1);
+    CheckError("no error after the many wirings", GL_NO_ERROR);
+}
+
 void TestCombinerBasics()
 {
     BeginGroup("register combiner arithmetic");
@@ -643,6 +727,50 @@ void TestCombinerBasics()
 }
 
 // Dot3 bump mapping: a normal map dotted with a light vector in the primary colour, times a base texture.
+// Switching the register combiners off and on between draws: each draw takes the set-up of its mode, a set-up sent
+// again after the switch has the constants and inputs changed while the other mode drew, and the texture environment
+// changed while the combiners drew applies once they are off.
+void TestSwitchingCombiners()
+{
+    BeginGroup("register combiners switched between draws");
+    ResetState();
+    glActiveTexture(GL_TEXTURE0);
+    GLuint green = SolidTexture(0, 255, 0);
+    glEnable(GL_TEXTURE_2D);
+    SetConstant(GL_CONSTANT_COLOR0_NV, 1.0f, 0.0f, 0.0f);
+    SumInto(GL_COMBINER0_NV, GL_RGB, GL_CONSTANT_COLOR0_NV, GL_UNSIGNED_IDENTITY_NV, GL_ZERO, GL_UNSIGNED_IDENTITY_NV);
+    OutputSpareZero(GL_RGB);
+    glEnable(GL_REGISTER_COMBINERS_NV);
+    Quad(20.0f, 300.0f, 32.0f);
+    glDisable(GL_REGISTER_COMBINERS_NV);
+    Quad(60.0f, 300.0f, 32.0f);
+    glEnable(GL_REGISTER_COMBINERS_NV);
+    Quad(100.0f, 300.0f, 32.0f);
+    CheckPixel("combiners on: constant 0", 36, 316, 255, 0, 0);
+    CheckPixel("combiners off: the texture environment", 76, 316, 0, 255, 0);
+    CheckPixel("combiners on again: constant 0", 116, 316, 255, 0, 0);
+    glDisable(GL_REGISTER_COMBINERS_NV);
+    SetConstant(GL_CONSTANT_COLOR0_NV, 0.0f, 0.0f, 1.0f);
+    Quad(140.0f, 300.0f, 32.0f);
+    glEnable(GL_REGISTER_COMBINERS_NV);
+    Quad(180.0f, 300.0f, 32.0f);
+    CheckPixel("a constant changed while off", 196, 316, 0, 0, 255);
+    glDisable(GL_REGISTER_COMBINERS_NV);
+    SetConstant(GL_CONSTANT_COLOR1_NV, 1.0f, 0.0f, 1.0f);
+    SumInto(GL_COMBINER0_NV, GL_RGB, GL_CONSTANT_COLOR1_NV, GL_UNSIGNED_IDENTITY_NV, GL_ZERO, GL_UNSIGNED_IDENTITY_NV);
+    Quad(220.0f, 300.0f, 32.0f);
+    glEnable(GL_REGISTER_COMBINERS_NV);
+    Quad(260.0f, 300.0f, 32.0f);
+    CheckPixel("an input changed while off", 276, 316, 255, 0, 255);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);
+    glDisable(GL_REGISTER_COMBINERS_NV);
+    glColor3f(1.0f, 0.0f, 0.0f);
+    Quad(300.0f, 300.0f, 32.0f);
+    glColor3f(1.0f, 1.0f, 1.0f);
+    CheckPixel("a texture environment changed while on", 316, 316, 255, 255, 0);
+    glDeleteTextures(1, &green);
+}
+
 void TestDot3BumpMapping()
 {
     BeginGroup("dot3 bump mapping (T3.4)");
@@ -1314,10 +1442,13 @@ int main()
         return 1;
     }
     std::printf("gl_combiners: running\n");
-    status::Start("gl_combiners", 14, status::Display::OVER_GPU);
+    status::Start("gl_combiners", 16, status::Display::OVER_GPU);
     TestCombinerState();
     TestCombinerBasics();
     TestFullChain();
+    TestKeptWirings();
+    TestManyWiringsInTurn();
+    TestSwitchingCombiners();
     TestDot3BumpMapping();
     TestPerPixelSpecular();
     TestFinalCombinerFog();

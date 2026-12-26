@@ -5,7 +5,9 @@
 // DDS do, averages each level from the one above and keeps the colours and alpha a decoder reads back; DDS files written
 // by SaveDDS load back the same, and hand-made headers (DXT1 to DXT5, DX10's BC1 to BC3, cube maps, premultiplied alpha,
 // volumes, uncompressed and truncated files) load or fail as image.hpp says; tools/texture_compressor writes what
-// Compress makes. The DXT decoder here follows the EXT_texture_compression_s3tc specification. Each check prints
+// Compress makes; with the memory gone, the loads and the compression answer OUT_OF_MEMORY or false instead of throwing
+// (titles build without exceptions, and C callers cannot take one). The DXT decoder here follows the
+// EXT_texture_compression_s3tc specification. Each check prints
 // "image_host: PASS name" or "image_host: FAIL name" with what it got; the exit status is the number of failures.
 //     image_host TEXTURE_COMPRESSOR
 
@@ -18,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <new>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -28,11 +31,42 @@
 
 using namespace xodk::graphics;
 
+// While true, every allocation of more than LARGE_ALLOCATION bytes fails as when a console's memory is gone.
+bool failingLargeAllocations = false;
+constexpr size_t LARGE_ALLOCATION = 64 * 1024;
+
+void *operator new(size_t bytes)
+{
+    if (failingLargeAllocations && bytes > LARGE_ALLOCATION)
+        throw std::bad_alloc();
+    void *memory = std::malloc(bytes == 0 ? 1 : bytes);
+    if (memory == nullptr)
+        throw std::bad_alloc();
+    return memory;
+}
+
+void operator delete(void *memory) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete(void *memory, size_t) noexcept
+{
+    std::free(memory);
+}
+
 namespace {
 
 int failures = 0;
 // A folder of this run's own for the files the checks write.
 std::filesystem::path folder;
+
+// Where a command line sends output nobody reads.
+#ifdef _WIN32
+const char *const NULL_DEVICE = "NUL";
+#else
+const char *const NULL_DEVICE = "/dev/null";
+#endif
 
 void Check(const std::string &name, bool passed, const std::string &detail = "")
 {
@@ -315,7 +349,7 @@ void CheckRoundTrips()
             written.premultipliedAlpha = premultiplied;
             std::filesystem::path path = folder / "round_trip.dds";
             image::CompressedImage read;
-            done = done && image::SaveDDS(written, path.c_str()) && image::LoadDDS(path.c_str(), &read) == image::LoadResult::SUCCESS;
+            done = done && image::SaveDDS(written, path.string().c_str()) && image::LoadDDS(path.string().c_str(), &read) == image::LoadResult::SUCCESS;
             std::string name = "DDS round trip of format " + std::to_string(static_cast<int>(format)) + (premultiplied ? " premultiplied" : "");
             Check(name, done && SameImage(written, read));
             std::vector<uint8_t> bytes = ReadFile(path);
@@ -332,9 +366,9 @@ void CheckRoundTrips()
     image::CompressedImage read;
     std::filesystem::path path = folder / "cube.dds";
     bool done = image::CompressCubeMap(faces, image::CompressedFormat::DXT5, image::Mipmaps::ALL, image::CompressionQuality::FAST, &cube)
-                && image::SaveDDS(cube, path.c_str()) && image::LoadDDS(path.c_str(), &read) == image::LoadResult::SUCCESS;
+                && image::SaveDDS(cube, path.string().c_str()) && image::LoadDDS(path.string().c_str(), &read) == image::LoadResult::SUCCESS;
     Check("a cube map's DDS round trip", done && SameImage(cube, read));
-    Check("a missing file cannot be opened", image::LoadDDS((folder / "missing.dds").c_str(), &read) == image::LoadResult::CANNOT_OPEN);
+    Check("a missing file cannot be opened", image::LoadDDS((folder / "missing.dds").string().c_str(), &read) == image::LoadResult::CANNOT_OPEN);
 }
 
 // --- Hand-made headers
@@ -474,20 +508,45 @@ void CheckTool(const char *compressor)
     }
     std::filesystem::path png = folder / "picture.png";
     std::filesystem::path dds = folder / "picture.dds";
-    bool written = stbi_write_png(png.c_str(), 64, 32, 4, rgba.data(), 64 * 4) != 0;
-    std::string command = std::string(compressor) + " " + png.string() + " " + dds.string() + " >/dev/null";
+    bool written = stbi_write_png(png.string().c_str(), 64, 32, 4, rgba.data(), 64 * 4) != 0;
+    // The program's path as the system's command interpreter takes it (backslashes on Windows).
+    std::string program = std::filesystem::path(compressor).make_preferred().string();
+    std::string command = program + " " + png.string() + " " + dds.string() + " >" + NULL_DEVICE;
     image::CompressedImage fromTool;
     image::CompressedImage direct;
-    bool done = written && std::system(command.c_str()) == 0 && image::LoadDDS(dds.c_str(), &fromTool) == image::LoadResult::SUCCESS
+    bool done = written && std::system(command.c_str()) == 0 && image::LoadDDS(dds.string().c_str(), &fromTool) == image::LoadResult::SUCCESS
                 && image::Compress(picture, image::CompressedFormat::DXT5, image::Mipmaps::ALL, image::CompressionQuality::BEST, &direct);
     Check("texture_compressor writes Compress's best DXT5 of a picture with smooth alpha", done && SameImage(fromTool, direct));
     std::filesystem::path odd = folder / "odd.png";
-    written = stbi_write_png(odd.c_str(), 6, 4, 4, rgba.data(), 6 * 4) != 0;
-    command = std::string(compressor) + " " + odd.string() + " " + (folder / "odd.dds").string() + " 2>/dev/null";
+    written = stbi_write_png(odd.string().c_str(), 6, 4, 4, rgba.data(), 6 * 4) != 0;
+    command = program + " " + odd.string() + " " + (folder / "odd.dds").string() + " 2>" + NULL_DEVICE;
     Check("texture_compressor refuses sides that are not powers of two", written && std::system(command.c_str()) != 0);
 }
 
 }  // namespace
+
+// With large allocations failing: a DDS file and its bytes of 128 KB of blocks, and a 256 x 256 picture to compress.
+void CheckOutOfMemory()
+{
+    image::CompressedImage written;
+    bool made = image::Compress(MakePicture(512, 512, OpaqueAlpha), image::CompressedFormat::DXT1, image::Mipmaps::NONE,
+                                image::CompressionQuality::FAST, &written);
+    std::filesystem::path path = folder / "large.dds";
+    made = made && image::SaveDDS(written, path.string().c_str());
+    std::ifstream file(path, std::ios::binary);
+    std::vector<char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    image::Image picture = MakePicture(256, 256, OpaqueAlpha);
+    image::CompressedImage loaded;
+    image::CompressedImage compressed;
+    failingLargeAllocations = true;
+    image::LoadResult fromMemory = image::LoadDDSFromMemory(bytes.data(), bytes.size(), &loaded);
+    image::LoadResult fromFile = image::LoadDDS(path.string().c_str(), &loaded);
+    bool compressedAnyway = image::Compress(picture, image::CompressedFormat::DXT1, image::Mipmaps::ALL, image::CompressionQuality::FAST, &compressed);
+    failingLargeAllocations = false;
+    Check("out of memory: a DDS file's bytes load as OUT_OF_MEMORY", made && fromMemory == image::LoadResult::OUT_OF_MEMORY);
+    Check("out of memory: a DDS file loads as OUT_OF_MEMORY", made && fromFile == image::LoadResult::OUT_OF_MEMORY);
+    Check("out of memory: compression fails without throwing", !compressedAnyway);
+}
 
 int main(int argc, char **argv)
 {
@@ -495,12 +554,9 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "usage: image_host TEXTURE_COMPRESSOR\n");
         return 1;
     }
-    std::string pattern = (std::filesystem::temp_directory_path() / "image_host_XXXXXX").string();
-    if (mkdtemp(pattern.data()) == nullptr) {
-        std::perror("image_host: mkdtemp");
-        return 1;
-    }
-    folder = pattern;
+    folder = std::filesystem::temp_directory_path() / ("image_host_" + std::to_string(getpid()));
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
     CheckLayout();
     CheckFormatChoice();
     CheckQuality();
@@ -508,6 +564,7 @@ int main(int argc, char **argv)
     CheckRoundTrips();
     CheckHeaders();
     CheckTool(argv[1]);
+    CheckOutOfMemory();
     std::filesystem::remove_all(folder);
     std::printf("image_host: %d failure%s\n", failures, failures == 1 ? "" : "s");
     return failures;

@@ -24,6 +24,8 @@
 
 namespace xodk::graphics::gl {
 
+uint32_t uploadCallSite = 0;
+
 namespace {
 
 using Kind = StateValue::Kind;
@@ -548,6 +550,7 @@ void SetTextureParameter(GLenum target, GLenum name, const GLfloat *values)
         RecordError(*context, error);
         return;
     }
+    TextureParametersChanged(*texture);
     MarkTexturesDirty(*context);
 }
 
@@ -781,8 +784,10 @@ void SetEnvironment(GLenum target, GLenum name, const GLfloat *values)
     }
     // GL_TEXTURE_ENV's values are the combiners' alone (texture/environment.cpp); a value the unit has changes nothing.
     if (target == GL_TEXTURE_ENV) {
-        if (environment != before)
+        if (environment != before) {
             context->MarkDirty(Dirty::COMBINERS);
+            context->state.texture.units[context->state.transform.activeTextureUnit].environmentHash = EnvironmentHash(environment);
+        }
         return;
     }
     MarkTexturesDirty(*context);
@@ -914,18 +919,24 @@ void BindTextureObject(GLenum target, GLuint name)
         RecordError(*context, GL_INVALID_ENUM);
         return;
     }
-    TextureObject *texture = context->objects.defaultTextures[static_cast<int>(*kind)].get();
+    ObjectTables &objects = context->objects;
+    TextureObject *texture = objects.defaultTextures[static_cast<int>(*kind)].get();
     if (name != 0) {
-        std::unique_ptr<TextureObject> &slot = context->objects.textures[name];
-        if (!slot) {
-            slot = std::make_unique<TextureObject>();
-            slot->name = name;
-            slot->target = target;
-        } else if (slot->target != target) {
+        TextureObject *&recent = objects.recentTextures[name % ObjectTables::RECENT_TEXTURES];
+        if (recent == nullptr || recent->name != name) {
+            std::unique_ptr<TextureObject> &slot = objects.textures[name];
+            if (!slot) {
+                slot = std::make_unique<TextureObject>();
+                slot->name = name;
+                slot->target = target;
+            }
+            recent = slot.get();
+        }
+        if (recent->target != target) {
             RecordError(*context, GL_INVALID_OPERATION);
             return;
         }
-        texture = slot.get();
+        texture = recent;
     }
     int unit = context->state.transform.activeTextureUnit;
     TextureObject *&bound = context->state.texture.units[unit].bound[static_cast<int>(*kind)];
@@ -935,6 +946,15 @@ void BindTextureObject(GLenum target, GLuint name)
     // Only the unit's stage goes again (emit/emit_textures.h ResolveTextureBindings).
     context->MarkDirty(Dirty::TEXTURE_BINDINGS);
     context->reboundStages = static_cast<uint8_t>(context->reboundStages | (1u << unit));
+}
+
+// Keeps the code that uploaded a texture's base image with it (uploadCallSite), for the profiler's resources.
+void NoteUpload(Context *context, GLenum target, GLint level)
+{
+    if (context == nullptr || level != 0 || uploadCallSite == 0)
+        return;
+    if (std::optional<TextureTarget> found = FindTextureTarget(target))
+        BoundTexture(*context, *found).uploadSite = uploadCallSite;
 }
 
 }  // namespace
@@ -957,7 +977,10 @@ bool SetTextureCapability(Context &context, GLenum capability, bool enabled)
     if (changed == targets)
         return true;
     targets = changed;
-    MarkTexturesDirty(context);
+    // Only the unit's stage goes again, as for glBindTexture (emit/emit_textures.h ResolveTextureBindings): titles turn
+    // units on and off around each batch.
+    context.MarkDirty(Dirty::TEXTURE_BINDINGS);
+    context.reboundStages = static_cast<uint8_t>(context.reboundStages | (1u << context.state.transform.activeTextureUnit));
     return true;
 }
 
@@ -1124,6 +1147,9 @@ extern "C" void APIENTRY glDeleteTextures(GLsizei count, const GLuint *names)
                 if (stage == texture)
                     stage = nullptr;
             }
+            TextureObject *&recent = objects.recentTextures[texture->name % ObjectTables::RECENT_TEXTURES];
+            if (recent == texture)
+                recent = nullptr;
             // Framebuffer objects drawing into it lose the attachment.
             DetachTexture(*context, *texture);
             FreeTexture(*context, *texture);
@@ -1225,6 +1251,7 @@ extern "C" void APIENTRY glTexImage1D(GLenum target, GLint level, GLint internal
 extern "C" void APIENTRY glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height, GLint border, GLenum format,
                                       GLenum type, const void *pixels)
 {
+    UploadCallSite callSite(__builtin_return_address(0));
     GuardAllocations([&] {
         Context *context = CurrentContext();
         bool proxy = target == GL_PROXY_TEXTURE_2D || target == GL_PROXY_TEXTURE_CUBE_MAP || target == GL_PROXY_TEXTURE_RECTANGLE_ARB;
@@ -1233,12 +1260,14 @@ extern "C" void APIENTRY glTexImage2D(GLenum target, GLint level, GLint internal
             }))
             return;
         TexImage(2, target, level, internalFormat, width, height, 1, border, format, type, pixels);
+        NoteUpload(context, target, level);
     });
 }
 
 extern "C" void APIENTRY glTexImage3D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height, GLsizei depth, GLint border,
                                       GLenum format, GLenum type, const void *pixels)
 {
+    UploadCallSite callSite(__builtin_return_address(0));
     GuardAllocations([&] {
         Context *context = CurrentContext();
         if (context != nullptr && target != GL_PROXY_TEXTURE_3D && RecordImage(*context, width, height, depth, format, type, pixels, [=](const void *data) {
@@ -1246,6 +1275,7 @@ extern "C" void APIENTRY glTexImage3D(GLenum target, GLint level, GLint internal
             }))
             return;
         TexImage(3, target, level, internalFormat, width, height, depth, border, format, type, pixels);
+        NoteUpload(context, target, level);
     });
 }
 
@@ -1368,6 +1398,7 @@ extern "C" void APIENTRY glCompressedTexImage1D(GLenum target, GLint level, GLen
 extern "C" void APIENTRY glCompressedTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLsizei width, GLsizei height, GLint border,
                                                 GLsizei imageSize, const void *data)
 {
+    UploadCallSite callSite(__builtin_return_address(0));
     GuardAllocations([&] {
         Context *context = CurrentContext();
         if (context != nullptr && target != GL_PROXY_TEXTURE_2D && target != GL_PROXY_TEXTURE_CUBE_MAP
@@ -1376,6 +1407,7 @@ extern "C" void APIENTRY glCompressedTexImage2D(GLenum target, GLint level, GLen
                }))
             return;
         CompressedTexImage(2, target, level, internalFormat, width, height, 1, border, imageSize, data);
+        NoteUpload(context, target, level);
     });
 }
 

@@ -11,6 +11,7 @@
 
 #include "engines/opengl/emit/emit_combiners.h"
 
+#include "engines/opengl/state/rounding.h"
 #include "engines/opengl/texture/texture_shader.h"
 #include <algorithm>
 #include <cmath>
@@ -172,7 +173,7 @@ shader::CombinerPortion PortionOf(const CombinerPortionState &state, bool fogEna
 uint32_t PackCombinerColor(const GLfloat (&color)[4])
 {
     auto channel = [&color](int index) {
-        return static_cast<uint32_t>(std::lround(std::clamp(color[index], 0.0f, 1.0f) * 255.0f));
+        return static_cast<uint32_t>(RoundToInteger(std::clamp(color[index], 0.0f, 1.0f) * 255.0f));
     };
     return (channel(3) << 24) | (channel(0) << 16) | (channel(1) << 8) | channel(2);
 }

@@ -85,11 +85,13 @@ FRAME_SLOTS_LEFT         equ $002A
 FRAME_TEST               equ $002B    ; HOST_TEST_FRAMES at the frame's start (the host may write it during a frame)
 FRAME_MIXBINS            equ $002C    ; this frame's mixbins: MIXBUF, or in a test frame HOST_TEST_MIXBINS
 FRAME_MIXBIN_WORDS       equ $002D    ; in a test frame the words injected there (0: MIXBUF)
+FRAME_DIAGNOSTIC         equ $002E    ; HOST_DIAGNOSTIC at the frame's start (the host may write it during a frame)
 HOST_DIAGNOSTIC_BLOCK    equ $0030    ; host: a DMA command block the program runs once (tests), 7 words
 
 ; HOST_DIAGNOSTIC: the host sets RUN (and COPY), the program runs HOST_DIAGNOSTIC_BLOCK at the frame's start, waits for
 ; it (bounded), with COPY copies mixbin 12 to DIAGNOSTIC_COPY after the chains, and then writes DONE (with TIMED_OUT
-; when the block did not end).
+; when the block did not end). A request written during a frame is taken at the start of the next one: a frame answers
+; only the request it ran.
 DIAGNOSTIC_RUN           equ $000001
 DIAGNOSTIC_COPY_MIXBIN   equ $000002
 DIAGNOSTIC_DONE          equ $000010
@@ -299,7 +301,9 @@ wait_for_test_input
 test_input_done
 
     ; A diagnostic transfer the host set up (tests): its block, run now, waited for (bounded).
-    jclr #0,x:HOST_DIAGNOSTIC,diagnostic_transfer_done
+    move x:HOST_DIAGNOSTIC,a
+    move a1,x:FRAME_DIAGNOSTIC
+    jclr #0,x:FRAME_DIAGNOSTIC,diagnostic_transfer_done
     move #>(DMA_END_OF_LIST+HOST_DIAGNOSTIC_BLOCK),x0
     move x0,x:HOST_DIAGNOSTIC_BLOCK
     movep #HOST_DIAGNOSTIC_BLOCK,x:DMA_NEXT_BLOCK
@@ -310,10 +314,10 @@ wait_for_diagnostic
     jset #STATUS_DMA_END_BIT,x:STATUS,diagnostic_transfer_ended
     sub x0,b
     jgt wait_for_diagnostic
-    move x:HOST_DIAGNOSTIC,a
+    move x:FRAME_DIAGNOSTIC,a
     move #>DIAGNOSTIC_TIMED_OUT,x0
     or x0,a
-    move a1,x:HOST_DIAGNOSTIC
+    move a1,x:FRAME_DIAGNOSTIC
 diagnostic_transfer_ended
     movep #STATUS_DMA_END_MASK,x:STATUS
 diagnostic_transfer_done
@@ -351,10 +355,8 @@ chains_end
 
     ; A diagnostic frame: mixbin 12 as the chains saw it (whether a transfer into MIXBUF lasts through the frame), and
     ; the answer.
-    move x:HOST_DIAGNOSTIC,a
-    tst a
-    jeq diagnostic_answered
-    jclr #1,x:HOST_DIAGNOSTIC,diagnostic_copied
+    jclr #0,x:FRAME_DIAGNOSTIC,diagnostic_answered
+    jclr #1,x:FRAME_DIAGNOSTIC,diagnostic_copied
     move #(MIXBUF+12*MIXBIN_WORDS),r0
     move #DIAGNOSTIC_COPY,r1
     do #FRAME_SAMPLES,diagnostic_copy_end
@@ -362,7 +364,7 @@ chains_end
         move x0,x:(r1)+
 diagnostic_copy_end
 diagnostic_copied
-    move x:HOST_DIAGNOSTIC,a
+    move x:FRAME_DIAGNOSTIC,a
     move #>DIAGNOSTIC_TIMED_OUT,x0
     and x0,a
     move #>DIAGNOSTIC_DONE,x0

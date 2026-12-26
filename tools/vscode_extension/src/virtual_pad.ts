@@ -9,6 +9,8 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { resolveXemuFolder } from './discovery';
+import { padEndpoint } from './host';
 import { KEYS, lineFor, padSocketOf, PadMessage } from './pad_protocol';
 
 const panels = new Map<string, vscode.WebviewPanel>();
@@ -31,7 +33,7 @@ function missingPadReason(): string {
 // The socket of the running xemu in folder, from its run/status.json.
 function padSocket(folder: string): string | undefined {
     try {
-        return padSocketOf(JSON.parse(fs.readFileSync(path.join(folder.replace(/^~(?=$|\/)/, process.env.HOME ?? '~'), 'run', 'status.json'), 'utf8')));
+        return padSocketOf(JSON.parse(fs.readFileSync(path.join(resolveXemuFolder(folder), 'run', 'status.json'), 'utf8')));
     } catch {
         return undefined;
     }
@@ -60,7 +62,9 @@ class PadConnection {
     }
 
     private open(): void {
-        const socket = net.createConnection(this.socketPath);
+        // A unix socket's path, or on Windows the local TCP port the tool's pad server listens on.
+        const endpoint = padEndpoint(this.socketPath);
+        const socket = endpoint && 'port' in endpoint ? net.createConnection(endpoint.port, endpoint.host) : net.createConnection(this.socketPath);
         socket.setEncoding('utf8');
         socket.on('connect', () => this.report('connected to the virtual pad', true));
         socket.on('data', (data: string) => {

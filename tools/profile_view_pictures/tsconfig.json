@@ -1,0 +1,14 @@
+{
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "commonjs",
+        "lib": ["ES2022"],
+        "outDir": "out",
+        "rootDir": "../vscode_extension/src",
+        "strict": true,
+        "skipLibCheck": true,
+        "typeRoots": ["node_modules/@types"],
+        "types": ["node"]
+    },
+    "files": ["../vscode_extension/src/profile_view.ts", "../vscode_extension/src/profile_model.ts", "vscode.d.ts"]
+}

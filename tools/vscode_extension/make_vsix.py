@@ -66,10 +66,10 @@ def main():
     if len(sys.argv) != 6:
         sys.exit(__doc__.split("\n\n")[1])
     source, compiled, tool, licence, out = (pathlib.Path(argument) for argument in sys.argv[1:])
-    package = json.loads((source / "package.json").read_text())
+    package = json.loads((source / "package.json").read_text(encoding="utf-8"))
     package.pop("devDependencies", None)
     package.pop("scripts", None)
-    files = {"extension/package.json": json.dumps(package, indent=4).encode() + b"\n",
+    files = {"extension/package.json": json.dumps(package, indent=4, ensure_ascii=False).encode("utf-8") + b"\n",
              "extension/README.md": (source / "README.md").read_bytes(),
              "extension/LICENSE.txt": licence.read_bytes(),
              "extension/tool/xodk.py": tool.read_bytes(),

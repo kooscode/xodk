@@ -17,8 +17,15 @@ on Ryzee119's nxdk-audio, rewritten in C++23 for XODK.
   gain, pitch, pan and reverb send; `StopVoiceAndWait` and `RestartVoice` for a title's own voices.
 - **Sharing:** several clients (SDL's audio and a title's own voices); `Acquire` and `Release` count them, as `Initialize`
   and `Shutdown` do.
+- **Stop and start order:** a stop turns voice processing off, halts the front end and turns the setup engine off before
+  the DSPs go into reset, and every start begins with that stop; the stock audio library does the same
+  (`sdk/PERFORMANCE.md`, section 10). A start then releases the front-end traps a title that left without stopping its
+  APU still holds; every wait for the voice processor is bounded, and a start that cannot finish returns `TIMED_OUT`.
 - **Shutdown:** when the title exits or launches another (a shutdown notification), the voice processor, the GP DSP and both
-  AC97 bus masters stop, so nothing writes into the next title's memory. A codec that never gets ready is reported to the
+  AC97 bus masters stop, so nothing writes into the next title's memory.
+- **Memory the hardware reads by address** (voice arrays, page tables, the AC97 descriptor lists, the output buffer) is
+  contiguous memory, and a caller's sample buffers are locked while a voice holds them: the kernel may move any other
+  page of the title (image, heap, stacks) when it makes a contiguous allocation. A codec that never gets ready is reported to the
   debug output and the APU runs without sound.
 
 Titles reach it through `<xodk.hpp>` (`xodk::audio::apu`; `<xodk/audio/apu.hpp>` alone also works) or, in C, `<xodk.h>`
@@ -62,6 +69,9 @@ description of the stock GP effects' behaviour.
 - **Each frame** it copies the configuration the driver committed (the driver writes a staging block, then a request word;
   the program copies the block whole at a frame's start), folds the speaker and HRTF mixbins into the stereo mix, runs the
   chains, and writes the mix to its output FIFO (the AC97 buffer) and to mixbins 0 and 1 (which xemu plays).
+- **The output buffer** is read by both AC97 outputs, the S/PDIF one 16 frames behind the PCM one. The FIFO's write
+  position starts 0x600 bytes (384 frames) ahead of them, as the stock audio library starts its writer: level with
+  them, the S/PDIF output read the frame being written and its sound was distorted on a console.
 - **Memory:** delay lines longer than a frame live in scratch memory (system pages the GP reaches through its page table,
   `scratch.cpp`), moved by DMA while waiting for the next frame; the chorus's and flanger's rings are in Y memory.
 - **Driver side:** addresses and layouts come from a header generated from `effects.out`; the effects' fixed-point

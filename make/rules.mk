@@ -52,4 +52,9 @@ $(BUILD)/objects/%.s.o: $(SOURCE_ROOT)/%.s $(XODK)/make/toolchain.mk | $(XODK_ST
 	$(file >$(BUILD)/objects/$(@F).objects,$^)
 	$(QUIET)rm -f $@ && $(ARCHIVER) rcs $@ @$(BUILD)/objects/$(@F).objects
 
--include $(shell find $(BUILD)/objects -name '*.d' 2>/dev/null)
+# The dependency files under $(BUILD)/objects, so an object is compiled again when a header it includes changes. A source
+# outside the root folder (a title's ../shared/thing.cpp) has its object, and so its dependency file, outside that folder
+# ($(BUILD)/objects/../shared/thing.cpp.o is $(BUILD)/shared/thing.cpp.o): xodk.mk reads those of the title's objects by
+# name (XODK_DEPENDENCY_FILES says which this search already found).
+XODK_DEPENDENCY_FILES := $(shell find $(BUILD)/objects -name '*.d' 2>/dev/null)
+-include $(XODK_DEPENDENCY_FILES)

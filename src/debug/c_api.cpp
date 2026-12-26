@@ -31,6 +31,21 @@ extern "C" void xodk_debug_output_print_arguments(const char *format, va_list ar
     output::PrintArguments(format, arguments);
 }
 
+extern "C" void xodk_debug_output_start_state_lines(unsigned int seconds)
+{
+    output::StartStateLines(seconds);
+}
+
+extern "C" void xodk_debug_output_stop_state_lines(void)
+{
+    output::StopStateLines();
+}
+
+extern "C" void xodk_debug_output_print_state(void)
+{
+    output::PrintState();
+}
+
 // The debug screen.
 
 extern "C" void xodk_debug_screen_print(const char *format, ...)
@@ -39,6 +54,11 @@ extern "C" void xodk_debug_screen_print(const char *format, ...)
     va_start(arguments, format);
     screen::PrintArguments(format, arguments);
     va_end(arguments);
+}
+
+extern "C" void xodk_debug_screen_print_text(const char *text)
+{
+    xodk::debug::screen::PrintText(text);
 }
 
 extern "C" void xodk_debug_screen_clear(void)

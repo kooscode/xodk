@@ -89,6 +89,8 @@ class TlsServer(ThreadingTcp):
         self.context.maximum_version = maximum
         # The client's cipher order decides, so the console's preference (ChaCha20-Poly1305 or AES-GCM) shows.
         self.context.options &= ~ssl.OP_CIPHER_SERVER_PREFERENCE
+        # The protocols the ALPN checks offer.
+        self.context.set_alpn_protocols(["http/1.1", "xodk-test"])
         self.context.load_cert_chain(CERTIFICATES / f"{certificate}.pem", CERTIFICATES / f"{certificate}.key")
 
     def get_request(self):
@@ -133,6 +135,14 @@ class PageHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             return
+        if self.path == "/tls_client":
+            # The console's TLS server check: the PC connects back to the console's port 80 as a client.
+            if CONSOLE_SERVER is None:
+                self.send_body(b"skip\n")
+            else:
+                threading.Thread(target=run_tls_client, daemon=True).start()
+                self.send_body(b"started\n")
+            return
         if self.path == "/request_headers":
             self.send_body(f"{self.headers.get('Accept')}\n{self.headers.get('User-Agent')}\n".encode())
             return
@@ -173,15 +183,56 @@ def serve(server):
 BIND_ADDRESS = "127.0.0.1"
 
 
+# Where the console's port 80 answers from this PC (--console-server), for the TLS server check; None skips it.
+CONSOLE_SERVER = None
+
+
+def connect_to_console(context, session):
+    """One connection to the console's server: a line in the clear as FTP's AUTH TLS, then TLS over the same socket and an echo."""
+    plain = socket.create_connection(CONSOLE_SERVER, timeout=20)
+    plain.sendall(b"AUTH TLS\r\n")
+    reply = plain.recv(64)
+    if not reply.startswith(b"234"):
+        raise OSError(f"the console answered {reply!r}")
+    secure = context.wrap_socket(plain, server_hostname="xodk-test.example", session=session)
+    secure.sendall(b"over the console's TLS")
+    echoed = secure.recv(64)
+    if echoed != b"over the console's TLS":
+        raise OSError(f"the console echoed {echoed!r}")
+    return secure
+
+
+def run_tls_client():
+    """A full handshake and a resumed one with TLS 1.2, then with TLS 1.3, against the console's server."""
+    time.sleep(0.5)
+    for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+        try:
+            context = ssl.create_default_context(cafile=str(CERTIFICATES / "test_ca.pem"))
+            context.minimum_version = version
+            context.maximum_version = version
+            first = connect_to_console(context, None)
+            session = first.session
+            first.close()
+            second = connect_to_console(context, session)
+            log(80, f"{second.version()} to the console, resumed {second.session_reused}")
+            second.close()
+        except (ssl.SSLError, OSError) as error:
+            log(80, f"{version.name} to the console failed: {error}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--console-server", help="HOST:PORT where the console's port 80 answers (xemu: 127.0.0.1 and the forwarded port)")
     parser.add_argument("--seconds", type=float, default=0, help="stop after this long (0: when killed)")
     parser.add_argument("--bind", default="127.0.0.1",
                         help="the address to listen on: 127.0.0.1 for xemu, or the PC's LAN address for a console (build with NETWORK_TEST_HOST)")
     arguments = parser.parse_args()
     ensure_certificates()
-    global BIND_ADDRESS
+    global BIND_ADDRESS, CONSOLE_SERVER
     BIND_ADDRESS = arguments.bind
+    if arguments.console_server:
+        host, _, port = arguments.console_server.rpartition(":")
+        CONSOLE_SERVER = (host, int(port))
     tls12 = ssl.TLSVersion.TLSv1_2
     tls13 = ssl.TLSVersion.TLSv1_3
     servers = [

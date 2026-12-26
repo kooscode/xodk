@@ -57,10 +57,23 @@ bool xodk_gl_set_swap_interval(int interval);
 int xodk_gl_get_swap_interval(void);
 // Z-cull in the current context's draws, on by default: for measuring what it saves. False without a context.
 bool xodk_gl_set_depth_culling_enabled(bool enabled);
+// What-if switches (gl.hpp's WHAT_IF_*): change how draws are sent on purpose, to measure their GPU cost.
+bool xodk_gl_set_what_if(uint32_t mask, uint32_t site);
+uint32_t xodk_gl_get_what_if(void);
+// The profiler's vertex cache model entries (1 to 1024; default 16). False without a context or out of range.
+bool xodk_gl_set_vertex_cache_size(uint32_t entries);
+uint32_t xodk_gl_get_vertex_cache_size(void);
 // The compressed image as the bound GL_TEXTURE_2D (GL_TEXTURE_CUBE_MAP for a cube map), every level as its blocks.
 bool xodk_gl_upload_compressed_image(const xodk_compressed_image *image);
+bool xodk_gl_use_back_buffer_as_texture(void);
 // The draws the current context has sent to the GPU since it was made (0 without a context).
 uint64_t xodk_gl_get_draw_count(void);
+// The current context's waits for room in its staging ring (gl::GetStagingStatistics).
+typedef struct xodk_gl_staging_statistics {
+    uint64_t waits;
+    uint64_t wait_cycles;
+} xodk_gl_staging_statistics;
+xodk_gl_staging_statistics xodk_gl_get_staging_statistics(void);
 xodk_gl_procedure xodk_gl_get_proc_address(const char *name);
 
 // XODK's OpenGL extension for vertex programs assembled offline (tools/vertex_program_assembler): loads count words of

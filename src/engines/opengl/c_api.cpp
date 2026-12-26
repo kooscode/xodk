@@ -39,6 +39,9 @@ static_assert(offsetof(xodk_gl_frame_statistics_settings, file) == offsetof(gl::
 static_assert(offsetof(xodk_gl_frame_statistics_settings, measure_gpu) == offsetof(gl::FrameStatisticsSettings, measureGpu));
 static_assert(sizeof(xodk_gl_frame_report) == sizeof(gl::FrameReport));
 static_assert(offsetof(xodk_gl_frame_report, gpu_frames) == offsetof(gl::FrameReport, gpuFrames));
+static_assert(offsetof(xodk_gl_frame_report, staging_wait_milliseconds) == offsetof(gl::FrameReport, stagingWaitMilliseconds));
+static_assert(offsetof(xodk_gl_frame_report, free_memory_bytes) == offsetof(gl::FrameReport, freeMemoryBytes));
+static_assert(offsetof(xodk_gl_frame_statistics_settings, slow_frame_milliseconds) == offsetof(gl::FrameStatisticsSettings, slowFrameMilliseconds));
 static_assert(offsetof(xodk_gl_frame_report, gpu_heap_reserved_bytes) == offsetof(gl::FrameReport, gpuHeapReservedBytes));
 static_assert(offsetof(xodk_gl_frame_report, passes) == offsetof(gl::FrameReport, passes));
 static_assert(sizeof(xodk_gl_pass_report) == sizeof(gl::PassReport) && XODK_GL_MAX_FRAME_PASSES == gl::MAX_FRAME_PASSES &&
@@ -121,6 +124,26 @@ extern "C" bool xodk_gl_set_depth_culling_enabled(bool enabled)
     return gl::SetDepthCullingEnabled(enabled);
 }
 
+extern "C" bool xodk_gl_set_what_if(uint32_t mask, uint32_t site)
+{
+    return gl::SetWhatIf(mask, site);
+}
+
+extern "C" uint32_t xodk_gl_get_what_if(void)
+{
+    return gl::GetWhatIf();
+}
+
+extern "C" bool xodk_gl_set_vertex_cache_size(uint32_t entries)
+{
+    return gl::SetVertexCacheSize(entries);
+}
+
+extern "C" uint32_t xodk_gl_get_vertex_cache_size(void)
+{
+    return gl::GetVertexCacheSize();
+}
+
 extern "C" bool xodk_gl_upload_compressed_image(const xodk_compressed_image *image)
 {
     return gl::UploadCompressedImage(image::CompressedImageView{image->width, image->height, static_cast<image::CompressedFormat>(image->format),
@@ -128,9 +151,20 @@ extern "C" bool xodk_gl_upload_compressed_image(const xodk_compressed_image *ima
                                                                 image->bytes});
 }
 
+extern "C" bool xodk_gl_use_back_buffer_as_texture(void)
+{
+    return gl::UseBackBufferAsTexture();
+}
+
 extern "C" uint64_t xodk_gl_get_draw_count(void)
 {
     return gl::GetDrawCount();
+}
+
+extern "C" xodk_gl_staging_statistics xodk_gl_get_staging_statistics(void)
+{
+    gl::StagingStatistics statistics = gl::GetStagingStatistics();
+    return xodk_gl_staging_statistics{statistics.waits, statistics.waitCycles};
 }
 
 extern "C" xodk_gl_procedure xodk_gl_get_proc_address(const char *name)
@@ -195,7 +229,8 @@ extern "C" xodk_gl_text_size xodk_gl_measure_string(const char *text, float scal
 extern "C" xodk_gl_frame_statistics_settings xodk_gl_default_frame_statistics_settings(void)
 {
     const gl::FrameStatisticsSettings settings;
-    return xodk_gl_frame_statistics_settings{settings.reportSeconds, settings.printToDebugOutput, settings.file, settings.name, settings.measureGpu};
+    return xodk_gl_frame_statistics_settings{settings.reportSeconds, settings.printToDebugOutput, settings.file, settings.name, settings.measureGpu,
+                                             settings.slowFrameMilliseconds};
 }
 
 extern "C" xodk_gl_frame_statistics *xodk_gl_create_frame_statistics(const xodk_gl_frame_statistics_settings *settings)

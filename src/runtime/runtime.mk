@@ -22,6 +22,7 @@ RUNTIME_SOURCES := \
     src/runtime/c/locks.cpp \
     src/runtime/c/static_locks.cpp \
     src/runtime/c/memory_functions.cpp \
+    src/runtime/c/heap.cpp \
     src/runtime/c/threads.cpp \
     src/runtime/c/time_and_signals.cpp \
     src/runtime/c/msvc_names.cpp \
@@ -50,6 +51,7 @@ RUNTIME_SOURCES := \
     src/runtime/memory/contiguous_memory.cpp \
     src/runtime/memory/memory_statistics.cpp \
     src/runtime/threads/priorities.cpp \
+    src/runtime/threads/stacks.cpp \
     src/runtime/c_api.cpp \
     src/runtime/files/safe_save/safe_save.cpp \
     src/runtime/files/safe_save/c_api.cpp \
@@ -72,7 +74,7 @@ $(call xodk_objects,src/runtime/c/msvc_names.cpp): EXTRA_FLAGS += -D_GNU_SOURCE
 # The memory functions and the heap must not be turned into calls to themselves.
 $(call xodk_objects,src/runtime/c/memory_functions.cpp): EXTRA_FLAGS += -ffreestanding -fno-builtin
 # The C++ threading layer is built against libc++'s headers.
-$(call xodk_objects,src/runtime/c/cxx_threads.cpp src/runtime/threads/priorities.cpp): $(LIBCXX_HEADERS)
+$(call xodk_objects,src/runtime/c/cxx_threads.cpp src/runtime/threads/priorities.cpp src/runtime/threads/stacks.cpp): $(LIBCXX_HEADERS)
 # The heap: dlmalloc, upstream C (make/dlmalloc.mk).
 include $(XODK)/make/dlmalloc.mk
 # JSON's parser and writer: yyjson, upstream C (make/yyjson.mk), with its names private in json.cpp too.
@@ -99,4 +101,7 @@ XODK_PUBLIC_HEADERS += \
     src/runtime/files/json/json.h:xodk/runtime/files/json.h \
     src/runtime/files/json/json.hpp:xodk/runtime/files/json.hpp \
     src/runtime/files/zip/zip.h:xodk/runtime/files/zip.h \
-    src/runtime/files/zip/zip.hpp:xodk/runtime/files/zip.hpp
+    src/runtime/files/zip/zip.hpp:xodk/runtime/files/zip.hpp \
+    src/runtime/kernel/kernel.h:xodk/console/kernel.h \
+    src/runtime/kernel/kernel_types.h:xodk/console/kernel_types.h \
+    src/runtime/win32/include/ntstatus.h:xodk/console/ntstatus.h

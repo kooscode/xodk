@@ -258,6 +258,10 @@ export class ConsoleRegistry {
             : dashAnswering && dash!.facts.debugger && dash!.facts.debugger !== 'none' && console.debuggerAddress
                 ? `Debugger: LAN (${console.debuggerAddress.replace(/:\d+$/, '')})`
                 : 'Debugger: Not Connected';
+        // The launcher's FTP server answers only while XODK Dash (or OXOS's FTP server) runs; port 21 goes unsaid.
+        const ftpLine = (dashAnswering || ftp !== undefined) && console.ftpAddress
+            ? `FTP: ${console.ftpAddress.replace(/:21$/, '')}`
+            : 'FTP: Not Running';
         const seen = entry.lastSeen;
         const secondsSinceSeen = seen === undefined ? undefined : Math.round((now - seen) / 1000);
         const stale = seen === undefined || now - seen > STALE_MS;
@@ -266,7 +270,7 @@ export class ConsoleRegistry {
         return {
             ...console,
             label: titleName ? `${console.name} (${titleName})` : console.name,
-            details: [`Active: ${titleName ?? 'unknown'}`, `Video: ${videoLine(debuggerAnswer)}`, `Location: ${location !== undefined ? drivePath(location) : 'unknown'}`, debuggerLine,
+            details: [`Active: ${titleName ?? 'unknown'}`, `Video: ${videoLine(debuggerAnswer)}`, `Location: ${location !== undefined ? drivePath(location) : 'unknown'}`, debuggerLine, ftpLine,
                 `Kernel: ${console.kernel || 'unknown'}`],
             stale,
             secondsSinceSeen,

@@ -6,20 +6,25 @@
 // "xodk" debug type: F5 builds the title's debug version, sends it to the active console with the SDK's xodk tool and
 // becomes a cppdbg session attached to the console's debugger (no debug adapter of its own).
 
-import { ChildProcess, spawn } from 'child_process';
+import { ChildProcess, execFileSync, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { emptyI386Elf } from './empty_elf';
 import { DEBUGGER_PORT } from './answers';
-import { answersFor, Console, ManualConsole, manualConsole, withPort } from './consoles';
+import { answersFor, Console, ManualConsole, manualConsole, withPort, xemuFoldersWithout } from './consoles';
 import { addRecent, childPath, consolePath, isXbe, launchArguments, launchWay, parentFolder } from './launch';
 import { ConsoleRegistry, ConsoleState, Title, TitleFolder, TitleXbe } from './registry';
-import { readXemuFolder, scanNetwork } from './discovery';
+import { readXemuFolder, resolveXemuFolder, scanNetwork } from './discovery';
 import { DISPLAY_LINE, DisplayQuestion, readDisplayAnswer } from './display_answer';
-import { Helpers, planSession, SessionSettings, TitlePaths } from './session';
+import { defaultGdb, Helpers, planSession, SessionSettings, TitlePaths, titleProblem } from './session';
+import { openLiveProfile, openWhatIfProfile, PROFILE_VIEW_TYPE, ProfileEditorProvider } from './profile_view';
 import { lastJson, run } from './tool';
+import { lastLine, makeCommand, outputLines, padEndpoint, pythonCommand, windowsSerialPorts } from './host';
+import { OxosRelease, releaseArguments, releaseChoices } from './oxos_releases';
+import { openProfilerForm, ProfilerFormHost } from './profiler_form';
+import { commandLine, profilerCommand, ProfilerSettings } from './profiler_options';
 import { ControllerAction, ControllerTarget, controllerFollows, showController } from './virtual_pad';
 import { bridgeLine, debuggerWentQuiet, SerialFacts, takeSerialLine, withSerialPort } from './transport';
 import { Answer, parseAnswer } from './answers';
@@ -101,6 +106,15 @@ function log(text: string): void {
     output.append(text);
 }
 
+// Python (for the xodk tool) and make (for a title) as this PC names them, or as the settings do.
+function python(): string {
+    return pythonCommand(process.platform, settings().get<string>('pythonPath', ''));
+}
+
+function make(): string {
+    return makeCommand(settings().get<string>('makePath', ''));
+}
+
 function selectedConsole(): Console | undefined {
     const id = context.workspaceState.get<string>(SELECTED_KEY);
     return consoles.find((entry) => entry.id === id);
@@ -118,15 +132,15 @@ async function sdkFolder(titleFolder?: string): Promise<string | undefined> {
     if (!folder) {
         return undefined;
     }
-    const printed = await run('make', ['-s', '--no-print-directory', 'print-sdk'], folder, {}, () => undefined, 300);
-    return printed.code === 0 ? printed.output.trim().split('\n').pop() : undefined;
+    const printed = await run(make(), ['-s', '--no-print-directory', 'print-sdk'], folder, {}, () => undefined, 300);
+    return printed.code === 0 ? lastLine(printed.output) : undefined;
 }
 
 async function titlePaths(folder: string): Promise<TitlePaths> {
-    const printed = await run('make', ['-s', '--no-print-directory', 'XODK_DEBUG=yes', 'print-sdk', 'print-symbols'], folder, {}, () => undefined, 300);
-    const lines = printed.output.trim().split('\n');
+    const printed = await run(make(), ['-s', '--no-print-directory', 'XODK_DEBUG=yes', 'print-sdk', 'print-symbols'], folder, {}, () => undefined, 300);
+    const lines = outputLines(printed.output.trim());
     if (printed.code !== 0 || lines.length < 2) {
-        throw new Error(`${folder} is not an XODK title (make print-sdk print-symbols failed)`);
+        throw new Error(titleProblem(folder, printed.output));
     }
     const symbols = lines[lines.length - 1].replace(/main\.exe$/, 'main.elf');
     return { sdk: lines[lines.length - 2], symbols, folder };
@@ -141,7 +155,7 @@ function helpers(): Helpers {
         fs.mkdirSync(storage, { recursive: true });
         fs.writeFileSync(emptyElf, emptyI386Elf());
     }
-    return { tool: path.join(context.extensionPath, 'tool', 'xodk.py'), emptyElf };
+    return { tool: path.join(context.extensionPath, 'tool', 'xodk.py'), emptyElf, python: python(), make: make(), platform: process.platform };
 }
 
 // The tool's environment for a console: on a serial port, its messages name the port rather than the helper's local address.
@@ -158,7 +172,7 @@ async function tool(args: string[], quiet = false, target?: Console): Promise<{ 
     if (xemu) {
         environment.XODK_XEMU = xemu;
     }
-    return run('python3', ['-I', helpers().tool, ...args], context.globalStorageUri.fsPath, environment, quiet ? () => undefined : log);
+    return run(python(), ['-I', helpers().tool, ...args], context.globalStorageUri.fsPath, environment, quiet ? () => undefined : log);
 }
 
 function ftpArguments(target: Console): string[] {
@@ -353,6 +367,176 @@ async function takeScreenshot(target: Console): Promise<void> {
     }
 }
 
+// --- Profiling
+
+// The running title's newest main.exe in the workspace (release, or the debug build in build/debug), whose symbols lead
+// the profiler to the title's recorder.
+function newestBuild(): string | undefined {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const built = folder ? [path.join(folder, 'build', 'bin', 'main.exe'), path.join(folder, 'build', 'debug', 'bin', 'main.exe')]
+        .filter((file) => fs.existsSync(file)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs) : [];
+    return built[0];
+}
+
+// Where captures go: the workspace's build/profiles (all build output under build/), else the user's home folder.
+function profileFolder(): string {
+    const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return workspace ? path.join(workspace, 'build', 'profiles') : os.homedir();
+}
+
+function profilePath(target: Console | undefined): string {
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+    return path.join(profileFolder(), `${(target?.name || 'console').replace(/[^A-Za-z0-9_.-]+/g, '_')}_${stamp}.xprof`);
+}
+
+// Why a console cannot be profiled now, or undefined.
+function profileProblem(target: Console): string | undefined {
+    if (!target.debuggerAddress) {
+        return serialProblem(target) ?? 'no debugger on the network: the profiler reads the title through it';
+    }
+    if (sessionOn(target)) {
+        return 'a debug session runs on it: end it first, the profiler reads through the same debugger';
+    }
+    return undefined;
+}
+
+function toolEnvironment(target: Console): Record<string, string> {
+    const environment: Record<string, string> = { ...debuggerNaming(target) };
+    const xemu = settings().get<string>('xemuPath', '');
+    if (xemu) {
+        environment.XODK_XEMU = xemu;
+    }
+    return environment;
+}
+
+// The tool's own reason in its output, or a pointer to the XODK output.
+function profileFailure(output: string): string {
+    return output.split('\n').reverse().find((line) => line.startsWith('xodk: error: '))?.slice('xodk: error: '.length)
+        ?? 'see the XODK output';
+}
+
+// The arguments the form's settings make, with its empty fields filled: the newest build, a new file in build/profiles.
+function profilerArguments(chosen: ProfilerSettings, target: Console | undefined): { args: string[]; problems: string[]; out: string;
+                                                                                     symbols: string; kernel: string } {
+    const symbols = chosen.symbols.trim() || newestBuild() || '';
+    const out = chosen.out.trim() || (chosen.mode === 'auto' ? profileFolder() : profilePath(target));
+    const kernel = chosen.kernelSymbols.trim() || settings().get<string>('kernelSymbols', '');
+    const command = profilerCommand(chosen, target?.debuggerAddress ?? 'HOST', symbols || 'build/bin/main.exe', out, kernel);
+    const problems = [...command.problems];
+    if (!target) {
+        problems.unshift('Console: choose one (start xemu or add a console in the XODK Consoles view)');
+    }
+    if (!symbols) {
+        problems.unshift('Title\'s main.exe: no build/bin/main.exe in this folder, so choose the running title\'s');
+    } else if (!fs.existsSync(symbols)) {
+        problems.unshift(`Title's main.exe: there is no ${symbols}`);
+    }
+    return { ...command, problems, out, symbols, kernel };
+}
+
+// What the Profiler form asks of the extension.
+const profilerHost: ProfilerFormHost = {
+    consoles: () => consoles.map((entry) => ({ id: entry.id, name: entry.name, kind: entry.source, address: entry.debuggerAddress,
+        problem: profileProblem(entry) })),
+    selectedConsole: () => selectedConsole()?.id,
+    defaults: (consoleId) => ({ symbols: newestBuild() ?? '', out: profilePath(consoles.find((entry) => entry.id === consoleId)),
+        outDir: profileFolder(), kernelSymbols: settings().get<string>('kernelSymbols', '') }),
+    features: async (consoleId) => {
+        const target = consoles.find((entry) => entry.id === consoleId);
+        if (!target?.debuggerAddress) {
+            return undefined;
+        }
+        try {
+            const probe = await tool(['profile', 'features', target.debuggerAddress], true, target);
+            if (probe.code !== 0) {
+                return undefined;
+            }
+            return (JSON.parse(probe.output.trim().split('\n').pop() ?? '{}') as { supports?: Record<string, boolean> }).supports;
+        } catch {
+            return undefined;
+        }
+    },
+    preview: (chosen) => {
+        const target = consoles.find((entry) => entry.id === chosen.console);
+        const made = profilerArguments(chosen, target);
+        return { command: commandLine(made.args), problems: made.problems };
+    },
+    start: async (chosen, report) => {
+        const target = consoles.find((entry) => entry.id === chosen.console);
+        const made = profilerArguments(chosen, target);
+        if (!target) {
+            return 'choose a console';
+        }
+        const problem = profileProblem(target) ?? made.problems[0];
+        if (problem) {
+            return problem;
+        }
+        const cwd = context.globalStorageUri.fsPath;
+        if (chosen.mode === 'live') {
+            fs.mkdirSync(path.dirname(made.out), { recursive: true });
+            const extra = made.args.slice(made.args.indexOf('--json-lines') + 1);
+            const budget = extra.indexOf('--budget') >= 0 ? extra.slice(extra.indexOf('--budget'), extra.indexOf('--budget') + 2) : [];
+            openLiveProfile({ debuggerAddress: target.debuggerAddress!, symbols: made.symbols, out: made.out, tool: helpers().tool, cwd,
+                env: toolEnvironment(target), title: target.name, extra,
+                captureExtra: [...(made.kernel ? ['--kernel-symbols', made.kernel] : []), ...budget] });
+            return undefined;
+        }
+        if (chosen.mode === 'whatif') {
+            openWhatIfProfile({ debuggerAddress: target.debuggerAddress!, symbols: made.symbols, tool: helpers().tool, cwd,
+                env: toolEnvironment(target), title: target.name, initial: { switches: chosen.whatifSwitches,
+                    frames: Number(chosen.whatifFrames) || 60, site: chosen.whatifSite.trim() } });
+            return undefined;
+        }
+        const folder = chosen.mode === 'auto' ? made.out : path.dirname(made.out);
+        fs.mkdirSync(folder, { recursive: true });
+        const started = Date.now();
+        let failure: string | undefined;
+        report(chosen.mode === 'auto' ? 'Recording: a quick capture, then the follow-up it calls for...' : 'Recording...');
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `XODK: profiling ${target.name}` }, () =>
+            exclusive(target, async () => {
+                const result = await tool(made.args, false, target);
+                if (result.code !== 0) {
+                    failure = profileFailure(result.output);
+                }
+            }));
+        if (failure) {
+            void vscode.window.showErrorMessage(`XODK: the profiler failed (${failure})`);
+            return failure;
+        }
+        // The captures written: the one file, or each of an auto run's captures, oldest first.
+        const written = chosen.mode === 'auto'
+            ? fs.readdirSync(folder).filter((name) => name.endsWith('.xprof')).map((name) => path.join(folder, name))
+                .filter((file) => fs.statSync(file).mtimeMs >= started - 1000).sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs)
+            : fs.existsSync(made.out) ? [made.out] : [];
+        if (written.length === 0) {
+            return 'no capture written';
+        }
+        for (const file of written) {
+            await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(file), PROFILE_VIEW_TYPE);
+        }
+        report(`Opened ${written.map((file) => path.basename(file)).join(' and ')}.`);
+        return undefined;
+    },
+    pick: async (field, current) => {
+        const start = current ? vscode.Uri.file(current) : undefined;
+        if (field === 'out') {
+            const chosen = await vscode.window.showSaveDialog({ title: 'XODK: where the capture goes', defaultUri: start ?? vscode.Uri.file(profilePath(undefined)),
+                filters: { 'Profile captures': ['xprof'] } });
+            return chosen?.fsPath;
+        }
+        if (field === 'outDir') {
+            const chosen = await vscode.window.showOpenDialog({ title: 'XODK: the folder the captures go in', canSelectFolders: true,
+                canSelectFiles: false, defaultUri: start });
+            return chosen?.[0]?.fsPath;
+        }
+        const symbols = field === 'symbols';
+        const chosen = await vscode.window.showOpenDialog({ title: symbols ? 'XODK: the running title\'s main.exe (its build/bin folder)'
+            : 'XODK: the console\'s oxoskrnl.elf', filters: symbols ? { 'Title symbols': ['exe'] } : { 'Kernel symbols': ['elf'] },
+            canSelectMany: false, defaultUri: start });
+        return chosen?.[0]?.fsPath;
+    },
+};
+
 // --- Network or serial
 
 function serialPorts(): Record<string, string> {
@@ -364,8 +548,12 @@ function serialDeviceOf(entry: Console): string | undefined {
     return entry.serialDevice ?? serialPorts()[entry.id];
 }
 
-// A serial device as the view shows it: the node it stands for (/dev/serial/by-id/... is /dev/ttyACM0).
+// A serial device as the view shows it: the node it stands for (/dev/serial/by-id/... is /dev/ttyACM0); a COM port as
+// it is.
 function shownDevice(device: string): string {
+    if (process.platform === 'win32') {
+        return device;
+    }
     try {
         return fs.realpathSync(device);
     } catch {
@@ -391,13 +579,14 @@ function startBridge(device: string, baud: number): void {
     if (existing && (existing.endedAt === undefined || Date.now() - existing.endedAt < BRIDGE_RETRY_MS)) {
         return;
     }
-    const child = spawn('python3', ['-I', helpers().tool, 'serial-bridge', device, '--port', '0', '--baud', String(baud), '--status']);
+    const child = spawn(python(), ['-I', helpers().tool, 'serial-bridge', device, '--port', '0', '--baud', String(baud), '--status'],
+        { windowsHide: true });
     const bridge: Bridge = { process: child, facts: {} };
     bridges.set(device, bridge);
     let pending = '';
     child.stdout.on('data', (data: Buffer) => {
         pending += data.toString();
-        const lines = pending.split('\n');
+        const lines = outputLines(pending);
         pending = lines.pop() ?? '';
         for (const line of lines) {
             const status = /^xodk: status: (oxos_gdb .*)$/.exec(line);
@@ -567,8 +756,8 @@ function controllerTarget(target: Console): ControllerTarget {
     return {
         id: target.id, name: target.name, xemuFolder: target.xemuFolder, act, socketFor: async (player: number) => {
             const result = await tool(['pad', '--console', debuggerAddress, '--player', String(player), 'socket'], true, target);
-            const socketPath = result.output.trim().split('\n').pop() ?? '';
-            if (result.code !== 0 || !socketPath.startsWith('/')) {
+            const socketPath = lastLine(result.output);
+            if (result.code !== 0 || !padEndpoint(socketPath)) {
                 void vscode.window.showErrorMessage(`XODK: the console's remote pad did not start: ${result.output.trim()}`);
                 return undefined;
             }
@@ -618,8 +807,8 @@ class ConsoleItem extends vscode.TreeItem {
         const seen = entry.stale ? (entry.secondsSinceSeen === undefined ? 'not seen' : `not seen for ${entry.secondsSinceSeen} s`) : '';
         const serial = serialDeviceOf(entry) !== undefined;
         this.description = [selected ? 'active console' : '', serial ? 'serial' : '', serial ? '' : seen].filter((part) => part).join(', ');
-        const ftpLine = entry.ftpAddress && `FTP: ${entry.ftpAddress}${entry.ftpActiveAddress ? ` (active, back to ${entry.ftpActiveAddress})` : ''}`;
-        this.tooltip = [...entry.details, ftpLine]
+        const activeFtpLine = entry.ftpAddress && entry.ftpActiveAddress && `FTP: active mode, back to ${entry.ftpActiveAddress}`;
+        this.tooltip = [...entry.details, activeFtpLine]
             .filter((line) => line).join('\n');
         // A console whose XODK Dash answers but whose debugger is turned off (OXOS ships it off): Enable Debugger.
         const debuggerOff = entry.ftpAddress !== undefined && entry.debuggerState === 'disabled';
@@ -734,8 +923,10 @@ class DebugConfigurations implements vscode.DebugConfigurationProvider {
     }
 
     resolveDebugConfiguration(_folder: vscode.WorkspaceFolder | undefined, configuration: vscode.DebugConfiguration): vscode.DebugConfiguration {
+        // F5 or Ctrl+F5 in a folder without a launch.json: the configuration is empty but for noDebug, which Start
+        // Without Debugging sets and the launch below reads.
         if (!configuration.type && !configuration.request) {
-            return { type: 'xodk', request: 'launch', name: 'XODK: debug on the console' };
+            return { ...configuration, type: 'xodk', request: 'launch', name: 'XODK: debug on the console' };
         }
         return configuration;
     }
@@ -763,7 +954,7 @@ class DebugConfigurations implements vscode.DebugConfigurationProvider {
         let handedOver = false;
         select(target);
         const sessionSettings: SessionSettings = {
-            gdbPath: settings().get<string>('gdbPath', '/usr/bin/gdb-multiarch'),
+            gdbPath: settings().get<string>('gdbPath', '') || defaultGdb(process.platform, fs.existsSync, process.env.PATH ?? process.env.Path ?? ''),
             oxosSymbols: settings().get<string>('oxosSymbols', ''),
             deployFolder: settings().get<string>('deployFolder', ''),
         };
@@ -778,10 +969,12 @@ class DebugConfigurations implements vscode.DebugConfigurationProvider {
                     if (configuration.request !== 'attach') {
                         throw error;
                     }
-                    log(`${titleFolder} is not an XODK title: attaching without the title's symbols\n`);
+                    log(`${String(error)}\nattaching without the title's symbols\n`);
                 }
             }
-            const plan = planSession(configuration.request, configuration.name, target, paths, sessionSettings, helpers());
+            // Run, Start Without Debugging (Ctrl+F5) on a launch: the title is built, sent and started, and no gdb follows.
+            const withoutDebugger = configuration.request === 'launch' && configuration.noDebug === true;
+            const plan = planSession(withoutDebugger ? 'run' : configuration.request, configuration.name, target, paths, sessionSettings, helpers());
             output.show(true);
             const succeeded = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `XODK: ${target.name}` },
                 async (progress) => {
@@ -797,6 +990,11 @@ class DebugConfigurations implements vscode.DebugConfigurationProvider {
                     return true;
                 });
             if (!succeeded) {
+                return undefined;
+            }
+            if (withoutDebugger) {
+                // No session: the console is free again (below), with the title running on it.
+                titlesWanted.add(target.id);
                 return undefined;
             }
             // The console stays claimed while the session runs; its end (onDidTerminateDebugSession) frees it. A launched
@@ -926,12 +1124,14 @@ async function endSession(stopTitle: boolean): Promise<void> {
 
 // Starts a session on the console: "launch" (the open title, built and sent), "attach" (with the open title's symbols, or
 // none when no folder is open) or "attach" with symbols false (none: any title, a retail one too).
-async function startDebugging(item: ConsoleItem, request: string, symbols = true): Promise<void> {
+async function startDebugging(item: ConsoleItem, request: string, symbols = true, noDebug = false): Promise<void> {
     select(item.entry);
     const folder = vscode.workspace.workspaceFolders?.[0];
     const name = request === 'launch' ? 'XODK: debug on the console'
         : symbols && folder ? 'XODK: attach to the console' : `XODK: ${item.entry.name} (no symbols)`;
-    await vscode.debug.startDebugging(folder, { type: 'xodk', request, name, console: item.entry.id, ...(symbols ? {} : { symbols: false }) });
+    // noDebug is what Run, Start Without Debugging sets: the title starts and no gdb attaches.
+    await vscode.debug.startDebugging(folder, { type: 'xodk', request, name, console: item.entry.id, ...(symbols ? {} : { symbols: false }),
+        ...(noDebug ? { noDebug: true } : {}) }, { noDebug });
 }
 
 // Runs the tool with a progress notification; whether it succeeded.
@@ -955,10 +1155,19 @@ const XEMU_MISSING = 'xemu is not installed';
 async function showXemuMissing(): Promise<void> {
     const download = 'Get xemu';
     const setPath = 'Set xemu\'s Path';
+    // On Windows the tool installs it: xemu's release zip, unpacked into the user's folder.
+    const install = 'Install xemu';
     const choice = await vscode.window.showErrorMessage('XODK: xemu is not installed (or not where xodk.xemuPath says). Install it from xemu.app ' +
-        '(Linux: the AppImage, made executable, as xemu on the PATH; macOS: brew install --cask xemu), or set its path; then try again.',
-        download, setPath);
-    if (choice === download) {
+        '(Linux: the AppImage, made executable, as xemu on the PATH; macOS: brew install --cask xemu; Windows: Install xemu downloads its ' +
+        'release into your user folder), or set its path; then try again.',
+        ...(process.platform === 'win32' ? [install] : []), download, setPath);
+    if (choice === install) {
+        output.show(true);
+        const installed = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'XODK: installing xemu' },
+            () => tool(['xemu', 'install']));
+        void (installed.code === 0 ? vscode.window.showInformationMessage('XODK: xemu is installed; start it again.')
+            : vscode.window.showErrorMessage('XODK: installing xemu failed (see the XODK output)'));
+    } else if (choice === download) {
         void vscode.env.openExternal(vscode.Uri.parse('https://xemu.app'));
     } else if (choice === setPath) {
         void vscode.commands.executeCommand('workbench.action.openSettings', 'xodk.xemuPath');
@@ -1066,8 +1275,17 @@ async function launchXbe(item: ConsoleItem, view: ConsolesView): Promise<void> {
     }
 }
 
-// The serial ports on this PC: by id where the system names them (Linux), else the USB serial devices (and macOS's cu.*).
+// The serial ports on this PC: by id where the system names them (Linux), else the USB serial devices (and macOS's
+// cu.*); on Windows the COM ports its registry lists.
 function serialDevices(): Array<{ path: string; description: string }> {
+    if (process.platform === 'win32') {
+        try {
+            return windowsSerialPorts(execFileSync('reg', ['query', 'HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM'],
+                { encoding: 'utf8', timeout: 10000, windowsHide: true }));
+        } catch {
+            return [];  // no serial port (the key is not there), or reg did not run
+        }
+    }
     const found: Array<{ path: string; description: string }> = [];
     const named = new Set<string>();
     try {
@@ -1126,7 +1344,8 @@ async function pickSerialDevice(): Promise<string | undefined> {
     if (!picked) {
         return undefined;
     }
-    return picked.label === TYPE ? (await vscode.window.showInputBox({ prompt: 'The serial device', value: '/dev/ttyUSB0' })) || undefined : picked.label;
+    const example = process.platform === 'win32' ? 'COM3' : '/dev/ttyUSB0';
+    return picked.label === TYPE ? (await vscode.window.showInputBox({ prompt: 'The serial device', value: example })) || undefined : picked.label;
 }
 
 // + in the view: a console on the network (a debug IP, NAME.local) or on a serial port of this PC (the extension runs the
@@ -1161,7 +1380,7 @@ async function addConsole(): Promise<void> {
     } else {
         const also = await vscode.window.showQuickPick([
             { label: 'Debug only', description: 'attach to what runs; no network needed', network: false },
-            { label: 'Also send titles over the network', description: "Deploy & Launch through its launcher's FTP server", network: true },
+            { label: 'Also send titles over the network', description: "Deploys through its launcher's FTP server", network: true },
         ], { placeHolder: 'The network for this console' });
         if (!also) {
             return;
@@ -1261,6 +1480,7 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
     register('xodk.attach', (item: ConsoleItem) => startDebugging(item, 'attach'));
     register('xodk.attachWithoutSymbols', (item: ConsoleItem) => startDebugging(item, 'attach', false));
     register('xodk.deployAndLaunch', (item: ConsoleItem) => startDebugging(item, 'launch'));
+    register('xodk.deployAndRun', (item: ConsoleItem) => startDebugging(item, 'launch', true, true));
     register('xodk.launchXbe', (item: ConsoleItem) => launchXbe(item, view));
     // A development build by its name (the deploy folder's), another title by its folder (its default.xbe), an XBE by its path.
     const launchOnConsole = (entry: ConsoleState, what: string, shown: string) => {
@@ -1335,6 +1555,9 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
         const target = chosen(given, ConsoleItem)?.entry ?? selectedConsole();
         return target ? takeScreenshot(target) : vscode.window.showErrorMessage('XODK: pick a console first');
     });
+    register('xodk.profiler', (given?: ConsoleItem) => openProfilerForm(context, profilerHost, chosen(given, ConsoleItem)?.entry.id));
+    context.subscriptions.push(vscode.window.registerCustomEditorProvider(PROFILE_VIEW_TYPE, new ProfileEditorProvider(helpers().tool),
+        { webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: true }));
     register('xodk.stopTitle', () => endSession(true));
     register('xodk.detach', () => endSession(false));
     // The Stop and Detach buttons show while an XODK session is the active one.
@@ -1381,14 +1604,34 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
         ...(settings().get<boolean>('xemuWindow', true) ? ['--window'] : []),
         // The virtual pad for the Virtual Controller panel and `xodk pad`, where Linux lets this user make one.
         ...(settings().get<boolean>('xemuVirtualPad', true) && uinputWritable() ? ['--pad'] : [])], view);
-    // A new xemu instance in folder: OXOS's latest release (its BIOS, and its xemu disk with OXOS installed) with its
+    // The OXOS release a new xemu instance is made from: picked from the tool's list (newest first, pre-releases
+    // included, the newest selected). undefined: cancelled. An empty tag: the list could not be read, and the tool
+    // takes its newest (and reports why it cannot).
+    const pickOxosRelease = async (): Promise<string | undefined> => {
+        const listed = await tool(['xemu', 'releases', '--json'], true);
+        const choices = releaseChoices(lastJson<{ releases: OxosRelease[] }>(listed.output)?.releases ?? []);
+        if (choices.length === 0) {
+            return '';
+        }
+        const picked = await vscode.window.showQuickPick(choices, { title: 'XODK: the OXOS release for the new xemu instance',
+            placeHolder: 'Enter takes the newest' });
+        return picked?.tag;
+    };
+    // A new xemu instance in folder: an OXOS release (its BIOS, and its xemu disk with OXOS installed) with its
     // debugger turned on and the SDK's own XODK Dash, made without a window. Whether it was made.
     const createXemu = async (folder: string): Promise<boolean> => {
+        const release = await pickOxosRelease();
+        if (release === undefined) {
+            return false;
+        }
         // The tool inside this extension has no SDK beside it: the SDK's dash is named.
         const sdk = await sdkFolder().catch(() => undefined);
         const dash = sdk ? path.join(sdk, 'tools', 'xodk_dash', 'xodk_dash.xbe') : undefined;
-        return toolAction('creating a new xemu instance (downloads OXOS\'s latest release, then boots it once without a window)',
-            ['xemu', 'setup', folder, ...(dash && fs.existsSync(dash) ? ['--launcher-xbe', dash] : [])], view);
+        // Without a window where xemu can run so (Linux); elsewhere its window shows while the tool sets the disk up.
+        const boot = process.platform === 'linux' ? 'boots it once without a window' : 'boots it once in its window, which closes by itself';
+        return toolAction(`creating a new xemu instance (downloads OXOS ${release || 'newest release'}, then ${boot})`,
+            ['xemu', 'setup', folder, ...releaseArguments(release || undefined), ...(dash && fs.existsSync(dash) ? ['--launcher-xbe', dash] : [])],
+            view);
     };
     const defaultXemuFolder = () => settings().get<string[]>('xemuFolders', ['~/.xodk/xemu'])[0] ?? '~/.xodk/xemu';
     // Start Xemu: an instance's own, or (from the view's title, the welcome or the palette) the first folder's, created
@@ -1403,7 +1646,7 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
     register('xodk.setupXemu', async (item?: ConsoleItem) => {
         const folder = item?.entry.xemuFolder ?? defaultXemuFolder();
         if (readXemuFolder(folder) !== undefined && !await confirm(`Create a new xemu instance in ${folder}?`,
-            'It replaces the one there: its disk becomes the latest OXOS release\'s xemu disk, and what was on it is lost.', 'Create New')) {
+            'It replaces the one there: its disk becomes the xemu disk of the OXOS release picked next, and what was on it is lost.', 'Create New')) {
             return;
         }
         if (!await createXemu(folder)) {
@@ -1417,6 +1660,32 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
         }
     });
     register('xodk.stopXemu', (item: ConsoleItem) => toolAction(`stopping ${item.entry.name}`, ['xemu', 'stop', item.entry.xemuFolder!], view));
+    // Delete Xemu Instance…: a stopped instance's files deleted by the tool (those `xodk xemu setup` and `start` wrote; any
+    // other file in its folder stays), then its folder taken out of xodk.xemuFolders in each scope that names it.
+    register('xodk.deleteXemu', async (given?: ConsoleItem) => {
+        const item = chosen(given, ConsoleItem);
+        const folder = item?.entry.xemuFolder;
+        if (!item || !folder) {
+            return;
+        }
+        if (readXemuFolder(folder)?.xemuRunning) {
+            void vscode.window.showWarningMessage(`XODK: ${item.entry.name} runs; power it off before deleting it`);
+            return;
+        }
+        if (!await confirm(`Delete the xemu instance in ${folder}?`, 'Deletes its BIOS, its EEPROM, its disk with everything on it (deployed titles, '
+            + "saves, OXOS's settings) and the OXOS release files downloaded for it. This cannot be undone.", 'Delete')) {
+            return;
+        }
+        await exclusive(item.entry, async () => {
+            if (!await toolAction(`deleting ${item.entry.name}`, ['xemu', 'delete', folder], view)) {
+                return;
+            }
+            for (const change of xemuFoldersWithout(settings().inspect('xemuFolders') ?? {}, folder, resolveXemuFolder)) {
+                await settings().update('xemuFolders', change.folders,
+                    change.scope === 'workspace' ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+            }
+        });
+    });
     updateStatus();
     void refreshConsoles(view);
 }

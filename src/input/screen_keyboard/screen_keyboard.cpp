@@ -136,6 +136,18 @@ constexpr std::array<std::span<const Key>, 5> IPV4_ROWS = {KEYPAD_1, KEYPAD_2, K
 constexpr std::array<std::string_view, 2> IPV4_CONTROLS = {"A type  B delete  X dot", "START enter  BACK close"};
 static_assert(RowsFill(IPV4_ROWS, 3));
 
+// Letters and digits only: shift changes the letters alone, and no key or button types a space or punctuation.
+constexpr auto ALPHANUMERIC_DIGITS = CharacterKeys("1234567890");
+constexpr std::array<Key, 7> ALPHANUMERIC_LETTERS_3 = {Key{KeyAction::TYPE, "u", "U", 1, ""}, Key{KeyAction::TYPE, "v", "V", 1, ""},
+                                                       Key{KeyAction::TYPE, "w", "W", 1, ""}, Key{KeyAction::TYPE, "x", "X", 1, ""},
+                                                       Key{KeyAction::TYPE, "y", "Y", 1, ""}, Key{KeyAction::TYPE, "z", "Z", 1, ""},
+                                                       BackspaceKey(4)};
+constexpr std::array<Key, 2> ALPHANUMERIC_BOTTOM = {ShiftKey(5), EnterKey(5)};
+constexpr std::array<std::span<const Key>, 5> ALPHANUMERIC_ROWS = {ALPHANUMERIC_DIGITS, TEXT_LETTERS_1, TEXT_LETTERS_2, ALPHANUMERIC_LETTERS_3,
+                                                                   ALPHANUMERIC_BOTTOM};
+constexpr std::array<std::string_view, 1> ALPHANUMERIC_CONTROLS = {"A type  B delete  Y shift  START enter  BACK close"};
+static_assert(RowsFill(ALPHANUMERIC_ROWS, 10));
+
 constexpr Layout TEXT_LAYOUT{TEXT_ROWS, 10, 620, 1, " ", true, TEXT_CONTROLS};
 constexpr Layout EMAIL_LAYOUT{EMAIL_ROWS, 10, 620, 1, ".", true, ADDRESS_CONTROLS};
 constexpr Layout URL_LAYOUT{URL_ROWS, 10, 620, 1, ".", true, ADDRESS_CONTROLS};
@@ -143,6 +155,7 @@ constexpr Layout NUMBER_LAYOUT{NUMBER_ROWS, 3, 280, 0, "", false, NUMBER_CONTROL
 constexpr Layout IPV4_LAYOUT{IPV4_ROWS, 3, 280, 0, ".", false, IPV4_CONTROLS};
 constexpr Layout ACCENTS_LAYOUT{ACCENTS_ROWS, 10, 620, 0, " ", true, TEXT_CONTROLS};
 constexpr Layout LATIN1_ACCENTS_LAYOUT{LATIN1_ACCENTS_ROWS, 10, 620, 0, " ", true, TEXT_CONTROLS};
+constexpr Layout ALPHANUMERIC_LAYOUT{ALPHANUMERIC_ROWS, 10, 620, 1, "", true, ALPHANUMERIC_CONTROLS};
 
 }  // namespace
 
@@ -161,6 +174,8 @@ const Layout &GetLayout(LayoutKind kind)
         return ACCENTS_LAYOUT;
     case LayoutKind::LATIN1_ACCENTS:
         return LATIN1_ACCENTS_LAYOUT;
+    case LayoutKind::ALPHANUMERIC:
+        return ALPHANUMERIC_LAYOUT;
     case LayoutKind::TEXT:
         break;
     }

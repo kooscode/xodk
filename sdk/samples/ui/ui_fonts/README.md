@@ -5,8 +5,8 @@ ui_fonts
 
 A TrueType font loaded and used by every widget: Orbitron (`assets/orbitron.ttf`) loaded with `canvas::LoadFontFile` at
 12, 24 and 40 units, shown beside the canvas's two built-in fonts, Modern DOS 8x8 and 8x16. The tabs, box buttons, list,
-hints and dialog draw in the theme's font; A switches it between Orbitron and Modern DOS and nothing else changes
-([`docs/ui.md`](../../../docs/ui.md), "Fonts").
+status block, hints and dialog draw in the theme's font, sized and lined up by its height; A switches it between
+Orbitron and Modern DOS and nothing else changes ([`docs/ui.md`](../../../docs/ui.md), "Fonts").
 
 **Controls:** A switches the widgets' font, Y shows a dialog, LT and RT switch tabs, up and down move in LEVELS, BACK
 ends the title.

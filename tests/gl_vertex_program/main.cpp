@@ -853,6 +853,81 @@ void TestModes()
 
 // --- The screenshot
 
+// Fixed-function draws after vertex program draws: the fixed function's matrices and lights stay on the GPU while a
+// program runs (its constants load from c0 on), and changes made meanwhile reach the next fixed-function draw.
+void TestModeSwitches()
+{
+    BeginGroup("mode switches");
+    // 92 environment parameters (with the 4 rows of the matrix, all 96 registers) loaded, with values unlike any matrix
+    // or light.
+    const char *everyParameter = "!!ARBvp1.0\n"
+                                 "PARAM all[92] = { program.env[0..91] };\n"
+                                 "PARAM mvp[4] = { state.matrix.mvp };\n"
+                                 "ADDRESS index;\n"
+                                 "ARL index.x, vertex.position.z;\n"
+                                 "DP4 result.position.x, mvp[0], vertex.position;\n"
+                                 "DP4 result.position.y, mvp[1], vertex.position;\n"
+                                 "DP4 result.position.z, mvp[2], vertex.position;\n"
+                                 "DP4 result.position.w, mvp[3], vertex.position;\n"
+                                 "MOV result.color, all[index.x];\n"
+                                 "END\n";
+    GLuint program = 0;
+    glGenProgramsARB(1, &program);
+    if (!LoadArb(program, everyParameter)) {
+        Report(false, "a program filling all 96 constant registers loads");
+        return;
+    }
+    for (GLuint index = 0; index < 92; index++)
+        glProgramEnvParameter4fARB(GL_VERTEX_PROGRAM_ARB, index, 7.0f + static_cast<float>(index), -3.0f, 0.25f, 1.0f);
+    const GLfloat direction[4] = {0.36f, 0.48f, 0.8f, 0.0f};
+    SetLight(direction, true, 8.0f);
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+    glEnable(GL_DEPTH_TEST);
+    UseTurnedView();
+    ClearToBlack();
+    DrawQuadArrays();
+    glFinish();
+    std::vector<uint32_t> reference = CaptureRegion();
+
+    glEnable(GL_VERTEX_PROGRAM_ARB);
+    ClearToBlack();
+    DrawQuadArrays();
+    glDisable(GL_VERTEX_PROGRAM_ARB);
+    ClearToBlack();
+    DrawQuadArrays();
+    glFinish();
+    CompareRegion("fixed-function lighting and transform survive a program's draw", reference, 0);
+
+    // The model-view matrix and the viewport changed while the program ran.
+    glMatrixMode(GL_MODELVIEW);
+    glRotatef(25.0f, 0.0f, 1.0f, 0.0f);
+    glViewport(40, 30, WIDTH - 80, HEIGHT - 60);
+    ClearToBlack();
+    DrawQuadArrays();
+    glFinish();
+    std::vector<uint32_t> turned = CaptureRegion();
+    glMatrixMode(GL_MODELVIEW);
+    glRotatef(-25.0f, 0.0f, 1.0f, 0.0f);
+    glViewport(0, 0, WIDTH, HEIGHT);
+    glEnable(GL_VERTEX_PROGRAM_ARB);
+    ClearToBlack();
+    DrawQuadArrays();
+    glMatrixMode(GL_MODELVIEW);
+    glRotatef(25.0f, 0.0f, 1.0f, 0.0f);
+    glViewport(40, 30, WIDTH - 80, HEIGHT - 60);
+    DrawQuadArrays();
+    glDisable(GL_VERTEX_PROGRAM_ARB);
+    ClearToBlack();
+    DrawQuadArrays();
+    glFinish();
+    CompareRegion("a transform changed while a program ran reaches the next fixed-function draw", turned, 0);
+    glViewport(0, 0, WIDTH, HEIGHT);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_DEPTH_TEST);
+    glDeleteProgramsARB(1, &program);
+}
+
 void DrawShowcase(GLuint program, float angle)
 {
     glEnable(GL_DEPTH_TEST);
@@ -910,6 +985,7 @@ int main()
     TestInstructions();
     TestAttributes();
     TestModes();
+    TestModeSwitches();
     std::printf("gl_vertex_program: done, %d passed, %d failed, %d deviations\n", passed, failed, deviations);
     status::Finish();
 

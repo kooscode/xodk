@@ -15,6 +15,7 @@
 #include "engines/opengl/emit/emit_vertex_program.h"
 
 #include "engines/opengl/emit/emitter.h"
+#include "engines/opengl/state/same_words.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -53,6 +54,15 @@ const CompiledVertexProgram *ActiveProgram(const Context &context)
         return nullptr;
     return ClipPlaneVariant(BoundVertexProgram(state), context.state.fixedFunction.derived.clipPlaneStages);
 }
+
+}  // namespace
+
+const CompiledVertexProgram *ActiveVertexProgram(const Context &context)
+{
+    return ActiveProgram(context);
+}
+
+namespace {
 
 // --- Matrices
 
@@ -385,7 +395,7 @@ struct ConstantMask {
 bool ConstantChanged(VertexProgramState &state, int number, const float value[4])
 {
     auto slot = static_cast<size_t>(number);
-    if (state.uploadedKnown.test(slot) && std::memcmp(state.uploaded[number], value, sizeof(state.uploaded[number])) == 0)
+    if (state.uploadedKnown.test(slot) && SameWords(state.uploaded[number], *reinterpret_cast<const float(*)[4]>(value)))
         return false;
     std::memcpy(state.uploaded[number], value, sizeof(state.uploaded[number]));
     state.uploadedKnown.set(slot);
@@ -486,12 +496,20 @@ void VertexProgramModeChanged(Context &context)
     if (active == state.active)
         return;
     state.active = active;
-    // The groups whose methods the program mode overrides: the transform mode and matrices, the viewport constants, the
-    // lighting switches and the colour sum.
-    context.MarkDirty(Dirty::TRANSFORM);
+    // The colour sum and the combiner set-ups differ between the modes.
+    context.MarkDirty(Dirty::COMBINER_MODE);
+    // Into a program, WriteVertexProgram sends its transform mode, viewport and lighting switches (VERTEX_PROGRAM).
+    if (active)
+        return;
+    // Back to the fixed function: its own transform mode, its identity viewport (the matrices hold the viewport) and
+    // lighting switches. The matrices and lights stay on the GPU while a program runs (the program's constants load
+    // from c0 on), so they go again only when they changed meanwhile.
     context.MarkDirty(Dirty::VIEWPORT);
-    context.MarkDirty(Dirty::LIGHTS);
-    context.MarkDirty(Dirty::COMBINERS);
+    context.MarkDirty(Dirty::FIXED_FUNCTION_MODE);
+    if (state.transformChangedUnderProgram) {
+        context.MarkDirty(Dirty::TRANSFORM);
+        state.transformChangedUnderProgram = false;
+    }
 }
 
 void WriteVertexProgram(Context &context, gpu::PushBuffer &push)

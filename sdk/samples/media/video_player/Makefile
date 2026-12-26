@@ -39,7 +39,7 @@ $(XBOX_DIR)/clips/sync_test_640x480.mpg: Makefile
 	    $(MPEG1_VIDEO) -b:v 2M $(MP2_SOUND) -f mpeg $@
 $(XBOX_DIR)/clips/mpeg2_colour_bars_720x480.mpg: Makefile
 	$(MAKE_CLIP) -f lavfi -i smptebars=size=720x480:rate=30000/1001 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 15 \
-	    $(MPEG2_VIDEO) -flags +ilme+ildct -top 1 -aspect 4:3 -bf 2 -b:v 5M $(MP2_SOUND) -f vob $@
+	    -vf setfield=tff $(MPEG2_VIDEO) -flags +ilme+ildct -aspect 4:3 -bf 2 -b:v 5M $(MP2_SOUND) -f vob $@
 $(XBOX_DIR)/clips/mpeg2_test_pattern_1280x720.mpg: Makefile
 	$(MAKE_CLIP) -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=550:sample_rate=48000 -t 15 \
 	    $(MPEG2_VIDEO) -bf 2 -b:v 8M $(MP2_SOUND) -f vob $@

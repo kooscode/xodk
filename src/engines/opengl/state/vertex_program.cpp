@@ -81,6 +81,7 @@ std::shared_ptr<const CompiledVertexProgram> CompileVertexProgram(std::string_vi
     compiled->parameters = assembled->GetParameters();
     compiled->information = assembled->GetInformation();
     compiled->readsEnvironment = !text.starts_with("!!ARBvp1.0");
+    compiled->kind = compiled->readsEnvironment ? 1 : 0;
     ForgetUnusedPrograms();
     compiledPrograms[key] = compiled;
     return compiled;
@@ -110,7 +111,8 @@ const CompiledVertexProgram *ClipPlaneVariant(const VertexProgramObject &object,
     variant->slotCount = assembled->GetSlotCount();
     std::memcpy(variant->instructions.data(), assembled->GetInstructions(), variant->slotCount * sizeof(gpu::ProgramInstruction));
     variant->parameters = assembled->GetParameters();
-    variant->information = program->information;
+    variant->information = assembled->GetInformation();
+    variant->kind = 2;
     program->clipPlaneVariants[stages] = variant;
     return variant.get();
 }
@@ -125,6 +127,7 @@ std::shared_ptr<const CompiledVertexProgram> ProgramFromMicrocode(const uint32_t
     std::memcpy(compiled->instructions.data(), words, count * sizeof(uint32_t));
     compiled->information.instructions = static_cast<uint16_t>(compiled->slotCount);
     compiled->readsEnvironment = true;
+    compiled->kind = 1;
     return compiled;
 }
 

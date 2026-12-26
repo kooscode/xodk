@@ -25,7 +25,7 @@ test('the dash and its debugger: one console, labelled with the dash, its dev bu
     assert.equal(shown.label, 'oxos-gdb (XODK Dash)');
     assert.deepEqual(shown.builds, ['threads', 'mesh']);
     assert.deepEqual(shown.details, ['Active: XODK Dash', 'Video: unknown', 'Location: C:\\OXOS\\apps\\xodk_dash.xbe', 'Debugger: LAN (192.0.2.11)',
-        'Kernel: 0.5.13']);
+        'FTP: 192.0.2.10', 'Kernel: 0.5.13']);
     assert.equal(shown.stale, false);
 });
 
@@ -42,6 +42,7 @@ test('another title starts: the dash, its dev builds and its folder go at once',
     assert.equal(shown.details[0], 'Active: Sample Title');
     assert.equal(shown.details[2], 'Location: E:\\Games\\Sample Title\\default.xbe');
     assert.equal(shown.details[3], 'Debugger: LAN (192.0.2.11)');
+    assert.equal(shown.details[4], 'FTP: Not Running');
 });
 
 test('the video mode the debugger names shows between Active and Location', () => {

@@ -19,7 +19,14 @@ POSIX and Windows code builds without changes.
   `SO_ERROR`, `TCP_NODELAY`, `TCP_KEEPIDLE`/`KEEPINTVL`/`KEEPCNT`, `IP_TTL`.
 - A socket is a descriptor in the same table as files: `close`, `read`, `write`, `fcntl(F_SETFL, O_NONBLOCK)`,
   `ioctl(FIONBIO)`, `ioctl(FIONREAD)` and `fstat` work on it. `SOCK_NONBLOCK` in `socket`'s type works too.
-- errno has the usual names (`EWOULDBLOCK`, `EINPROGRESS`, `ECONNREFUSED`, ...).
+- errno has the usual names (`EWOULDBLOCK`, `EINPROGRESS`, `ECONNREFUSED`, ...). A waiting `send` or `recv` whose
+  time-out (`SO_SNDTIMEO`, `SO_RCVTIMEO`) runs out ends with `EWOULDBLOCK`, as POSIX has it; only on a socket
+  connected to another console's secure address ([Xbox Live](live.md)) it ends with `ETIMEDOUT` (`WSAETIMEDOUT`), as
+  the console's own network stack answers there. Every `send` on a connection the other end reset answers
+  `ECONNRESET`, not only the first. `getsockname` on a socket that was never bound succeeds with no address and
+  port 0, as POSIX has it, where the console's own stack answers `WSAEINVAL`.
+- 127.0.0.1 is an interface of its own: what a title sends there comes back from 127.0.0.1, with a cable or without
+  one. What it sends to the console's own network address comes back from that address.
 - `select` and `poll` treat files and the console as always ready.
 
 ## Winsock
@@ -42,7 +49,15 @@ POSIX and Windows code builds without changes.
 - If it does not start: `ENETDOWN`, `EAI_AGAIN` or `WSASYSNOTREADY`; the next use tries again.
 - `xodk::network::Initialize` first, for a fixed address or other DNS servers. While the network runs it returns
   `SUCCESS`; after a failure nothing is left running, so it can be called again.
-- `xodk::network::Shutdown` stops it; close every socket first.
+- `xodk::network::Shutdown` stops it; close every socket first. `Shutdown(true)` gives a DHCP address back to the
+  server first, without waiting for an answer: for a launcher whose next title asks for its own.
+- `xodk::network::SetDnsServers(primary, secondary)` changes the DNS servers while the network runs, for a title
+  pointed at another service's DNS; they stay over a DHCP renewal, and `ANY_ADDRESS` goes back to the server the
+  network started with (the console's settings' when they name one, else DHCP's).
+  `ClearNameCache()` forgets the names looked up so far. `ResolveHostThrough(server, name, &address)` asks one server
+  for one name and leaves the system's servers and cache alone.
+- `GetAddresses()` gives the address, mask, gateway, DNS servers, MAC address, whether a cable is in and whether the
+  address came from DHCP.
 
 ## Limits
 
@@ -55,16 +70,28 @@ POSIX and Windows code builds without changes.
 
 ## TLS and HTTPS
 
-`xodk::network::tls` (`tls.hpp`, C: `tls.h`): TLS 1.2 and 1.3 client connections, Mbed TLS 3.6 inside.
+`xodk::network::tls` (`tls.hpp`, C: `tls.h`): TLS 1.2 and 1.3 connections as a client or a server, Mbed TLS 3.6 inside.
 
 - `Connect(connection, "example.com", 443, settings)`, or `Secure` over a socket you connected.
+- A client verifies the server's certificate chain and name against the authorities you load.
 - `Send`, `Receive`, `Close`, `GetSessionInfo`.
 - `HttpsGet(url, settings, &response)` fetches a whole page. With `HttpRequestOptions` it adds headers (`Accept:
   application/vnd.github+json`) and follows redirects (up to 5 by default, https only).
 - `DownloadFileOverHttps(url, settings, download, path)` streams a file of any size to disk. It reports progress and
   can be stopped. It checks the SHA-256 you give before the new file replaces the old one, so `path` holds the old file
-  or the whole new one. `xodk::crypto::hash` (`<xodk/crypto/hash.hpp>`) computes SHA-256 for other checks.
-- It verifies the server's certificate chain and name against the authorities you load.
+  or the whole new one.
+- `xodk::crypto::hash` (`<xodk/crypto/hash.hpp>`) computes SHA-256 for other checks, and SHA-1, MD5 and HMAC
+  (`ComputeHMACSHA256`, ...) for protocols and signed requests, so a title needs no Mbed TLS of its own.
+  `xodk::crypto::cipher` (`<xodk/crypto/cipher.hpp>`) has DES, triple DES and RC4, and `xodk::crypto::bignum`
+  (`<xodk/crypto/bignum.hpp>`) modular exponentiation, for older protocols that name them.
+- `xodk::crypto::rsa` (`<xodk/crypto/rsa.hpp>`) does RSA with a public key, for a title that checks a signed file or seals a
+  key for its server:
+  - `PublicKey::Load` reads DER (SubjectPublicKeyInfo or PKCS #1) or PEM; `LoadNumbers` takes the modulus and exponent.
+    Up to 4096 bits.
+  - `VerifyPKCS1` and `VerifyPSS` check a signature over a SHA-256 or SHA-1 digest from `xodk::crypto::hash`.
+  - `EncryptOAEP` (SHA-256 or SHA-1, optional label) and `EncryptPKCS1` write a ciphertext of the modulus's length. They
+    draw from the generator below.
+  - There are no private-key operations: no decryption, signing or key generation.
 
 **Certificate authorities**
 
@@ -90,7 +117,8 @@ POSIX and Windows code builds without changes.
   - the serial number, MAC address and clocks, to tell consoles apart (not secret).
 - As good as the hardware allows, not a certified source. On a title's first run, with no seed file, keys rest on the
   jitter alone.
-- `tls::SetRandomSeedFile` moves or turns off the seed file. `tls::GenerateRandom` gives the generator's bytes to the title.
+- `tls::SetRandomSeedFile` (`xodk_tls_set_random_seed_file` in C) moves or turns off the seed file. `tls::GenerateRandom` gives the
+  generator's bytes to the title.
 
 **Speed and memory**
 
@@ -98,5 +126,20 @@ POSIX and Windows code builds without changes.
 - About 40 KB per connection, plus the loaded certificates (Mozilla's bundle takes about 300 KB parsed).
 
 **Testing only:** `Verification::DO_NOT_VERIFY` turns verification off; anyone can then pretend to be the server.
+
+**A service with a certificate of its own:** pin it. `ClientSettings::pinnedPublicKey` (the SHA-256 of the
+certificate's SubjectPublicKeyInfo, as `openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum`
+prints it) or `pinnedCertificate` (of the whole DER certificate) must match, or the connection ends with
+`CERTIFICATE_PIN_MISMATCH`. With `DO_NOT_VERIFY` the pin is the only check, which is how a self-signed server is
+trusted. `GetCertificateFingerprints` reads both from a connection.
+
+**A TLS server on the console:** `LoadServerIdentity(identity, certificatePath, keyPath)` reads a certificate and
+its key (PEM or DER), and `SecureAsServer(connection, socket, settings)` makes the handshake as the server over a
+connected socket, from `accept()` or one already used in the clear (FTP's `AUTH TLS`). Clients of one identity resume
+their sessions (TLS 1.2 by session id or ticket, TLS 1.3 by ticket), so an FTPS client's data connections skip the
+full handshake; `GetSessionInfo().resumed` says so.
+
+**ALPN:** `ClientSettings::applicationProtocol` names the protocol offered; `GetSessionInfo` says which the server
+chose. The HTTPS functions offer `http/1.1`.
 
 Samples: `samples/network/https_client`, `http_server`, `lan`.

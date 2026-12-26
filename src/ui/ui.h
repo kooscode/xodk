@@ -23,6 +23,26 @@ typedef xodk_canvas_point xodk_ui_point;
 
 // --- Colours and the theme
 
+// The surfaces a title may draw itself, their states, and the function a theme names for them (ui.hpp's SurfaceDrawer):
+// true when it drew the surface, false to have the widget draw its own.
+typedef enum xodk_ui_surface {
+    XODK_UI_SURFACE_PANEL = 0,
+    XODK_UI_SURFACE_DIALOG = 1,
+    XODK_UI_SURFACE_BUTTON = 2,
+    XODK_UI_SURFACE_TAB = 3,
+    XODK_UI_SURFACE_SELECTION_BAR = 4,
+    XODK_UI_SURFACE_KEY = 5,
+    XODK_UI_SURFACE_CHOICE = 6,  // a pill of xodk_ui_draw_choices, in any of the four states
+    XODK_UI_SURFACE_SELECTOR = 7,  // the plate behind a selector's value; LIT while highlighted
+} xodk_ui_surface;
+typedef enum xodk_ui_surface_state {
+    XODK_UI_SURFACE_STATE_NORMAL = 0,
+    XODK_UI_SURFACE_STATE_LIT = 1,
+    XODK_UI_SURFACE_STATE_FOCUSED_NORMAL = 2,  // XODK_UI_SURFACE_CHOICE alone: not chosen, with the focus
+    XODK_UI_SURFACE_STATE_FOCUSED_LIT = 3,     // XODK_UI_SURFACE_CHOICE alone: chosen, with the focus
+} xodk_ui_surface_state;
+typedef bool (*xodk_ui_surface_drawer)(const xodk_ui_rect *rect, float radius, xodk_ui_surface surface, xodk_ui_surface_state state, void *context);
+
 typedef struct xodk_ui_theme {
     xodk_ui_colour accent;
     xodk_ui_colour accent_light;
@@ -56,6 +76,34 @@ typedef struct xodk_ui_theme {
     float menu_text_scale;     // 0: 3 at 720p, 2 at 480p
     xodk_ui_colour tab_text;
     xodk_ui_colour selected_tab_text;
+    xodk_ui_surface_drawer draw_surface;  // the title's own panels, buttons, tabs, bars and keys; NULL: the theme's
+    void *draw_surface_context;
+    bool own_button_font;  // box buttons' labels (menus' items) in button_font
+    uint8_t button_font;  // an xodk_canvas_font
+    bool own_heading_font;  // headings in heading_font
+    uint8_t heading_font;  // an xodk_canvas_font
+    xodk_ui_colour button_text;      // alpha 0: accent_light
+    xodk_ui_colour lit_button_text;  // alpha 0: text_on_accent
+    bool hide_menu_chevron;          // DrawMenu's lit item without its chevron
+    bool still_selection;            // a list's selection bar and its chevron without their motion
+    bool hide_selection_chevron;     // a list's selection bar without its chevron
+    float button_text_scale;         // a box button's label at most this large without a text_scale; 0: 2
+    xodk_ui_colour selector_fill;    // the plate behind a selector's value, with no edge; alpha 0: the accent's
+    xodk_ui_colour selector_text;    // a selector's value; alpha 0: accent
+    xodk_ui_colour selector_arrows;  // a selector's lit arrows; alpha 0: accent_light
+    bool flat_shading;               // every part a widget draws by itself in one colour (ui.hpp, Theme)
+    bool text_shadows;               // the widgets' prominent text over a dark shadow
+    bool own_menu_font;              // DrawMenu's labels in menu_font
+    uint8_t menu_font;               // an xodk_canvas_font
+    bool own_dialog_title_font;      // a dialog's title and wait body in dialog_title_font
+    uint8_t dialog_title_font;       // an xodk_canvas_font
+    xodk_ui_colour lit_lamp_ring;    // flat_shading: a lit lamp's ring; alpha 0: text
+    xodk_ui_colour on_lamp_fill;     // a lamp that is on; alpha 0: accent
+    bool own_tree_label_font;        // a tree's large labels in tree_label_font at scale 1
+    uint8_t tree_label_font;         // an xodk_canvas_font
+    float status_line_gap;           // a status block's space under its name and each line; 0: 6 and 4
+    float status_block_gap;          // the space under its last line; 0: 6
+    float tree_row_height;           // a tree's rows this tall (the tallest label at the least); 0: XODK_UI_TREE_ROW_HEIGHT, or that label + 4
 } xodk_ui_theme;
 
 typedef enum xodk_ui_background {
@@ -78,6 +126,8 @@ xodk_ui_theme xodk_ui_get_theme(void);
 bool xodk_ui_open(const xodk_ui_theme *theme);
 // As xodk_ui_open; wait_for_pads false returns before the pads are set up (ui.hpp, Open).
 bool xodk_ui_open_waiting(const xodk_ui_theme *theme, bool wait_for_pads);
+// As xodk_ui_open_waiting, with the canvas opened in the first of settings' modes the console offers (ui.hpp, Open).
+bool xodk_ui_open_with_settings(const xodk_ui_theme *theme, bool wait_for_pads, const xodk_canvas_open_settings *settings);
 // Over an OpenGL or SDL frame (ui.hpp, OpenOverlay); theme: null for the plain theme.
 bool xodk_ui_open_overlay(const xodk_ui_theme *theme);
 void xodk_ui_close(void);
@@ -114,9 +164,18 @@ void xodk_ui_fill_band(const xodk_ui_point *outer, const xodk_ui_point *inner, i
 void xodk_ui_fill_rounded(xodk_ui_rect rect, float radius, xodk_ui_colour top, xodk_ui_colour bottom, xodk_canvas_blend blend);
 void xodk_ui_stroke_rounded(xodk_ui_rect rect, float radius, float width, xodk_ui_colour colour, xodk_canvas_blend blend);
 void xodk_ui_fill_rounded_top(xodk_ui_rect rect, float radius, xodk_ui_colour top, xodk_ui_colour bottom, xodk_canvas_blend blend);
+// A texture over rect with rounded corners (ui.hpp, DrawRoundedTexture).
+void xodk_ui_draw_rounded_texture(const xodk_canvas_texture *texture, xodk_ui_rect rect, float radius, xodk_ui_colour colour, xodk_canvas_blend blend);
+// The same with only the part source of the texture, in texels.
+void xodk_ui_draw_rounded_texture_region(const xodk_canvas_texture *texture, xodk_ui_rect rect, float radius, xodk_ui_rect source,
+                                         xodk_ui_colour colour, xodk_canvas_blend blend);
 void xodk_ui_draw_glow(xodk_ui_rect rect, float radius, xodk_ui_colour colour, float spread);
 void xodk_ui_fill_circle(float centre_x, float centre_y, float radius, xodk_ui_colour colour, xodk_canvas_blend blend);
 void xodk_ui_stroke_circle(float centre_x, float centre_y, float radius, float width, xodk_ui_colour colour, xodk_canvas_blend blend);
+// A star of five points, one up (ui.hpp, DrawStar).
+void xodk_ui_draw_star(float centre_x, float centre_y, float outer_radius, float inner_radius, xodk_ui_colour colour, xodk_canvas_blend blend);
+// A busy spinner turning on the frame's time (ui.hpp, DrawSpinner).
+void xodk_ui_draw_spinner(float centre_x, float centre_y, float radius, xodk_ui_colour colour);
 
 // --- Text
 
@@ -159,6 +218,14 @@ typedef enum xodk_ui_button_shape {
     XODK_UI_SHAPE_DOWN = 8,
     XODK_UI_SHAPE_LEFT_RIGHT = 9,
     XODK_UI_SHAPE_UP_DOWN = 10,
+    XODK_UI_SHAPE_PLAY = 11,  // a player's transport controls
+    XODK_UI_SHAPE_PAUSE = 12,
+    XODK_UI_SHAPE_STOP = 13,
+    XODK_UI_SHAPE_PREVIOUS = 14,
+    XODK_UI_SHAPE_NEXT = 15,
+    XODK_UI_SHAPE_REWIND = 16,
+    XODK_UI_SHAPE_FAST_FORWARD = 17,
+    XODK_UI_SHAPE_REPEAT = 18,
 } xodk_ui_button_shape;
 
 // label: the pill's name or the round button's letter (null for none).
@@ -178,11 +245,17 @@ xodk_ui_button_glyph xodk_ui_pill_glyph(const char *label);
 xodk_ui_button_glyph xodk_ui_round_glyph(const char *letter, xodk_ui_colour colour);
 xodk_ui_button_glyph xodk_ui_shape_glyph(xodk_ui_button_shape shape, xodk_ui_colour colour);
 xodk_ui_button_glyph xodk_ui_arrow_glyph(xodk_ui_button_shape arrows);
+// A grey pill with a transport control on it (XODK_UI_SHAPE_PLAY to XODK_UI_SHAPE_REPEAT).
+xodk_ui_button_glyph xodk_ui_media_glyph(xodk_ui_button_shape media);
 xodk_ui_button_glyph xodk_ui_gamepad_glyph(xodk_gamepad_button button);
+// The shape alone, centred and size across (ui.hpp, DrawButtonShape).
+void xodk_ui_draw_button_shape(xodk_ui_button_shape shape, float centre_x, float centre_y, float size, xodk_ui_colour colour);
 float xodk_ui_draw_button_glyph(float x, float y, const xodk_ui_button_glyph *glyph, float size);
 float xodk_ui_draw_hint(float x, float y, const xodk_ui_hint *hint);
 float xodk_ui_draw_hints(float x, float y, const xodk_ui_hint *hints, int count);
 float xodk_ui_measure_hints(const xodk_ui_hint *hints, int count);
+// How tall hints draw: 18, or the text's height + 2 where that is more (ui.hpp, GetHintsHeight).
+float xodk_ui_get_hints_height(void);
 
 // --- Layout (ui.hpp: Stack, SplitColumns, CentreIn, Inset, FitText)
 
@@ -202,6 +275,9 @@ float xodk_ui_centre_in(xodk_ui_rect row, float height);
 xodk_ui_rect xodk_ui_inset(xodk_ui_rect rect, float by);
 // Fits text (FitText) and draws it from x, y; returns the height drawn.
 float xodk_ui_draw_fitted_text(float x, float y, float width, const char *text, xodk_ui_colour colour, float largest, float smallest, int max_lines);
+// The same fitted and drawn in font in place of the theme's.
+float xodk_ui_draw_fitted_text_in_font(float x, float y, float width, const char *text, xodk_ui_colour colour, float largest, float smallest,
+                                       int max_lines, xodk_canvas_font font);
 
 // --- Panels
 
@@ -216,6 +292,9 @@ typedef struct xodk_ui_panel {
 #define XODK_UI_HEADING_HEIGHT 22.0f
 #define XODK_UI_SECTION_HEIGHT 14.0f
 #define XODK_UI_DIVIDER_HEIGHT 8.0f
+// The rows a heading and a section heading take in the theme's font (ui.hpp, GetHeadingHeight and GetSectionHeight).
+float xodk_ui_get_heading_height(void);
+float xodk_ui_get_section_height(void);
 
 xodk_ui_panel xodk_ui_draw_panel(xodk_ui_rect rect, float padding);
 void xodk_ui_draw_panel_heading(xodk_ui_panel *panel, const char *heading);
@@ -260,6 +339,18 @@ float xodk_ui_get_tab_slide(const xodk_ui_tabs_state *state);
 
 xodk_ui_panel xodk_ui_draw_tabs(xodk_ui_rect area, const char *const *labels, int count, int selected, xodk_ui_tabs_state *state);
 xodk_ui_rect xodk_ui_get_tabs_panel_area(xodk_ui_rect area);
+
+// How xodk_ui_draw_tabs_with_options draws its row (ui.hpp, TabsOptions).
+typedef struct xodk_ui_tabs_options {
+    bool detached;  // the row apart from the panel: every tab a whole rounded shape, the panel's edge closed
+    float gap;      // detached: the space between the row and the panel
+    float height;   // the row's height; 0: XODK_UI_TAB_HEIGHT, or the text's height + 6 where that is more
+} xodk_ui_tabs_options;
+
+// As xodk_ui_draw_tabs and xodk_ui_get_tabs_panel_area with options; options: null for the defaults.
+xodk_ui_panel xodk_ui_draw_tabs_with_options(xodk_ui_rect area, const char *const *labels, int count, int selected, xodk_ui_tabs_state *state,
+                                             const xodk_ui_tabs_options *options);
+xodk_ui_rect xodk_ui_get_tabs_panel_area_with_options(xodk_ui_rect area, const xodk_ui_tabs_options *options);
 int xodk_ui_press_tabs(int selected, int count, xodk_gamepad_button button);
 
 // --- Lists and trees
@@ -371,30 +462,67 @@ typedef struct xodk_ui_status_line {
 } xodk_ui_status_line;
 
 typedef struct xodk_ui_box_button_options {
-    float text_scale;  // 0: 2 when the label fits, else 1
+    float text_scale;  // the label's largest scale; 0: the theme's button_text_scale (2 unless set)
     bool shine;
     bool chevron;      // the chevron before the label lit or not
+    xodk_ui_button_shape symbol;  // a shape before the label; XODK_UI_SHAPE_LETTER (0): none
 } xodk_ui_box_button_options;
+
+typedef struct xodk_ui_choices_options {
+    float height;   // a pill's height; 0: the labels' text height + 10
+    bool own_font;  // the labels in font in place of the theme's
+    uint8_t font;   // an xodk_canvas_font
+    float gap;      // the space between two pills; 0: 12
+    bool hide_border;  // the pills not chosen without their edge
+    bool still_ring;   // the highlighted pill's ring without its pulse
+} xodk_ui_choices_options;
 
 void xodk_ui_draw_lamp(float x, float y, xodk_ui_lamp lamp);
 xodk_ui_colour xodk_ui_get_lamp_text_colour(xodk_ui_lamp lamp);
 float xodk_ui_draw_status(float x, float y, float width, const char *name, xodk_ui_lamp lamp, const xodk_ui_status_line *lines, int count);
 float xodk_ui_draw_radio(float x, float y, const char *label, bool on, bool highlighted, bool usable, bool accent_when_on);
 float xodk_ui_draw_choices(float x, float y, const char *const *labels, int count, int chosen, int highlighted);
+// As xodk_ui_draw_choices with its pills' sizes (ui.hpp, ChoicesOptions); options: null for the defaults.
+float xodk_ui_draw_choices_with_options(float x, float y, const char *const *labels, int count, int chosen, int highlighted,
+                                        const xodk_ui_choices_options *options);
+// The height a row of choices takes (ui.hpp, GetChoicesHeight); options: null for the defaults.
+float xodk_ui_get_choices_height(const xodk_ui_choices_options *options);
 // options: null for the defaults.
 void xodk_ui_draw_box_button(xodk_ui_rect button, const char *label, bool lit, const xodk_ui_box_button_options *options);
+// The width a box button height tall takes for label (ui.hpp, MeasureBoxButton); options: null for the defaults.
+float xodk_ui_measure_box_button(const char *label, float height, const xodk_ui_box_button_options *options);
 void xodk_ui_draw_progress_bar(xodk_ui_rect bar, float fraction, bool warning);
+// A progress bar for work of unknown length: a sweeping band (ui.hpp, DrawSweepBar).
+void xodk_ui_draw_sweep_bar(xodk_ui_rect bar);
 void xodk_ui_draw_warning_sign(float x, float y, float width, xodk_ui_colour colour);
 float xodk_ui_draw_badge(float x, float y, const char *text, xodk_ui_colour colour);
 // label_colour: null for the usual colour.
 float xodk_ui_draw_check_box(float x, float y, const char *label, bool checked, bool highlighted, bool usable, const xodk_ui_colour *label_colour);
 float xodk_ui_measure_badge(const char *text);
+// The sizes of the parts a title centres in a row of its own (ui.hpp): a badge's height, a lamp's size across, and the
+// sizes of the radio button's and the check box's marks, which are centred on their labels' lines.
+float xodk_ui_get_badge_height(void);
+float xodk_ui_get_lamp_size(void);
+float xodk_ui_get_radio_mark_size(void);
+float xodk_ui_get_check_box_mark_size(void);
 float xodk_ui_draw_switch(float x, float y, bool on, bool highlighted, bool usable);
 void xodk_ui_draw_slider(xodk_ui_rect track, float fraction, bool highlighted, bool usable);
 // colour: null for the accent.
 float xodk_ui_draw_selector(float x, float y, const char *text, bool previous, bool next, const xodk_ui_colour *colour);
 float xodk_ui_measure_selector(const char *text);
 float xodk_ui_get_selector_height(void);
+
+// How xodk_ui_draw_selector_with_options draws (ui.hpp, SelectorOptions).
+typedef struct xodk_ui_selector_options {
+    bool own_colour;        // the whole selector in colour in place of the theme's colours
+    xodk_ui_colour colour;
+    float height;           // the plate's height; 0: the text's height + 6
+    bool highlighted;       // a theme's draw_surface gets the plate as LIT
+} xodk_ui_selector_options;
+
+// As xodk_ui_draw_selector and xodk_ui_get_selector_height with options; options: null for the defaults.
+float xodk_ui_draw_selector_with_options(float x, float y, const char *text, bool previous, bool next, const xodk_ui_selector_options *options);
+float xodk_ui_get_selector_height_with_options(const xodk_ui_selector_options *options);
 float xodk_ui_measure_switch(void);
 float xodk_ui_get_switch_height(void);
 void xodk_ui_draw_centred_text(float centre_x, float y, const char *text, xodk_ui_colour colour, float scale);
@@ -464,12 +592,15 @@ typedef struct xodk_ui_dialog {
     int close_button_count;
     const xodk_ui_text_run *detail_runs;  // drawn instead of detail when given; null for none
     int detail_run_count;
+    const char *alternative;  // QUESTION and WARNING: a third answer's label, XODK_UI_ANSWER_ALTERNATIVE; null for none
+    xodk_gamepad_button alternative_button;  // the button that gives it: X, or Y when asked for
 } xodk_ui_dialog;
 
 typedef enum xodk_ui_dialog_answer {
     XODK_UI_ANSWER_NONE = 0,
     XODK_UI_ANSWER_CONFIRM = 1,
     XODK_UI_ANSWER_CANCEL = 2,
+    XODK_UI_ANSWER_ALTERNATIVE = 3,  // the third answer of a dialog with an alternative
 } xodk_ui_dialog_answer;
 
 // Draws what stands behind a dialog that xodk_ui_ask, xodk_ui_notify or xodk_ui_wait show; null: the background alone.
@@ -487,6 +618,8 @@ xodk_ui_dialog_answer xodk_ui_press_dialog(const xodk_ui_dialog *dialog, xodk_ga
 void xodk_ui_draw_dialog_hints(float x, float y, const xodk_ui_dialog *dialog);
 // area: null for the whole screen. xodk_ui_wait returns false when B cancelled it.
 bool xodk_ui_ask(const xodk_ui_dialog *dialog, xodk_ui_draw_behind behind, void *context, const xodk_ui_rect *area);
+// As xodk_ui_ask, returning the answer itself (a dialog with an alternative has three).
+xodk_ui_dialog_answer xodk_ui_ask_for_answer(const xodk_ui_dialog *dialog, xodk_ui_draw_behind behind, void *context, const xodk_ui_rect *area);
 void xodk_ui_notify(const xodk_ui_dialog *dialog, xodk_ui_draw_behind behind, void *context, const xodk_ui_rect *area);
 bool xodk_ui_wait(const xodk_ui_dialog *dialog, xodk_ui_wait_step step, xodk_ui_draw_behind behind, void *context, const xodk_ui_rect *area);
 
@@ -507,6 +640,7 @@ typedef enum xodk_ui_keyboard_layout {
     XODK_UI_KEYBOARD_IPV4 = 4,
     XODK_UI_KEYBOARD_ACCENTS = 5,
     XODK_UI_KEYBOARD_LATIN1_ACCENTS = 6,
+    XODK_UI_KEYBOARD_ALPHANUMERIC = 7,  // letters and digits only
 } xodk_ui_keyboard_layout;
 
 typedef struct xodk_ui_keyboard_state {
@@ -514,6 +648,8 @@ typedef struct xodk_ui_keyboard_state {
     int row;
     int column;
     bool shifted;
+    const char *enter_label;  // the word on the enter key and in START's hint in place of ENTER; null for ENTER
+    bool cancel_with_b;       // B cancels, as BACK does, in place of deleting (the DEL key deletes)
 } xodk_ui_keyboard_state;
 
 typedef enum xodk_ui_keyboard_result {
@@ -567,6 +703,19 @@ typedef enum xodk_ui_form_result {
 } xodk_ui_form_result;
 
 void xodk_ui_draw_form(xodk_ui_rect area, const xodk_ui_field *fields, int count, xodk_ui_form_state *state, float row_height, bool selection);
+
+// How xodk_ui_draw_form_with_options draws its rows (ui.hpp, FormOptions).
+typedef struct xodk_ui_form_options {
+    float selector_height;  // a CHOICE's selector this tall; 0: the text's height + 6
+    bool control_rings;     // the selected row's switch or slider ringed as well as its row lit
+    bool own_label_indent;  // the labels start label_indent in from a row's left, in place of the theme's 28 or 12
+    float label_indent;
+    float label_share;      // the label column's share of a row's width; 0: a third
+} xodk_ui_form_options;
+
+// As xodk_ui_draw_form with options; options: null for the defaults.
+void xodk_ui_draw_form_with_options(xodk_ui_rect area, const xodk_ui_field *fields, int count, xodk_ui_form_state *state, float row_height,
+                                    bool selection, const xodk_ui_form_options *options);
 // field: the field the press was on (null to ignore).
 xodk_ui_form_result xodk_ui_press_form(const xodk_ui_field *fields, int count, xodk_ui_form_state *state, xodk_gamepad_button button, int *field);
 void xodk_ui_draw_keyboard(xodk_ui_rect area, const xodk_ui_keyboard_state *keyboard, bool hints);
@@ -578,6 +727,29 @@ typedef struct xodk_ui_toast {
 } xodk_ui_toast;
 void xodk_ui_show_toast(xodk_ui_toast *toast, const char *text, float seconds);
 void xodk_ui_draw_toast(const xodk_ui_toast *toast, float centre_x, float y);
+// How xodk_ui_draw_toast_with_options draws its plate and text (ui.hpp, ToastOptions); zeroed, the plain toast, but for
+// the three times and the radius, which are negative for their defaults.
+typedef struct xodk_ui_toast_options {
+    bool own_fill;               // the plate in fill_top and fill_bottom in place of the theme's
+    xodk_ui_colour fill_top;
+    xodk_ui_colour fill_bottom;
+    bool own_edge;               // the edge in edge
+    xodk_ui_colour edge;
+    float edge_width;            // 0: 1
+    bool own_text;               // the text in text
+    xodk_ui_colour text;
+    bool own_font;               // the text in font in place of the theme's
+    uint8_t font;                // an xodk_canvas_font
+    float text_scale;            // 0: 1
+    float height;                // 0: the text's height + 16
+    float side_padding;          // 0: 16
+    float corner_radius;         // negative: half the height
+    float fade_in_seconds;       // negative: 0.25
+    float fade_out_seconds;      // negative: 0.25
+    bool hide_glow;
+} xodk_ui_toast_options;
+void xodk_ui_draw_toast_with_options(const xodk_ui_toast *toast, float centre_x, float y, const xodk_ui_toast_options *options);
+float xodk_ui_get_toast_height(const xodk_ui_toast_options *options);
 
 // --- Screens for tools
 

@@ -32,15 +32,19 @@ inline constexpr uint32_t INTERRUPT_FRONT_END_TRAP = 1u << 4;
 inline constexpr uint32_t INTERRUPT_FRONT_END_NOTIFY = 1u << 5;
 inline constexpr uint32_t INTERRUPT_FRONT_END_VOICE = 1u << 6;
 
-// The front end, which takes the PIO methods: its method mode (free running or halted) and why it trapped.
+// The front end, which takes the PIO methods: its method mode and why it trapped. Trapped is the mode it reads while it
+// waits at a method for software to release it (halted, then free running); it takes no method until then.
 inline constexpr uint32_t FRONT_END_CONTROL = 0x1100;
 inline constexpr uint32_t FRONT_END_METHOD_MODE = 0x000000E0;
 inline constexpr uint32_t FRONT_END_METHOD_MODE_FREE_RUNNING = 0x00000000;
 inline constexpr uint32_t FRONT_END_METHOD_MODE_HALTED = 0x00000080;
+inline constexpr uint32_t FRONT_END_METHOD_MODE_TRAPPED = 0x000000E0;
+// The value FRONT_END_CONTROL holds while the front end is programmed: halted.
+inline constexpr uint32_t FRONT_END_SET_UP = 0x00000088;
+// The trap enables a running front end has on top of that.
+inline constexpr uint32_t FRONT_END_TRAP_ENABLES = 0x00001007;
 inline constexpr uint32_t FRONT_END_TRAP_REASON = 0x00000F00;
 inline constexpr uint32_t FRONT_END_TRAP_REASON_REQUESTED = 0x00000F00;
-// The value FRONT_END_CONTROL starts the front end with.
-inline constexpr uint32_t FRONT_END_RUNNING = 0x0000100F;
 inline constexpr uint32_t FRONT_END_NOTIFIER_ADDRESS = 0x115C;
 // The method and parameter a trap stopped at.
 inline constexpr uint32_t FRONT_END_TRAPPED_METHOD = 0x1300;
@@ -53,6 +57,8 @@ inline constexpr uint32_t FRONT_END_TRAP_IDLE_VOICE = 1u << 15;
 inline constexpr uint32_t IDLE_VOICE_METHOD = 0x8000;
 
 inline constexpr uint32_t SOUND_ENGINE_CONTROL = 0x2000;
+// The setup engine's mode: off when 0.
+inline constexpr uint32_t SOUND_ENGINE_MODE = 0x00000018;
 inline constexpr uint32_t GLOBAL_SAMPLE_COUNT = 0x200C;
 // The memory the voice processor reads: voices, buffer scatter-gather entries, stream segment lists, HRTF filters.
 inline constexpr uint32_t VOICE_ARRAY_ADDRESS = 0x202C;
@@ -99,6 +105,9 @@ inline constexpr uint32_t DSP_RESET_RUN = 1u << 1;
 inline constexpr uint32_t PIO_FREE = 0x0010;
 inline constexpr uint32_t PIO_FIFO_WORDS = 32;
 inline constexpr uint32_t PIO_SYNCHRONISE = 0x0104;
+inline constexpr uint32_t PIO_SYNCHRONISE_REQUEST = 2;
+// Voice processing: 0 off, 1 on.
+inline constexpr uint32_t PIO_SET_PROCESSING = 0x010C;
 inline constexpr uint32_t PIO_SET_ANTECEDENT_VOICE = 0x0120;
 inline constexpr uint32_t ANTECEDENT_HANDLE = 0x0000FFFF;
 inline constexpr uint32_t ANTECEDENT_LIST = 0x00030000;

@@ -15,6 +15,9 @@ namespace xodk::graphics::gl {
 // Whether draws run a vertex program: GL_VERTEX_PROGRAM_ARB on and the bound program loaded.
 [[nodiscard]] bool VertexProgramActive(const Context &context);
 
+// The compiled program a draw runs (the clip-plane variant when the clip planes take stages), or null.
+[[nodiscard]] const CompiledVertexProgram *ActiveVertexProgram(const Context &context);
+
 // Whether a draw may go on: false, with GL_INVALID_OPERATION recorded, while vertex programs are on and the bound
 // program did not load (ARB_vertex_program §2.14.1).
 [[nodiscard]] bool CheckVertexProgramForDraw(Context &context);

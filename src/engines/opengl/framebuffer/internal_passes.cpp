@@ -12,6 +12,8 @@
 
 #include "engines/opengl/geometry/geometry.h"
 #include "engines/opengl/state/display_lists.h"
+#include "engines/opengl/statistics/profile_targets.h"
+#include <xodk/profile/profile.hpp>
 
 namespace xodk::graphics::gl {
 
@@ -23,8 +25,10 @@ constexpr float CLEAR_DEPTH_SCALE = 0.999999f;
 
 }  // namespace
 
-void DrawPassQuad(Context &context, const std::function<void(State &)> &setUp, const PassQuad &quad)
+void DrawPassQuad(Context &context, const char *profileName, const std::function<void(State &)> &setUp, const PassQuad &quad)
 {
+    profile::Scope span(profileName);
+    context.whatIfSuspended++;
     State *saved = context.savedForPass.get();
     *saved = context.state;
     bool programEnabled = context.vertexProgram.enabled;
@@ -57,6 +61,7 @@ void DrawPassQuad(Context &context, const std::function<void(State &)> &setUp, c
     context.state = *saved;
     context.vertexProgram.enabled = programEnabled;
     context.dirty = ALL_DIRTY;
+    context.whatIfSuspended--;
 }
 
 void ClearByDrawing(Context &context, GLbitfield mask)
@@ -69,6 +74,11 @@ void ClearByDrawing(Context &context, GLbitfield mask)
     bool stencil = (mask & GL_STENCIL_BUFFER_BIT) != 0 && surface.hasStencil && (state.stencil.writeMask & 0xFF) != 0;
     if (!color && !depth && !stencil)
         return;
+    if (depth && !stencil && surface.hasStencil) {
+        StencilContent *content = TargetStencilContent(context);
+        if (content != nullptr && !content->uniform)
+            NoteDepthOnlyClearAfterStencil(context);
+    }
     // The title's scissor, write masks and clear values; everything else off. glOrtho's -1 to 1 puts z = 1 - 2 d at depth d.
     ScissorState scissor = state.scissor;
     bool savedColorMask[4] = {colorMask[0], colorMask[1], colorMask[2], colorMask[3]};
@@ -99,7 +109,7 @@ void ClearByDrawing(Context &context, GLbitfield mask)
     auto width = static_cast<float>(surface.width);
     auto height = static_cast<float>(surface.height);
     PassQuad quad{{{0.0f, 0.0f}, {width, 0.0f}, {width, height}, {0.0f, height}}, 1.0f - 2.0f * clearDepth * CLEAR_DEPTH_SCALE, {}, false};
-    DrawPassQuad(context, setUp, quad);
+    DrawPassQuad(context, "OpenGL: clear drawn as a quad", setUp, quad);
 }
 
 }  // namespace xodk::graphics::gl

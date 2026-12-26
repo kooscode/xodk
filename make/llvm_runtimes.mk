@@ -26,7 +26,7 @@ $(LLVM_DOWNLOADS)/$(LLVM_RUNTIMES_ARCHIVE):
 	@mkdir -p $(@D)
 	@echo "[ GET  ] $(LLVM_RUNTIMES_ARCHIVE)"
 	$(QUIET)curl --silent --show-error --location --fail --max-time 1800 --retry 3 --output $@.part $(LLVM_RUNTIMES_URL)
-	$(QUIET)echo "$(LLVM_RUNTIMES_SHA256)  $@.part" | sha256sum --check --quiet - \
+	$(QUIET){ sha256sum $@.part 2>/dev/null || shasum -a 256 $@.part; } | grep -q '^$(LLVM_RUNTIMES_SHA256) ' \
 	    || { echo "$(LLVM_RUNTIMES_ARCHIVE): the download does not match its SHA-256 in make/llvm_runtimes.mk" >&2; exit 1; }
 	$(QUIET)mv $@.part $@
 
@@ -35,7 +35,7 @@ $(LLVM_UNPACKED): $(LLVM_DOWNLOADS)/$(LLVM_RUNTIMES_ARCHIVE) $(LIBCXX_PATCHES)
 	$(QUIET)rm -rf $(LLVM_SOURCE) && mkdir -p $(LLVM_SOURCE)
 	$(QUIET)tar -xJf $< -C $(LLVM_SOURCE) --strip-components=1 \
 	    $(addprefix llvm-project-$(LLVM_RUNTIMES_VERSION).src/,$(LLVM_RUNTIMES_PROJECTS))
-	$(QUIET)for patch in $(LIBCXX_PATCHES); do patch --quiet -p1 -d $(LLVM_SOURCE)/libcxx < $$patch || exit 1; done
+	$(QUIET)for patch in $(LIBCXX_PATCHES); do (cd $(LLVM_SOURCE)/libcxx && patch -p1 < $$patch) >/dev/null || exit 1; done
 	$(QUIET)touch $@
 
 # --- The C++ headers

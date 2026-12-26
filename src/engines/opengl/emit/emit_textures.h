@@ -13,7 +13,8 @@ namespace xodk::graphics::gl {
 
 // The most words each group writes.
 inline constexpr size_t TEXTURE_UNITS_WORDS = 4 * 18 + 2;
-inline constexpr size_t COMBINERS_WORDS = shader::PixelSetup::BIND_WORDS + PIXEL_PIPELINE_WORDS;
+// A kept set-up's words go with its constants after them (emit/emitter.cpp).
+inline constexpr size_t COMBINERS_WORDS = shader::PixelSetup::BIND_WORDS + shader::PixelSetup::CONSTANT_WORDS + PIXEL_PIPELINE_WORDS;
 
 // A unit's texture matrix as its stage takes it: GL's, times the scale to texels of a 2D texture kept linearly and, for a
 // depth texture the stage compares (ARB_shadow), the scale of r to the depth buffer's units (emit/fixed_function.cpp
@@ -31,6 +32,9 @@ void WriteReboundTextureStages(Context &context, gpu::PushBuffer &push);
 // matrices read of a stage's texture (its signature) marks those groups dirty; the signatures are taken again whenever
 // both are built.
 void ResolveTextureBindings(Context &context);
+
+// What the combiners and texture matrices read of the texture a stage samples (StageSignature).
+[[nodiscard]] StageSignature StageSignatureOf(const Context &context, int stage);
 
 // Sets context.combiners' general combiner stages and texture shader stages from the units' texture environments
 // (texture/environment.cpp), the result in spare 0, unused stages NONE, and the texture shader's stage modes while it is

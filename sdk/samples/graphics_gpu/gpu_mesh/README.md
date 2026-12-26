@@ -6,7 +6,7 @@ gpu_mesh
 Real geometry with a texture and lighting through the push buffer API (`xodk::graphics::gpu`): an extruded "XODK" tumbles
 at speeds that drift to new random targets every three seconds. An NV_vertex_program lights it per vertex (one point
 light: ambient, diffuse, specular) and a ps.1.1 shader textures it, both assembled at start-up (`xodk::graphics::shader`,
-docs/shaders.md); matrices from `xodk::math`. The overlay shows the frame count and rate. For the first ten seconds the
+[`docs/shaders.md`](../../../docs/shaders.md)); matrices from `xodk::math`. The overlay shows the frame count and rate. For the first ten seconds the
 model holds the same pose as gl_mesh, so captures of the two compare. No controls.
 
 A rewrite on XODK's C++ API of nxdk's [mesh](https://github.com/XboxDev/nxdk/tree/master/samples/mesh) sample by Matt

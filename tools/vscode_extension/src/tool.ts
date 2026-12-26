@@ -14,7 +14,8 @@ export interface RunResult {
 export function run(command: string, args: string[], cwd: string, env: Record<string, string>, log: (text: string) => void,
     timeoutSeconds = 600): Promise<RunResult> {
     return new Promise((resolve) => {
-        const child = spawn(command, args, { cwd, env: { ...process.env, ...env } });
+        // windowsHide: VS Code has no console, and Windows would open a console window for each program otherwise.
+        const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, windowsHide: true });
         let output = '';
         const timer = setTimeout(() => child.kill('SIGKILL'), timeoutSeconds * 1000);
         const take = (data: Buffer) => {
@@ -37,7 +38,7 @@ export function run(command: string, args: string[], cwd: string, env: Record<st
 
 // The last line of output that parses as JSON (the xodk tool prints its JSON as one line).
 export function lastJson<T>(output: string): T | undefined {
-    for (const line of output.trim().split('\n').reverse()) {
+    for (const line of output.trim().split(/\r?\n/).reverse()) {
         try {
             return JSON.parse(line) as T;
         } catch {

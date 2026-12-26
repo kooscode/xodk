@@ -19,4 +19,16 @@ inline constexpr unsigned int LINE_BYTES = 512;
 void Print(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void PrintArguments(const char *format, va_list arguments) __attribute__((format(printf, 1, 0)));
 
+// --- State lines
+//
+// For a title that stands still without a word: every seconds, a thread of the SDK's own (16 KB of stack, nothing
+// else) prints the console's free memory, the C heap's use, and for every thread its name and how much of its stack
+// it has used (<xodk/runtime/threads.hpp>), each line starting "state: ". The last lines before the freeze then say
+// whether memory or a stack had run out. Off until started; 0 seconds stops them, as StopStateLines does.
+void StartStateLines(unsigned int seconds);
+void StopStateLines();
+
+// Prints the same lines once, now, on the calling thread.
+void PrintState();
+
 }  // namespace xodk::debug::output

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <new>
 
 namespace xodk::graphics::image {
 
@@ -188,7 +189,13 @@ LoadResult LoadDDSFromMemory(const void *data, size_t bytes, CompressedImage *im
     if (imageBytes == 0 || bytes - blocksStart < imageBytes)
         return LoadResult::UNREADABLE;
     CompressedImage loaded{width, height, kind.format, kind.premultipliedAlpha, faceCount, levelCount, {}};
-    loaded.blocks.assign(file + blocksStart, file + blocksStart + imageBytes);
+    // With the memory gone the load says so; the exception would end the title (titles build without exceptions, and C
+    // callers cannot take one).
+    try {
+        loaded.blocks.assign(file + blocksStart, file + blocksStart + imageBytes);
+    } catch (const std::bad_alloc &) {
+        return LoadResult::OUT_OF_MEMORY;
+    }
     *image = std::move(loaded);
     return LoadResult::SUCCESS;
 }

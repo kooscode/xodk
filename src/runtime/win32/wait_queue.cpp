@@ -5,6 +5,8 @@
 
 #include "runtime/win32/wait_queue.h"
 
+#include <xodk/profile/profile.hpp>
+
 namespace xodk::runtime::win32 {
 
 namespace {
@@ -112,6 +114,7 @@ bool WaitInQueue(WaitQueue *queue, PLARGE_INTEGER timeout, void (*release)(void 
     UnlockQueue(queue);
     release(lock);
 
+    xodk::profile::BeginBlock(xodk::profile::BlockKind::EVENT, queue);
     bool eventCame = WaitFor(&block, timeout);
     LockQueue(queue);
     bool woken = block.woken;
@@ -123,6 +126,7 @@ bool WaitInQueue(WaitQueue *queue, PLARGE_INTEGER timeout, void (*release)(void 
         // with this block before it leaves the stack.
         WaitFor(&block, nullptr);
     }
+    xodk::profile::EndBlock(xodk::profile::BlockKind::EVENT, queue);
 
     reacquire(lock);
     return woken;

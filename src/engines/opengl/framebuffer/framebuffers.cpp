@@ -244,9 +244,13 @@ Surface WindowSurface(const Context &context)
         bool depthStencil = framebuffers.multisample.depthStencil != nullptr;
         SetDepthBits(surface, depthStencil, depthStencil, framebuffers.multisample.depthFormat);
         surface.samples = attributes.samples;
+        surface.depthMemory = framebuffers.multisample.depthStencil;
+        surface.depthSource = depthStencil ? 2 : 0;
         return surface;
     }
     SetDepthBits(surface, attributes.depthBits > 0, attributes.stencilBits > 0, gpu::GetDepthFormat());
+    surface.depthMemory = gpu::GetBackBufferTarget().depthStencil;
+    surface.depthSource = surface.hasDepth && surface.depthMemory != nullptr ? 1 : 0;
     return surface;
 }
 
@@ -272,10 +276,16 @@ Surface FramebufferSurface(const FramebufferObject &framebuffer)
     }
     const Attachment &depthAttachment = AttachmentAt(framebuffer, AttachmentPoint::DEPTH);
     const Attachment &stencilAttachment = AttachmentAt(framebuffer, AttachmentPoint::STENCIL);
-    if (depthStencil)
+    surface.framebufferName = framebuffer.name;
+    surface.colorMemory = color ? color->memory : nullptr;
+    if (depthStencil) {
         SetDepthBits(surface, depthAttachment.type != GL_NONE, stencilAttachment.type != GL_NONE, depthStencil->depthFormat);
-    else
+        const Attachment &source = depthAttachment.type != GL_NONE ? depthAttachment : stencilAttachment;
+        surface.depthMemory = depthStencil->memory;
+        surface.depthSource = source.type == GL_TEXTURE ? 4 : source.type == GL_RENDERBUFFER_EXT ? 3 : 0;
+    } else {
         SetDepthBits(surface, false, false, NV097_SET_SURFACE_FORMAT_ZETA_Z24S8);
+    }
     return surface;
 }
 
@@ -436,6 +446,7 @@ GLenum FramebufferStatus(const FramebufferObject &framebuffer)
 
 void SurfaceChanged(Context &context)
 {
+    context.profileTargets.dirty = true;
     FramebufferState &framebuffers = *context.framebuffers;
     FramebufferObject *bound = framebuffers.bound;
     if (bound == nullptr) {
@@ -445,7 +456,8 @@ void SurfaceChanged(Context &context)
         const Attachment &color = AttachmentAt(*bound, AttachmentPoint::COLOR);
         if (color.type == GL_TEXTURE && color.texture != nullptr)
             MakeStorageRenderable(context, *color.texture);
-        if (FramebufferStatus(*bound) == GL_FRAMEBUFFER_COMPLETE_EXT)
+        framebuffers.boundStatus = FramebufferStatus(*bound);
+        if (framebuffers.boundStatus == GL_FRAMEBUFFER_COMPLETE_EXT)
             context.surface = FramebufferSurface(*bound);
     }
     for (Dirty group : {Dirty::SURFACE, Dirty::VIEWPORT, Dirty::TRANSFORM, Dirty::SCISSOR, Dirty::RASTER, Dirty::STIPPLE, Dirty::TEXTURE_UNITS,
@@ -521,8 +533,8 @@ bool DrawIntoTexture(GLuint name, const std::function<void(uint32_t width, uint3
 
 bool IsSurfaceComplete(Context &context)
 {
-    const FramebufferObject *bound = context.framebuffers->bound;
-    if (bound == nullptr || FramebufferStatus(*bound) == GL_FRAMEBUFFER_COMPLETE_EXT)
+    const FramebufferState &framebuffers = *context.framebuffers;
+    if (framebuffers.bound == nullptr || framebuffers.boundStatus == GL_FRAMEBUFFER_COMPLETE_EXT)
         return true;
     RecordError(context, GL_INVALID_FRAMEBUFFER_OPERATION_EXT);
     return false;

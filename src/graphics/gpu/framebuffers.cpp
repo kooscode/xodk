@@ -15,12 +15,14 @@
 // screen.
 
 #include "graphics/gpu/driver.h"
+#include "graphics/gpu/viewport.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <xodk/graphics/video.hpp>
 #include <xodk/debug/screen.hpp>
+#include <xodk/profile/profile.hpp>
 
 namespace xodk::graphics::gpu {
 
@@ -236,7 +238,18 @@ bool SetRenderTarget(const RenderTarget &target)
         .Method(NV097_SET_SURFACE_FORMAT, format);
     EndPush(push);
     driver.targetHasDepthStencil = hasDepthStencil;
+    driver.renderTarget = target;
     return true;
+}
+
+RenderTarget GetRenderTarget()
+{
+    return driver.renderTarget;
+}
+
+const void *GetCpuView(const void *memory)
+{
+    return LinearViewOf(memory);
 }
 
 RenderTarget GetBackBufferTarget()
@@ -312,25 +325,16 @@ void TargetExtraBuffer(int index)
         debug::screen::Print("GPU: extra buffer %d is not a valid render target\n", index);
 }
 
-// The viewport transform maps clip space to pixel centres (the 0.53125 offset) and depth to the depth buffer's range.
+// The viewport transform (viewport.h) within the render target set last: a texture target larger than the screen takes a
+// viewport larger than the screen.
 void SetViewport(int x, int y, int width, int height, float zNear, float zFar)
 {
-    if (x < 0)
-        x = 0;
-    if (y < 0)
-        y = 0;
-    if (x + width > static_cast<int>(driver.width))
-        width = static_cast<int>(driver.width) - x;
-    if (y + height > static_cast<int>(driver.height))
-        height = static_cast<int>(driver.height) - y;
-    float left = 0.53125f + static_cast<float>(x);
-    float top = 0.53125f + static_cast<float>(y);
-    float halfWidth = 0.5f * static_cast<float>(width);
-    float halfHeight = -0.5f * static_cast<float>(height);
+    const ViewportLimit limit = LimitForTarget(driver.renderTarget.width, driver.renderTarget.height, driver.width, driver.height);
+    const ViewportTransform transform = TransformForViewport(x, y, width, height, zNear, zFar, limit, driver.depthScale);
     PushBuffer push = BeginPush();
-    push.MethodFloats(NV20_TCL_PRIMITIVE_3D_VIEWPORT_OX, {left + halfWidth, top - halfHeight, zNear * driver.depthScale, 0.0f})
-        .MethodFloats(NV20_TCL_PRIMITIVE_3D_VIEWPORT_PX_DIV2, {halfWidth, halfHeight, (zFar - zNear) * driver.depthScale, 0.0f})
-        .Method(NV20_TCL_PRIMITIVE_3D_DEPTH_RANGE_NEAR, {FloatBits(zNear * driver.depthScale), FloatBits(zFar * driver.depthScale)});
+    push.MethodFloats(NV20_TCL_PRIMITIVE_3D_VIEWPORT_OX, {transform.centerX, transform.centerY, transform.depthOffset, 0.0f})
+        .MethodFloats(NV20_TCL_PRIMITIVE_3D_VIEWPORT_PX_DIV2, {transform.halfWidth, transform.halfHeight, transform.depthScale, 0.0f})
+        .Method(NV20_TCL_PRIMITIVE_3D_DEPTH_RANGE_NEAR, {FloatBits(transform.depthNear), FloatBits(transform.depthFar)});
     EndPush(push);
 }
 
@@ -384,6 +388,14 @@ void FillDepthStencil(uint32_t depthFormat, uint32_t depth, uint8_t stencil, uin
 // WaitForIdle went to the screen). With two buffers one frame waits, and the flip stall holds the next one. With one
 // buffer the frame is already on screen: FinishFrame waits for the next vertical blank.
 bool FinishFrame()
+{
+    if (!detail::FinishEngineFrame())
+        return false;
+    profile::detail::EndGpuFrame();
+    return true;
+}
+
+bool detail::FinishEngineFrame()
 {
     uint32_t waitingAtMost = driver.framebufferCount > 2 ? static_cast<uint32_t>(driver.framebufferCount - 2) : 1;
     if (driver.framebufferCount > 1 && driver.framesFinished - driver.framesShown >= waitingAtMost)

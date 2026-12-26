@@ -1,7 +1,7 @@
 > [!IMPORTANT]
-> This repository contains the SDK's source code - Get the pre-built SDK from [XODK releases](https://github.com/kooscode/xodk/releases).
+> This repository contains the SDK's source code - Get the pre-built SDK from [XODK releases](https://github.com/kooscode/xodk/releases), then follow [Getting started](#getting-started).
 
-<p align="center"><img src="docs/images/xodk_lineage.svg" alt="nxdk, nxdk-pdclib, xgu, nxdk-sdl3, nxdk-gles11, nxdk-audio, LLVM 21, picolibc, SDL 3.4, lwIP, Mbed TLS, FreeType, Modern DOS, XODK's own OpenGL, video, audio, shaders, UI and debugging, and OXOS flowing into XODK" width="100%"></p>
+<p align="center"><img src="docs/images/xodk_lineage.svg" alt="nxdk, nxdk-pdclib, xgu, nxdk-sdl3, nxdk-gles11, nxdk-audio, LLVM 21, picolibc, SDL 3.4, lwIP, Mbed TLS, FreeType, Modern DOS, XODK's own OpenGL, video, audio, shaders, UI, debugging, Performance Profiler and Xbox Live, and OXOS flowing into XODK" width="100%"></p>
 
 <h1 align="center">XODK</h1>
 <p align="center"><b>The Xbox Open Development Kit</b> &nbsp;·&nbsp; pronounced <i>“exotic”</i>: /ɪɡˈzɒtɪk/, <b>ig-ZOT-ik</b></p>
@@ -10,11 +10,29 @@
   and a modern C17 and C++23 runtime on LLVM 21: one SDK for the original Xbox.
 </p>
 
-## Standing on the shoulders of nxdk
+<table>
+<tr>
+<th width="50%">Multi-platform support</th>
+<th width="50%">Xbox Live support</th>
+</tr>
+<tr>
+<td align="center" valign="middle"><img src="docs/images/multi_platform.png" alt="Multi-platform support: Windows, macOS and Linux" width="430"></td>
+<td align="center" valign="middle"><a href="https://xb.live"><img src="https://xb.live/icon.png" alt="XB Live" height="130"></a><br><b><a href="https://xb.live">XB LIVE</a></b></td>
+</tr>
+<tr>
+<td valign="top"><sub>Develop, debug and profile original Xbox titles on Windows, macOS or Linux, and target xemu or console hardware, with remote deployment, debugging and profiling, and automated xemu set-up.</sub></td>
+<td valign="top"><sub>Xbox Live for homebrew titles: sign-in, matchmaking, friends, invitations and leaderboards (<a href="sdk/docs/live.md">guide</a>). Sign up for the Xbox Live revival service <a href="https://xb.live">XB LIVE</a>.</sub></td>
+</tr>
+</table>
 
-XODK owes its start to **[nxdk](https://github.com/XboxDev/nxdk)** and everyone who built it: years of work that made open
-development on the original Xbox possible. XODK began as a fork of nxdk, merged with **Ryzee119**'s nxdk-sdl3, nxdk-gles11 and
-nxdk-audio and dracc's xgu, and credits their authors throughout. Thank you.
+## Getting started
+
+1. **Get it:** download the zip for your system from the [XODK releases](https://github.com/kooscode/xodk/releases) and unzip it:
+   `xodk_vX.Y.Z_linux_x86_64.zip`, and from v0.1.15 also `darwin_arm64` (macOS on Apple Silicon) and `windows_x86_64`.
+2. **Set up:** follow the install steps in the zip's [`README.md`](package/README.md).
+3. **Build Hello World:** `cd hello_world && make`, then run `build/xbox/default.xbe` on a console, or `make iso` for xemu.
+4. **Go further:** [`sdk/README.md`](sdk/README.md) (`xodk/README.md` in the zip) has the API and the details.
+5. **With a coding agent:** point it at [`sdk/AGENTS.md`](sdk/AGENTS.md) (`xodk/AGENTS.md` in the zip).
 
 ## What's in it
 
@@ -25,6 +43,7 @@ nxdk-audio and dracc's xgu, and credits their authors throughout. Thank you.
 - **One-click xemu:** a full emulated console with the debugger, no Xbox needed.
 - **Virtual Controller:** play any console or xemu over the LAN.
 - **Screenshots:** any running title as a PNG over the LAN, in under 2 s.
+- **Performance Profiler:** frame time, CPU samples, per-draw GPU time, memory and file I/O, with findings ranked by severity and ms/frame.
 - **User interface:** XODK UI's themed menus, settings, dialogs, lists and on-screen keyboard, on their own or over a 3D scene.
 - **3D:** OpenGL 1.5 with shaders, DXT textures, Z-cull and GPU timers on the NV2A.
 - **Audio:** APU voices, 3D HRTF and DSP effects.
@@ -34,10 +53,11 @@ nxdk-audio and dracc's xgu, and credits their authors throughout. Thank you.
 - **Files:** saves a power cut can't break, INI, JSON and zip.
 - **Title helpers:** sound effects, on-screen text and per-pass GPU timing.
 - **Network:** sockets, TLS and HTTPS.
+- **Xbox Live:** sign-in, sessions between consoles, friends, invitations and leaderboards ([guide](sdk/docs/live.md)).
 - **Disc images:** `make iso` builds a disc image of the title that xemu or an ISO launcher can mount.
 - **Performance guide:** real-console timings, plus the GPU traps xemu misses ([`PERFORMANCE.md`](sdk/PERFORMANCE.md), with an
   [effects cookbook](sdk/docs/effects.md)).
-- **Built for AI agents:** steering docs ([`CLAUDE.md`](sdk/CLAUDE.md)) to build, run, play and debug performant titles on their own.
+- **Built for AI agents:** steering docs ([`AGENTS.md`](sdk/AGENTS.md), [`agents/`](sdk/agents/)) for building, deploying, debugging and profiling a title unattended.
 - **Free to ship:** MIT licence.
 
 ## Debugging
@@ -52,6 +72,7 @@ Debugging over the network or serial needs the **[OXOS](https://github.com/koosc
 - **Screenshots:** VS Code or `xodk screenshot` (OXOS 0.6.8 or later)
 - **Virtual Controller:** VS Code or `xodk pad`, any port, buttons held for chords (a console needs OXOS 0.6.10's remote pad)
 - **Logs and status without stopping the title:** `xodk log`, `xodk status` (OXOS 0.6.9)
+- **Performance Profiler:** VS Code or `xodk profile` (OXOS 0.6.11 or later); [below](#xodk-performance-profiler)
 - **Console set-up from the PC:** `xodk doctor` says what is missing, `xodk console setup` installs the dash, and the
   debugger is turned on through XODK Dash
 
@@ -62,7 +83,11 @@ Debugging over the network or serial needs the **[OXOS](https://github.com/koosc
 </tr>
 <tr>
 <td><img src="docs/images/oxos_splash.jpg" alt="OXOS, the open BIOS and kernel with the debugger" width="450"></td>
-<td><img src="docs/images/xodk_dash.jpg" alt="XODK Dash: the title folders tree, built on XODK UI" width="450"></td>
+<td><img src="docs/images/xodk_dash.jpg" alt="XODK Dash at 480p: the console card with the FTP server's and the debugger's state, and the title folders as a tree" width="450"></td>
+</tr>
+<tr>
+<td><sub>OXOS, the open BIOS and kernel with the debugger.</sub></td>
+<td><sub>XODK Dash at 480p: the console card and the title folders as a tree, built on XODK UI.</sub></td>
 </tr>
 </table>
 
@@ -93,18 +118,45 @@ Debugging over the network or serial needs the **[OXOS](https://github.com/koosc
 
 Set-up: [`sdk/docs/debugging.md`](sdk/docs/debugging.md)
 
-## Getting started
+### XODK Performance Profiler
 
-1. Download `xodk_vX.Y.Z_linux_x86_64.zip` from the [XODK releases](https://github.com/kooscode/xodk/releases) and unzip it. It holds `xodk/` (the SDK), `vscode_extension/` and `hello_world/`.
-2. Install the tools (Ubuntu 26.04): `sudo apt install clang-21 lld-21 llvm-21 make python3 binutils gdb-multiarch`
-3. Build `hello_world/` with `make`, or write your own `Makefile`:
-   ```make
-   XODK_TITLE := My Title
-   XODK_SOURCES := main.cpp
-   include /path/to/xodk/xodk.mk
-   ```
-4. `make` builds `build/xbox/default.xbe`; `make iso` builds a disc image (`build/My_Title/`).
-5. Read [`sdk/README.md`](sdk/README.md) for the API and debugging, [`sdk/PERFORMANCE.md`](sdk/PERFORMANCE.md) for speed.
+Captures a running title through the console's debugger and reports where the frame time goes. Timings need a console; xemu gives counts only.
+
+- **Verdict:** on or over the frame budget, CPU-bound or GPU-bound.
+- **Findings:** ranked by severity, then ms/frame, each with its call site and a fix.
+- **Records:** frames, spans, CPU samples, Pentium III hardware counters, per-draw CPU and GPU time, overdraw, NV2A pipeline state, memory, allocations, file I/O and audio.
+- **Profile view:** timeline, flame graph and NV2A pipeline panel in VS Code, linked to the source line.
+- **What-if:** the GPU cost of one part of a draw's state, measured before the fix is written.
+- **Compare and check:** before/after captures side by side, and limits that fail a build.
+- **For agents:** JSON reports with stable finding ids ([`sdk/agents/optimize.md`](sdk/agents/optimize.md)).
+
+```sh
+make profile FOR=cpu    # capture the running title for five seconds and print the report
+```
+
+The report opens with the verdict and the findings (the `cpu_hot_function` sample, call site shortened):
+
+```text
+Verdict: OVER BUDGET, CPU-bound. 34.4 ms average against 16.7 ms, 175 of 175 frames over.
+Findings (ms a frame they cost):
+  1. 23.23 ms  MEDIUM  UpdateWaves (main.cpp:99) carries 67% of the thread's samples
+```
+
+<p><b>The profile view's timeline</b>, each numbered row explained in the <a href="sdk/docs/profiler.md">guide</a><br>
+<img src="sdk/docs/images/profiler_view.png" alt="The profile view of a capture: timeline rows for frames, GPU, spans, CPU threads, interrupts, memory and counters" width="900"></p>
+
+<table>
+<tr>
+<th width="50%"><a href="sdk/samples/perf_profiler/cpu_hot_function/">Flame graph: a hot function, down to its source line</a></th>
+<th width="50%"><a href="sdk/samples/perf_profiler/nv2a_pipeline/">NV2A pipeline panel: one card per call site, findings in red</a></th>
+</tr>
+<tr>
+<td valign="top"><img src="sdk/samples/perf_profiler/cpu_hot_function/view_before.png" alt="The profile view of the cpu_hot_function sample: three late frames on the timeline, and a flame graph whose widest bar, UpdateWaves, holds 78.8% of the CPU samples" width="450"></td>
+<td valign="top"><img src="sdk/samples/perf_profiler/nv2a_pipeline/view_before.png" alt="The profile view of the nv2a_pipeline sample: a GPU-bound frame on the timeline, and the NV2A pipeline panel with dead combiner stages, anisotropic filtering and a long vertex program marked red" width="450"></td>
+</tr>
+</table>
+
+Guide: [`sdk/docs/profiler.md`](sdk/docs/profiler.md) &nbsp;·&nbsp; Worked examples: [eight profiling samples](#profiling)
 
 ## On a real Xbox
 
@@ -138,6 +190,28 @@ Each is a complete title with its own README, in [`sdk/samples/`](sdk/samples/).
 <tr>
 <td align="left" valign="top" width="33%"><a href="sdk/samples/showcase/neon_alley/"><img src="sdk/samples/showcase/neon_alley/screenshot.png" alt="neon_alley" width="300" height="225"></a><br><b><a href="sdk/samples/showcase/neon_alley/">neon_alley</a></b><br><sub>the tech demo: bump-mapped alley, shadows, reflections, rain</sub></td>
 <td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
+</tr>
+</table>
+
+### Profiling
+
+Eight titles, each with one performance defect and a run-time switch that fixes it. Each README covers the capture, the diagnosis down to the source line, the fix and the before/after comparison. Guide: [`docs/profiler.md`](sdk/docs/profiler.md).
+
+<table>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/perf_profiler/cpu_hot_function/"><img src="sdk/samples/perf_profiler/cpu_hot_function/screenshot.png" alt="cpu_hot_function" width="300" height="225"></a><br><b><a href="sdk/samples/perf_profiler/cpu_hot_function/">cpu_hot_function</a></b><br><sub>CPU hot spot: per-vertex libm calls, traced to the source line</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/perf_profiler/draw_calls/"><img src="sdk/samples/perf_profiler/draw_calls/screenshot.png" alt="draw_calls" width="300" height="225"></a><br><b><a href="sdk/samples/perf_profiler/draw_calls/">draw_calls</a></b><br><sub>draw call overhead: 484 small draws a frame with state sent again for each</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/perf_profiler/gpu_overdraw/"><img src="sdk/samples/perf_profiler/gpu_overdraw/screenshot.png" alt="gpu_overdraw" width="300" height="225"></a><br><b><a href="sdk/samples/perf_profiler/gpu_overdraw/">gpu_overdraw</a></b><br><sub>fill-rate bound: 38x overdraw from full-screen blended layers</sub></td>
+</tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/perf_profiler/audio_thread/"><img src="sdk/samples/perf_profiler/audio_thread/screenshot.png" alt="audio_thread" width="300" height="225"></a><br><b><a href="sdk/samples/perf_profiler/audio_thread/">audio_thread</a></b><br><sub>worker-thread load: per-sample libm calls in the audio callback</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/perf_profiler/file_stalls/"><img src="sdk/samples/perf_profiler/file_stalls/screenshot.png" alt="file_stalls" width="300" height="225"></a><br><b><a href="sdk/samples/perf_profiler/file_stalls/">file_stalls</a></b><br><sub>frame hitches from unbuffered file reads on the main thread</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/perf_profiler/memory/"><img src="sdk/samples/perf_profiler/memory/screenshot.png" alt="memory" width="300" height="225"></a><br><b><a href="sdk/samples/perf_profiler/memory/">memory</a></b><br><sub>heap leak traced to its call site; uncompressed textures</sub></td>
+</tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/perf_profiler/cache_misses/"><img src="sdk/samples/perf_profiler/cache_misses/screenshot.png" alt="cache_misses" width="300" height="225"></a><br><b><a href="sdk/samples/perf_profiler/cache_misses/">cache_misses</a></b><br><sub>cache misses: 64-byte padded records against packed arrays, measured with hardware counters</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/perf_profiler/nv2a_pipeline/"><img src="sdk/samples/perf_profiler/nv2a_pipeline/screenshot.png" alt="nv2a_pipeline" width="300" height="225"></a><br><b><a href="sdk/samples/perf_profiler/nv2a_pipeline/">nv2a_pipeline</a></b><br><sub>dead combiner stages, a long vertex program and anisotropy, isolated by what-if switches</sub></td>
 <td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
@@ -245,6 +319,11 @@ Each is a complete title with its own README, in [`sdk/samples/`](sdk/samples/).
 <td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_fonts/"><img src="sdk/samples/ui/ui_fonts/screenshot.png" alt="ui_fonts" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_fonts/">ui_fonts</a></b><br><sub>a TrueType font loaded into every widget</sub></td>
 <td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_stress/"><img src="sdk/samples/ui/ui_stress/screenshot.png" alt="ui_stress" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_stress/">ui_stress</a></b><br><sub>long labels, extreme values, narrow panels, many tabs</sub></td>
 </tr>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_skin/"><img src="sdk/samples/ui/ui_skin/screenshot.png" alt="ui_skin" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_skin/">ui_skin</a></b><br><sub>the widgets in a title's own look: steel plates, embers, its own lettering</sub></td>
+<td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
+</tr>
 </table>
 
 ### Input
@@ -267,6 +346,16 @@ Each is a complete title with its own README, in [`sdk/samples/`](sdk/samples/).
 </tr>
 </table>
 
+### Xbox Live
+
+<table>
+<tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/live/live_sign_in/"><img src="sdk/samples/live/live_sign_in/screenshot.png" alt="live_sign_in" width="300" height="225"></a><br><b><a href="sdk/samples/live/live_sign_in/">live_sign_in</a></b><br><sub>signing a stored user in to Xbox Live</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/live/live_session/"><img src="sdk/samples/live/live_session/screenshot.png" alt="live_session" width="300" height="225"></a><br><b><a href="sdk/samples/live/live_session/">live_session</a></b><br><sub>hosting a session, and searching, joining and sockets between two consoles</sub></td>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/live/live_friends/"><img src="sdk/samples/live/live_friends/screenshot.png" alt="live_friends" width="300" height="225"></a><br><b><a href="sdk/samples/live/live_friends/">live_friends</a></b><br><sub>a friends list with states, requests and invitations, and a leaderboard</sub></td>
+</tr>
+</table>
+
 ### System
 
 <table>
@@ -281,8 +370,8 @@ Each is a complete title with its own README, in [`sdk/samples/`](sdk/samples/).
 <td align="left" valign="top" width="33%"><a href="sdk/samples/system/usb/"><img src="sdk/samples/system/usb/screenshot.png" alt="usb" width="300" height="225"></a><br><b><a href="sdk/samples/system/usb/">usb</a></b><br><sub>USB devices coming and going</sub></td>
 </tr>
 <tr>
+<td align="left" valign="top" width="33%"><a href="sdk/samples/system/memory_units/"><img src="sdk/samples/system/memory_units/screenshot.png" alt="memory_units" width="300" height="225"></a><br><b><a href="sdk/samples/system/memory_units/">memory_units</a></b><br><sub>memory units and their files</sub></td>
 <td align="left" valign="top" width="33%"><b><a href="sdk/samples/system/led/">led</a></b><br><sub>the front panel LED</sub></td>
-<td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
 <td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
@@ -299,12 +388,19 @@ Each is a complete title with its own README, in [`sdk/samples/`](sdk/samples/).
 
 ## Building the SDK from source
 
-Needs Linux x86-64 (or WSL), LLVM 21, GNU make, Python 3, rsync, and a host C/C++ compiler.
+Builds on Linux x86-64 (or WSL), macOS on Apple Silicon and Windows x64. Needs LLVM 21, GNU make 4, Python 3.10 or later
+and a host C/C++ compiler.
+
+- **macOS:** `brew install llvm@21 lld@21 make python binutils i386-elf-gdb`; Homebrew's GNU make is `gmake`.
+- **Windows:** native GNU make with a busybox shell and tools on the PATH (w64devkit 2.9.0 has both), LLVM's 21.1.8
+  release with `XODK_LLVM` naming its folder, and a MinGW host compiler in `HOST_CXX` and `HOST_CC`.
+  [`.github/workflows/build.yml`](.github/workflows/build.yml) has the exact set-up.
 
 ```
 git clone --recursive <this repository> xodk && cd xodk
 make -j16                     # the SDK, in build/sdk/xodk
 make samples                  # every sample
+make host_tests               # the tests that run on this machine (tests/*_host)
 make sample_screenshots       # before a release: every sample in xemu on OXOS, photographed (a black screen fails)
 make package VERSION=0.1.0    # the SDK zip
 ```
@@ -315,10 +411,10 @@ make package VERSION=0.1.0    # the SDK zip
 | `sdk/` | what ships as is: `xodk.mk`, the umbrella headers, the samples, XODK Dash, the SDK's README |
 | `package/` | the zip's top level: its README and the `hello_world` title |
 | `make/` | the build and the third-party libraries' make fragments |
-| `tools/` | host tools: cxbe, shader tools, the `xodk` deploy and debug tool, the VS Code extension |
+| `tools/` | host tools: cxbe, shader tools, the `xodk` deploy, debug and profile tool, the VS Code extension |
 | `tests/` | host tests and test titles for xemu and consoles |
 | `third_party/` | upstream code as pinned submodules |
-| `docs/` | the code style and the shader assemblers |
+| `docs/` | the code style, and this page's pictures |
 
 ## Licence
 

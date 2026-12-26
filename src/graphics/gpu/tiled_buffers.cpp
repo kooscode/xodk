@@ -138,6 +138,32 @@ SurfaceMemory AllocateColorBuffer(uint32_t colorFormat, uint32_t width, uint32_t
     return AllocateUntiled(lineBytes, height);
 }
 
+BufferTile DescribeBufferTile(const void *memory)
+{
+    BufferTile result;
+    if (memory == nullptr)
+        return result;
+    uint32_t physical = PhysicalAddressOf(memory);
+    for (uint32_t tile = 0; tile < TILE_COUNT; tile++) {
+        uint32_t start = Register32(NV_PFB_TILE + tile * 16);
+        uint32_t limit = Register32(NV_PFB_TLIMIT + tile * 16);
+        constexpr uint32_t TILE_VALID = 1;
+        constexpr uint32_t TILE_ADDRESS_MASK = ~(TILE_ALIGNMENT - 1);
+        if ((start & TILE_VALID) == 0 || physical < (start & TILE_ADDRESS_MASK) || physical > limit)
+            continue;
+        result.tiled = true;
+        result.index = static_cast<uint8_t>(tile);
+        result.depth = (start & 2) != 0;
+        uint32_t compression = Register32(NV_PFB_ZCOMP + tile * 4);
+        if ((compression & 0x80000000u) != 0) {
+            result.compressed = true;
+            result.firstTag = (compression & 0x03FFFFFCu) << 2;
+        }
+        break;
+    }
+    return result;
+}
+
 void *LinearViewOf(const void *memory)
 {
     constexpr uint32_t FRAME_BUFFER_WINDOW = 0xF0000000;

@@ -23,6 +23,7 @@
 #include <intrin.h>
 #include <xodk/debug/output.hpp>
 #include <xodk/debug/screen.hpp>
+#include <xodk/profile/profile.hpp>
 #include <windows.h>
 
 namespace xodk::graphics::gpu {
@@ -140,6 +141,7 @@ void CountWait(uint64_t waitStarted)
 {
     if (waitStarted == 0)
         return;
+    profile::EndWait("push buffer room");
     driver.pushStatistics.waits++;
     driver.pushStatistics.waitCycles += __rdtsc() - waitStarted;
 }
@@ -152,6 +154,8 @@ void MakeRoom(size_t words)
     // down, which the read checks for).
     if (driver.lastGet != nullptr && driver.stoppingThread == nullptr && FitsBeforePusher(driver.lastGet, words))
         return;
+    // The pusher reads only what it was told about: blocks left waiting go first.
+    StartPendingBlocks();
     uint32_t started = KeTickCount;
     bool wrapped = false;
     // When the first look finds no room: the wait is counted from there (GetPushBufferStatistics).
@@ -178,8 +182,10 @@ void MakeRoom(size_t words)
             CountWait(waitStarted);
             return;
         }
-        if (waitStarted == 0)
+        if (waitStarted == 0) {
             waitStarted = __rdtsc();
+            profile::BeginWait("push buffer room");
+        }
         if (KeTickCount - started > SPACE_TIMEOUT_TICKS)
             ReportStuckPushBuffer("the push buffer stays full", words);
     }
@@ -197,7 +203,20 @@ void StartPushBuffer()
     }
     if (driver.userArea != nullptr)
         driver.userArea[USER_PUT] = PhysicalAddressOf(driver.put);
+    driver.startedPut = driver.put;
+    driver.pushStarts++;
     RestoreInterrupts(flags);
+}
+
+uint32_t detail::CountPushStarts()
+{
+    return driver.pushStarts;
+}
+
+void StartPendingBlocks()
+{
+    if (driver.startedPut != driver.put)
+        StartPushBuffer();
 }
 
 uint32_t ReadPusherGet()
@@ -250,9 +269,50 @@ void EndPush(const PushBuffer &push)
     }
 }
 
+void EndPushBatched(const PushBuffer &push)
+{
+    // Words the GPU waits for before EndPushBatched starts it.
+    constexpr ptrdiff_t BATCH_WORDS = 1024;
+    uint32_t *end = push.Cursor();
+    // end behind the last start: the ring wrapped since (MakeRoom started the GPU on the jump then).
+    if (driver.traceMode || driver.startedPut == nullptr || end < driver.startedPut || end - driver.startedPut >= BATCH_WORDS) {
+        EndPush(push);
+        return;
+    }
+    if (end > driver.reservedEnd)
+        ReportOverrun(end);
+    driver.pushStatistics.blocks++;
+    driver.pushStatistics.words += static_cast<uint64_t>(end - driver.blockStart);
+    driver.put = end;
+}
+
 PushBufferStatistics GetPushBufferStatistics()
 {
     return driver.pushStatistics;
+}
+
+uint32_t GetPushBufferBase()
+{
+    return driver.head != nullptr ? PhysicalAddressOf(driver.head) : 0;
+}
+
+uint32_t GetPushBufferSize()
+{
+    return driver.head != nullptr ? static_cast<uint32_t>(driver.pushBufferBytes) : 0;
+}
+
+uint32_t GetPushBufferOffset()
+{
+    if (driver.head == nullptr || driver.put == nullptr)
+        return 0;
+    return static_cast<uint32_t>(driver.put - driver.head) * 4;
+}
+
+uint32_t GetPushBufferBlockOffset()
+{
+    if (driver.head == nullptr || driver.blockStart == nullptr)
+        return 0;
+    return static_cast<uint32_t>(driver.blockStart - driver.head) * 4;
 }
 
 // The ring makes this unnecessary; it stays for titles that rewind each frame (it also drains the push buffer).
@@ -278,6 +338,7 @@ void RewindPushBuffer()
 
 bool HasReadPushBuffer()
 {
+    StartPendingBlocks();
     uint32_t get = ReadPusherGet();
     uint32_t put = reinterpret_cast<uintptr_t>(driver.put);
     return ((get ^ put) & 0x0FFFFFFF) == 0;

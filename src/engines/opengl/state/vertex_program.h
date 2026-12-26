@@ -51,6 +51,10 @@ struct CompiledVertexProgram {
     uint64_t serial = 0;
     std::array<gpu::ProgramInstruction, shader::PROGRAM_SLOTS> instructions{};
     uint32_t slotCount = 0;
+    // For the profiler's PIPELINE_PROGRAM record: 0 ARB, 1 NV (or Direct3D/microcode), 2 the clip-plane variant.
+    uint8_t kind = 0;
+    // The recording epoch whose PIPELINE_PROGRAM record was written, so a program is recorded once per recording.
+    mutable uint32_t profileEpoch = 0;
     // ARB text's parameters (state, env, local, numbers), each in its constant register.
     shader::ProgramParameters parameters;
     shader::ProgramInformation information;
@@ -93,6 +97,9 @@ struct VertexProgramState {
     bool pointSize = false;  // GL_VERTEX_PROGRAM_POINT_SIZE_ARB (recorded)
     // Whether draws ran the program when the mode last changed (VertexProgramModeChanged).
     bool active = false;
+    // The fixed-function transform changed while a program ran: its matrices go again when draws go back to it. They
+    // stay on the GPU meanwhile (the program's constants load from c0 on, above them).
+    bool transformChangedUnderProgram = false;
     GLuint bound = 0;
     // The object bound is (null: name 0's), kept with bound so that draws do not look it up.
     VertexProgramObject *boundObject = nullptr;

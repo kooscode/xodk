@@ -11,15 +11,19 @@
 
 #include <arpa/inet.h>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <netinet/in.h>
+#include <poll.h>
 #include <string>
+#include <string_view>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <vector>
 #include <xodk/crypto/hash.hpp>
+#include <xodk/network/tls.h>
 #include <xodk/network/tls.hpp>
 #include <xodk/runtime/files/safe_save.hpp>
 
@@ -67,6 +71,10 @@ void TestRandom()
     tls::RandomInfo info = tls::GetRandomInfo();
     Check(generated && info.seeded && std::memcmp(first, second, sizeof(first)) != 0, "random generator seeded",
           std::format("{} ms, seed file read {}, written {}", info.seedingMilliseconds, info.seedFileRead, info.seedFileWritten));
+    std::error_code error;
+    uintmax_t seedBytes = std::filesystem::file_size(RANDOM_SEED_PATH, error);
+    Check(!error && seedBytes == 64 && info.seedFileWritten, "C: the seed file where xodk_tls_set_random_seed_file put it",
+          error ? error.message() : std::format("{} bytes", seedBytes));
 }
 
 void TestAuthorities()
@@ -139,6 +147,162 @@ void TestSecureByName()
     tls::Connection connection;
     tls::Result result = tls::Secure(connection, socket, TEST_SERVER_NAME, TestSettings());
     Check(result == tls::Result::SUCCESS, "Secure over a connected socket, by name", tls::DescribeResult(result));
+}
+
+// The protocol offered with ALPN is the one the server chooses, and none is chosen when none is offered.
+void TestApplicationProtocol()
+{
+    tls::Connection connection;
+    tls::ClientSettings offering = TestSettings();
+    offering.applicationProtocol = "xodk-test";
+    tls::Result result = tls::Connect(connection, HOST_ADDRESS, TLS13_ECDSA_PORT, offering);
+    const char *chosen = tls::GetSessionInfo(connection).applicationProtocol;
+    Check(result == tls::Result::SUCCESS && chosen != nullptr && std::string_view(chosen) == "xodk-test", "ALPN protocol chosen",
+          chosen != nullptr ? chosen : tls::DescribeResult(result));
+    result = tls::Connect(connection, HOST_ADDRESS, TLS12_RSA_PORT, TestSettings());
+    Check(result == tls::Result::SUCCESS && tls::GetSessionInfo(connection).applicationProtocol == nullptr, "no ALPN protocol without an offer",
+          tls::DescribeResult(result));
+}
+
+// A connection pinned to the server's certificate or key is made, also to a server no authority vouches for; one pinned
+// to another server's is not.
+void TestPins()
+{
+    tls::Connection connection;
+    tls::ClientSettings unverified = TestSettings();
+    unverified.verification = tls::Verification::DO_NOT_VERIFY;
+    unverified.authorities = nullptr;
+    tls::SHA256Fingerprint certificate{};
+    tls::SHA256Fingerprint publicKey{};
+    tls::SHA256Fingerprint otherCertificate{};
+    tls::SHA256Fingerprint otherPublicKey{};
+    bool read = tls::Connect(connection, HOST_ADDRESS, TLS_UNTRUSTED_PORT, unverified) == tls::Result::SUCCESS &&
+                tls::GetCertificateFingerprints(connection, &certificate, &publicKey) &&
+                tls::Connect(connection, HOST_ADDRESS, TLS13_RSA_PORT, unverified) == tls::Result::SUCCESS &&
+                tls::GetCertificateFingerprints(connection, &otherCertificate, &otherPublicKey);
+    Check(read && certificate != otherCertificate && publicKey != otherPublicKey && certificate != publicKey, "certificate fingerprints read",
+          xodk::crypto::hash::FormatDigestHex(publicKey));
+    if (!read)
+        return;
+    tls::ClientSettings pinned = unverified;
+    pinned.pinnedPublicKey = &publicKey;
+    tls::Result result = tls::Connect(connection, HOST_ADDRESS, TLS_UNTRUSTED_PORT, pinned);
+    Check(result == tls::Result::SUCCESS, "pinned public key, unverified server", tls::DescribeResult(result));
+    pinned.pinnedCertificate = &certificate;
+    result = tls::Connect(connection, HOST_ADDRESS, TLS_UNTRUSTED_PORT, pinned);
+    Check(result == tls::Result::SUCCESS, "pinned certificate and public key", tls::DescribeResult(result));
+    pinned.pinnedCertificate = &otherCertificate;
+    result = tls::Connect(connection, HOST_ADDRESS, TLS_UNTRUSTED_PORT, pinned);
+    Check(result == tls::Result::CERTIFICATE_PIN_MISMATCH && !connection.IsOpen(), "another certificate's pin refused", tls::DescribeResult(result));
+    tls::ClientSettings verified = TestSettings();
+    verified.pinnedPublicKey = &publicKey;
+    result = tls::Connect(connection, HOST_ADDRESS, TLS13_RSA_PORT, verified);
+    Check(result == tls::Result::CERTIFICATE_PIN_MISMATCH, "a verified server with another key refused", tls::DescribeResult(result));
+    verified.pinnedPublicKey = &otherPublicKey;
+    result = tls::Connect(connection, HOST_ADDRESS, TLS13_RSA_PORT, verified);
+    Check(result == tls::Result::SUCCESS, "a verified server with the pinned key", tls::DescribeResult(result));
+}
+
+std::vector<std::byte> ReadFileBytes(const char *path)
+{
+    std::vector<std::byte> bytes;
+    std::FILE *file = std::fopen(path, "rb");
+    if (file == nullptr)
+        return bytes;
+    std::byte piece[1024];
+    for (size_t count = std::fread(piece, 1, sizeof(piece), file); count > 0; count = std::fread(piece, 1, sizeof(piece), file))
+        bytes.insert(bytes.end(), piece, piece + count);
+    std::fclose(file);
+    return bytes;
+}
+
+// The C twins over a socket the test connects itself, and the random bytes.
+void TestSecureFromC()
+{
+    uint8_t random[16] = {};
+    uint8_t zeros[16] = {};
+    Check(xodk_tls_generate_random(random, sizeof(random)) && std::memcmp(random, zeros, sizeof(random)) != 0, "C: random bytes", "");
+    int socket = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(TLS13_ECDSA_PORT);
+    inet_pton(AF_INET, HOST_ADDRESS, &address.sin_addr);
+    if (connect(socket, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
+        close(socket);
+        Check(false, "C: xodk_tls_secure over a connected socket", "connect failed");
+        return;
+    }
+    xodk_tls_authorities *authorities = xodk_tls_authorities_create();
+    size_t count = 0;
+    xodk_tls_authorities_load(authorities, TEST_AUTHORITY_PATH, &count);
+    xodk_tls_settings settings;
+    xodk_tls_settings_default(&settings);
+    settings.authorities = authorities;
+    xodk_tls_connection *connection = nullptr;
+    xodk_tls_result result = xodk_tls_secure(socket, TEST_SERVER_NAME, &settings, &connection);
+    Check(result == XODK_TLS_SUCCESS && connection != nullptr, "C: xodk_tls_secure over a connected socket", xodk_tls_describe_result(result));
+    if (connection != nullptr)
+        xodk_tls_close(connection);
+    xodk_tls_authorities_destroy(authorities);
+}
+
+// The console as the TLS server: the PC connects to its port 80 four times, each time with a line in the clear first
+// (as an FTP client's AUTH TLS), a full handshake and a resumed one with TLS 1.2 and again with TLS 1.3.
+void TestServer()
+{
+    tls::ServerIdentity identity;
+    tls::Result loaded = tls::LoadServerIdentity(identity, "D:\\certificates\\server_rsa.pem", "D:\\certificates\\server_rsa.key");
+    Check(loaded == tls::Result::SUCCESS && identity.IsLoaded(), "server certificate and key loaded", tls::DescribeResult(loaded));
+    tls::ServerIdentity mismatched;
+    tls::Result refused = tls::LoadServerIdentity(mismatched, TEST_AUTHORITY_PATH, "D:\\certificates\\server_rsa.key");
+    Check(refused == tls::Result::BAD_CERTIFICATE_DATA && !mismatched.IsLoaded(), "a key that is not the certificate's is refused",
+          tls::DescribeResult(refused));
+    // The same identity from the files' bytes.
+    std::vector<std::byte> certificateBytes = ReadFileBytes("D:\\certificates\\server_rsa.pem");
+    std::vector<std::byte> keyBytes = ReadFileBytes("D:\\certificates\\server_rsa.key");
+    tls::ServerIdentity fromMemory;
+    tls::Result added = tls::AddServerIdentity(fromMemory, certificateBytes, keyBytes);
+    Check(added == tls::Result::SUCCESS && fromMemory.IsLoaded(), "server certificate and key from memory", tls::DescribeResult(added));
+    if (loaded != tls::Result::SUCCESS)
+        return;
+    int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in any{};
+    any.sin_family = AF_INET;
+    any.sin_port = htons(80);
+    bool listening = listener >= 0 && bind(listener, reinterpret_cast<sockaddr *>(&any), sizeof(any)) == 0 && listen(listener, 4) == 0;
+    tls::HttpResponse response;
+    tls::Result asked = tls::HttpsGet(std::format("https://{}:{}/tls_client", HOST_ADDRESS, HTTPS_PORT).c_str(), TestSettings(), &response);
+    if (!listening || asked != tls::Result::SUCCESS || response.body != "started\n") {
+        Skip("TLS server", listening ? "host_servers.py runs without --console-server" : "port 80 could not be listened on");
+        close(listener);
+        return;
+    }
+    tls::ServerSettings settings;
+    settings.identity = &identity;
+    settings.timeout = std::chrono::seconds(10);
+    for (int number = 0; number < 4; number++) {
+        std::string check = std::format("TLS server, {} handshake with TLS 1.{}", number % 2 == 0 ? "full" : "resumed", number < 2 ? 2 : 3);
+        pollfd waited{listener, POLLIN, 0};
+        int client = poll(&waited, 1, 15000) == 1 ? accept(listener, nullptr, nullptr) : -1;
+        char line[32] = {};
+        if (client < 0 || recv(client, line, sizeof(line) - 1, 0) <= 0 || send(client, "234 go\r\n", 8, 0) != 8) {
+            Check(false, check, client < 0 ? "no connection from the PC" : "no line in the clear");
+            if (client >= 0)
+                close(client);
+            continue;
+        }
+        tls::Connection connection;
+        tls::Result secured = tls::SecureAsServer(connection, client, settings);
+        std::byte message[64];
+        size_t received = 0;
+        bool echoed = secured == tls::Result::SUCCESS && tls::Receive(connection, message, &received) == tls::Result::SUCCESS &&
+                      tls::Send(connection, std::span(message, received)) == tls::Result::SUCCESS;
+        tls::SessionInfo info = tls::GetSessionInfo(connection);
+        bool expected = echoed && info.resumed == (number % 2 == 1) && std::string_view(info.version) == (number < 2 ? "TLSv1.2" : "TLSv1.3");
+        Check(expected, check, std::format("{}, {} {}, resumed {}, {} ms", tls::DescribeResult(secured), info.version, info.cipherSuite,
+                                           info.resumed, info.handshakeMilliseconds));
+    }
+    close(listener);
 }
 
 void TestFailures()
@@ -393,6 +557,10 @@ void TestTls()
     } else {
         TestHandshakes();
         TestSecureByName();
+        TestApplicationProtocol();
+        TestPins();
+        TestSecureFromC();
+        TestServer();
         TestFailures();
         TestHttps();
         TestHttpsOptions();

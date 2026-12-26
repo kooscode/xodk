@@ -49,6 +49,7 @@ inline constexpr uint32_t DEFAULT_CLUSTER_BYTES = 16384;
 struct DriveSpace {
     uint64_t freeBytes;   // what new files can still take
     uint64_t totalBytes;  // the volume's size, in whole clusters
+    uint32_t clusterBytes;  // a cluster: a file takes a whole number of them on the disk
 };
 
 // The free and total space of the volume path is on: a drive ("E:" or "E:\") or a folder on it ("E:\UDATA"). Empty

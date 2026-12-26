@@ -3,4 +3,4 @@
 .PHONY: all run
 all: run
 run:
-	timeout 300 python3 -I main.py
+	timeout 300 $(or $(XODK_PYTHON),python3) -I main.py

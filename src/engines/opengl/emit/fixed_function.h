@@ -44,12 +44,23 @@ void ResolveFixedFunctionDependencies(Context &context);
 
 void WriteTextureMatrices(const Context &context, gpu::PushBuffer &push);
 void WriteTextureGeneration(const Context &context, gpu::PushBuffer &push);
+// The lighting enable, specular colour, light control and two-sided lighting: what a vertex program changes.
+void WriteLightingSwitches(const Context &context, gpu::PushBuffer &push);
 void WriteLighting(const Context &context, gpu::PushBuffer &push);
 void WriteFog(const Context &context, gpu::PushBuffer &push);
 
 // Sets context.combiners' final combiner (fog and the secondary colour added to spare 0, the result the texture
 // environments leave there) and the clip planes' texture stage modes, before the COMBINERS group writes it.
 void PrepareFixedFunctionCombiners(Context &context);
+
+// Whether a combiner set-up built earlier can be sent again in place of building one (no clip planes, whose stages
+// change with the textures', and no texture shaders), and the mode it was built for: the register combiners' and a
+// vertex program's enables and the final combiner's fog and colour sum.
+[[nodiscard]] bool CombinerSetupReusable(const Context &context);
+[[nodiscard]] uint8_t CombinerSetupMode(const Context &context);
+
+// What PrepareFixedFunctionCombiners notes of a set-up, for one sent again from the cache.
+void NoteReusedCombinerSetup(Context &context);
 
 // The clip planes' texture coordinate generation on their stages, and the stages' enable (after COMBINERS, which chose
 // them, and TEXTURE_UNITS, which sent every stage's own enable).
@@ -70,6 +81,10 @@ void WriteLogicOperation(const Context &context, gpu::PushBuffer &push);
 
 // Whether a draw writes stencil values (the test on, a write mask and an operation that changes the value).
 [[nodiscard]] bool DrawWritesStencil(const Context &context);
+
+// What OcclusionCulling decides for the context, as bits: 0 culling on, 1 stencil test with a fail operation other
+// than GL_KEEP (its writes mean the depth buffer cannot be compressed), 2 16-bit depth, 3 the title turned culling off.
+[[nodiscard]] uint8_t OcclusionCullingFacts(const Context &context);
 
 // --- Draws in passes
 
@@ -95,7 +110,7 @@ struct DrawPlan {
 inline constexpr size_t DRAW_PASS_WORDS = 40 + SPRITE_STAGE_MOVE_WORDS;
 
 // The passes a draw of primitive mode takes: none when culling removes every face it would draw.
-[[nodiscard]] DrawPlan PlanDraw(const Context &context, GLenum mode);
+[[nodiscard]] DrawPlan PlanDraw(Context &context, GLenum mode);
 
 // The words a plan takes: drawWords per pass and each pass's state.
 [[nodiscard]] size_t DrawPlanWords(const DrawPlan &plan, size_t drawWords);

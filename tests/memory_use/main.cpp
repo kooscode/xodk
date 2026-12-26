@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstdio>
 #include <thread>
+#include <vector>
 #include <xodk.hpp>
 
 namespace status = tests::status;
@@ -111,6 +112,30 @@ int main()
     status::Report(rendered && context != nullptr && stream != nullptr ? status::Verdict::PASS : status::Verdict::FAIL,
                    "memory_use: every step started (renderer %d, OpenGL %d, audio %d)\n", rendered ? 1 : 0, context != nullptr ? 1 : 0,
                    stream != nullptr ? 1 : 0);
+
+    // The GPU heap taken in 4 MB blocks until the system has no room for another: the allocation that fails returns null
+    // and says so on the debug output ("GPU: out of memory: ..."), and freeing the blocks gives the memory back.
+    std::vector<void *> blocks;
+    constexpr size_t BLOCK_BYTES = 4 * 1024 * 1024;
+    while (blocks.size() < 32) {
+        void *block = xodk::graphics::gpu::AllocateMemory(BLOCK_BYTES, 128);
+        if (block == nullptr)
+            break;
+        blocks.push_back(block);
+    }
+    xodk::graphics::gpu::MemoryStatistics full = xodk::graphics::gpu::GetMemoryStatistics();
+    size_t freeWhenFull = xodk::runtime::memory::GetAvailableMemoryBytes();
+    for (void *block : blocks)
+        xodk::graphics::gpu::FreeMemory(block);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    size_t freeAfter = xodk::runtime::memory::GetAvailableMemoryBytes();
+    bool failed = blocks.size() < 32;
+    status::Report(failed && full.largestFreeBlock < BLOCK_BYTES && freeAfter >= freeWhenFull + (blocks.size() - 1) * BLOCK_BYTES ? status::Verdict::PASS
+                                                                                                                                 : status::Verdict::FAIL,
+                   "memory_use: GPU memory runs out after %u blocks of 4 MB (largest free block then %.0f KB, %.0f KB free), and comes back when freed "
+                   "(%.0f KB free)\n",
+                   static_cast<unsigned>(blocks.size()), Kilobytes(static_cast<long long>(full.largestFreeBlock)),
+                   Kilobytes(static_cast<long long>(freeWhenFull)), Kilobytes(static_cast<long long>(freeAfter)));
     stop.store(true);
     worker.join();
     status::Finish();

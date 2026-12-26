@@ -33,13 +33,24 @@ static size_t BasenameOffset(const std::string &path)
 
 // construct via Exe file object
 Xbe::Xbe(class Exe *x_Exe, const char *x_szTitle, uint32 x_titleId, bool x_bRetail, const std::vector<uint08> *logo,
-         const char *x_szDebugPath, bool x_bLimit64MB)
+         const char *x_szDebugPath, bool x_bLimit64MB, uint32 x_titleVersion)
 {
     ConstructorInit();
 
-    time_t CurrentTime;
-
-    time(&CurrentTime);
+    // The build time, or SOURCE_DATE_EPOCH when it is set (https://reproducible-builds.org/specs/source-date-epoch/), so two
+    // builds of the same sources make the same XBE.
+    time_t CurrentTime = time(nullptr);
+    if(const char *epoch = getenv("SOURCE_DATE_EPOCH"); epoch != nullptr && *epoch != '\0')
+    {
+        char *end = nullptr;
+        unsigned long long seconds = strtoull(epoch, &end, 10);
+        if(*end != '\0' || seconds > UINT32_MAX)
+        {
+            fprintf(stderr, "cxbe: SOURCE_DATE_EPOCH=%s is not a time in seconds since 1970 that an XBE can hold\n", epoch);
+            exit(1);
+        }
+        CurrentTime = static_cast<time_t>(seconds);
+    }
 
     printf("Xbe::Xbe: Pass 1 (Simple Pass)...");
     std::string debug_path = x_szDebugPath;
@@ -307,8 +318,8 @@ Xbe::Xbe(class Exe *x_Exe, const char *x_szTitle, uint32 x_titleId, bool x_bReta
             // always disk 0, AFAIK
             m_Certificate.dwDiskNumber = 0;
 
-            // TODO: allow configuration
-            m_Certificate.dwVersion = 0;
+            // the title's version, which an online service is told at sign-in
+            m_Certificate.dwVersion = x_titleVersion;
 
             // generate blank LAN, signature, and alternate signature keys
             {

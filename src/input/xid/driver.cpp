@@ -8,6 +8,7 @@
 // the report new) starts the next. Output reports are interrupt-out transfers, a few queued per device.
 
 #include "input/event_queue.h"
+#include "input/usb/front_port.h"
 #include "input/xid/device.h"
 
 #include <algorithm>
@@ -24,6 +25,10 @@ constexpr uint8_t XID_INTERFACE_SUBCLASS = 0x42;
 constexpr uint8_t GET_DESCRIPTOR_REQUEST_TYPE = 0xC1;
 constexpr uint8_t GET_DESCRIPTOR_REQUEST = 0x06;
 constexpr uint16_t XID_DESCRIPTOR_VALUE = 0x4200;
+// The class request for the device's input report as it is now (xboxdevwiki.net, "Xbox Input Devices": GET_REPORT).
+constexpr uint8_t GET_REPORT_REQUEST_TYPE = 0xA1;
+constexpr uint8_t GET_REPORT_REQUEST = 0x01;
+constexpr uint16_t INPUT_REPORT_VALUE = 0x0100;
 constexpr uint32_t CONTROL_TIMEOUT_TICKS = 100;
 // The library's endpoint attributes: an interrupt endpoint.
 constexpr uint8_t INTERRUPT_ENDPOINT = EP_ATTR_TT_INT;
@@ -94,6 +99,27 @@ void FreeTransfer(UTR_T *transfer)
     free_utr(transfer);
 }
 
+// Asks a game controller for its input report as it is now, so what it holds is known before its first interrupt
+// report (a pad sends those when something changes: a button held since before the title started would not show). A
+// device that does not answer keeps no report until its first interrupt report. Sent only to an interface this driver
+// claimed (class 0x58): a pad of another protocol must never get XID requests (a wired Xbox One pad sent one on a
+// console stopped answering until it was plugged in again).
+void RequestFirstReport(Device *device, IFACE_T *interface)
+{
+    auto *report = static_cast<uint8_t *>(usbh_alloc_mem(MAX_REPORT_BYTES));
+    if (report == nullptr)
+        return;
+    uint32_t transferred = 0;
+    int32_t result = usbh_ctrl_xfer(interface->udev, GET_REPORT_REQUEST_TYPE, GET_REPORT_REQUEST, INPUT_REPORT_VALUE, interface->if_num,
+                                    sizeof(GamepadReport), report, &transferred, CONTROL_TIMEOUT_TICKS);
+    if (result == USBH_OK && transferred >= sizeof(GamepadReport)) {
+        memcpy(device->report, report, sizeof(GamepadReport));
+        device->reportLength = sizeof(GamepadReport);
+        device->newReport = true;
+    }
+    usbh_free_mem(report, MAX_REPORT_BYTES);
+}
+
 // The library's probe: claims XID interfaces.
 int Probe(IFACE_T *interface)
 {
@@ -121,6 +147,8 @@ int Probe(IFACE_T *interface)
     device->vendorId = interface->udev->descriptor.idVendor;
     device->productId = interface->udev->descriptor.idProduct;
     interface->context = device;
+    if (ClassOf(*device) == DeviceClass::GAME_CONTROLLER)
+        RequestFirstReport(device, interface);
     connectionEvents.Push(ConnectionEvent{device->uniqueId, ClassOf(*device), true});
     return USBH_OK;
 }
@@ -328,35 +356,11 @@ uint32_t GetUniqueId(const Device *device)
     return device->uniqueId;
 }
 
-// The root hub port the device's chain starts at (on consoles with an internal hub, that hub's port), mapped to the
-// controller port numbers on the front.
 int GetPort(const Device *device)
 {
     if (device == nullptr || device->interface == nullptr)
         return 0;
-    bool internalHub = (XboxHardwareInfo.Flags & XBOX_HW_FLAG_INTERNAL_USB_HUB) != 0;
-    for (UDEV_T *usbDevice = device->interface->udev; usbDevice != nullptr;) {
-        UDEV_T *parent = nullptr;
-        if (usbDevice->parent != nullptr && usbDevice->parent->iface != nullptr)
-            parent = usbDevice->parent->iface->udev;
-        bool onFrontPort = internalHub ? (parent != nullptr && parent->parent == nullptr) : usbDevice->parent == nullptr;
-        if (onFrontPort) {
-            switch (usbDevice->port_num) {
-            case 3:
-                return 1;
-            case 4:
-                return 2;
-            case 1:
-                return 3;
-            case 2:
-                return 4;
-            default:
-                return 0;
-            }
-        }
-        usbDevice = parent;
-    }
-    return 0;
+    return usb::GetFrontPort(device->interface->udev);
 }
 
 size_t TakeReport(Device *device, void *buffer, size_t size)

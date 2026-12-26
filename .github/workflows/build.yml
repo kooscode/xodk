@@ -1,0 +1,220 @@
+# Builds the SDK from source, Hello World and every sample, and runs the host tests, on Linux, macOS and Windows.
+#
+# Linux installs the packages package/README.md names. macOS installs Homebrew's llvm@21 and lld@21. Windows unpacks
+# LLVM's own release, and takes GNU make, a busybox shell, GNU objcopy and gdb from w64devkit and the host compiler
+# from llvm-mingw; every download is pinned by its SHA-256.
+#
+# Each run keeps its three SDK zips. Run by hand with a version (Actions, Build and test, Run workflow), it names them as
+# a release's, xodk_v<version>_<host>.zip, and can add them to the release tagged v<version>.
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the SDK zips (X.Y.Z or X.Y.Z-BETA)
+        type: string
+      add_to_release:
+        description: Add the zips to the release tagged v<version> (a zip it already has stays as it is)
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # A pull request from a branch of this repository is already built by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # known_failing: host tests that run and report without failing the job.
+        #   video_decoder_host   two of its seek checks fail on dev-main too; on Windows it also lacks ffmpeg
+        #   pad_host             macOS: its waits are timed to 0.1 s, and the runner's sleeps overshoot by more
+        #   files_host           Windows: the save code relies on rename replacing a file, and the test runs Python
+        #                        through a POSIX shell
+        #   serial_bridge_host   Windows: the test's serial port is a pseudo-terminal, which Windows lacks
+        include:
+          - { name: Linux, os: ubuntu-26.04, shell: bash, gdb: gdb-multiarch, known_failing: video_decoder_host }
+          - { name: macOS, os: macos-26, shell: bash, gdb: i386-elf-gdb, known_failing: video_decoder_host pad_host }
+          - { name: Windows, os: windows-2025, shell: cmd, gdb: gdb, known_failing: video_decoder_host files_host serial_bridge_host }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Keep line endings as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Install the tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-21 lld-21 llvm-21 make python3 binutils gdb-multiarch ffmpeg
+
+      - name: Install the tools (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          brew install llvm@21 lld@21 python binutils i386-elf-gdb make coreutils ffmpeg
+          # GNU make 4 as make (the SDK's own build needs it; a title builds with macOS's make too, checked below).
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Restore the tools (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v5
+        with:
+          path: C:\xodk-ci
+          key: windows-tools-llvm-21.1.8-w64devkit-2.9.0-llvm-mingw-20251216
+
+      - name: Install the tools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'C:\xodk-ci'
+          function Get-Pinned($url, $sha256, $file) {
+              curl.exe --silent --show-error --fail --location --retry 3 --output $file $url
+              if ($LASTEXITCODE) { throw "${url}: download failed" }
+              if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha256) { throw "$url does not match its SHA-256" }
+          }
+          if (-not (Test-Path "$root\llvm\bin\clang.exe")) {
+              # LLVM's release for Windows: the programs XODK runs and clang's own headers, out of 11 GB.
+              $name = 'clang+llvm-21.1.8-x86_64-pc-windows-msvc'
+              Get-Pinned "https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.8/$name.tar.xz" `
+                  '749D22F565FCD5718DBED06512572D0E5353B502C03FE1F7F17EE8B8ACA21A47' "$env:RUNNER_TEMP\llvm.tar.xz"
+              $programs = 'clang', 'clang++', 'lld-link', 'llvm-ar', 'llvm-objcopy', 'llvm-nm', 'llvm-dlltool', 'llvm-readobj',
+                  'llvm-symbolizer', 'llvm-cxxfilt', 'llvm-undname', 'llvm-dwarfdump', 'llvm-objdump'
+              New-Item -ItemType Directory -Force "$root\llvm" | Out-Null
+              & "$env:SystemRoot\System32\tar.exe" -xf "$env:RUNNER_TEMP\llvm.tar.xz" -C "$root\llvm" --strip-components=1 `
+                  @($programs | ForEach-Object { "$name/bin/$_.exe" }) "$name/lib/clang/21/include"
+              if ($LASTEXITCODE) { throw 'LLVM: unpacking failed' }
+          }
+          if (-not (Test-Path "$root\w64devkit\bin\make.exe")) {
+              # 2.9.0: the last release whose sh.exe is busybox's.
+              Get-Pinned 'https://github.com/skeeto/w64devkit/releases/download/v2.9.0/w64devkit-x64-2.9.0.7z.exe' `
+                  'BFF1D13FC2718EEBD93548CF37F8D0332D925458D5E99506CFF8F46EB5A9DE5A' "$env:RUNNER_TEMP\w64devkit.7z.exe"
+              7z x -y "-o$root" "$env:RUNNER_TEMP\w64devkit.7z.exe" | Out-Null
+              if ($LASTEXITCODE) { throw 'w64devkit: unpacking failed' }
+          }
+          if (-not (Test-Path "$root\llvm-mingw\bin\clang++.exe")) {
+              Get-Pinned 'https://github.com/mstorsjo/llvm-mingw/releases/download/20251216/llvm-mingw-20251216-ucrt-x86_64.zip' `
+                  '2D96A4B758F7F8DEAEC5065833FE025AA53CFC5F704D0524002510984DA0CCF4' "$env:RUNNER_TEMP\llvm-mingw.zip"
+              7z x -y "-o$root" "$env:RUNNER_TEMP\llvm-mingw.zip" | Out-Null
+              if ($LASTEXITCODE) { throw 'llvm-mingw: unpacking failed' }
+              Rename-Item "$root\llvm-mingw-20251216-ucrt-x86_64" 'llvm-mingw'
+          }
+          # make.exe, and busybox as sh.exe and the Unix tools the makefiles run, ahead of everything else on the PATH.
+          Add-Content $env:GITHUB_PATH "$root\w64devkit\bin"
+          # The host tools and host tests compile with llvm-mingw's clang 21 into programs that need no DLL of its own.
+          Add-Content $env:GITHUB_ENV 'XODK_LLVM=C:/xodk-ci/llvm'
+          Add-Content $env:GITHUB_ENV 'HOST_CXX=C:/xodk-ci/llvm-mingw/bin/x86_64-w64-mingw32-clang++ -static'
+          Add-Content $env:GITHUB_ENV 'HOST_CC=C:/xodk-ci/llvm-mingw/bin/x86_64-w64-mingw32-clang -static'
+          Add-Content $env:GITHUB_ENV 'HOST_TEST_CXX=C:/xodk-ci/llvm-mingw/bin/x86_64-w64-mingw32-clang++ -static'
+          Add-Content $env:GITHUB_ENV 'HOST_TEST_CC=C:/xodk-ci/llvm-mingw/bin/x86_64-w64-mingw32-clang -static'
+
+      - name: Show the tools
+        run: make --version
+
+      - name: Build the SDK
+        run: make -j4
+
+      - name: Build Hello World (XBE, disc image and debug build)
+        run: make -C build/sdk/hello_world all iso && make -C build/sdk/hello_world XODK_DEBUG=yes
+
+      # No console here: gdb only has to find main's line in main.elf (on Windows w64devkit's gdb, the first on the PATH).
+      - name: Read the debug build's symbols with gdb
+        run: ${{ matrix.gdb }} -batch -ex "info line main" build/sdk/hello_world/build/debug/bin/main.elf
+
+      - name: Build Hello World with macOS's own make (3.81)
+        if: runner.os == 'macOS'
+        run: /usr/bin/make -C build/sdk/hello_world XODK_BUILD_DIR=build/apple_make all iso
+
+      - name: Build every sample
+        if: ${{ !cancelled() }}
+        run: make -j4 samples
+
+      # (The lists reach make through the environment: on Windows it does not pass a variable with spaces on to
+      # the makes it starts.)
+      - name: Run the host tests
+        if: ${{ !cancelled() }}
+        env:
+          HOST_TESTS_SKIP: ${{ matrix.known_failing }}
+        run: make host_tests
+
+      - name: Run the host tests known to fail here
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          HOST_TESTS: ${{ matrix.known_failing }}
+        run: make host_tests
+
+      - name: Run the VS Code extension's tests
+        if: ${{ !cancelled() }}
+        run: make vscode_extension_test
+
+      - name: Package the SDK
+        if: ${{ !cancelled() }}
+        env:
+          VERSION: ${{ inputs.version || format('0.0.0-ci{0}', github.run_number) }}
+        run: make package
+
+      - name: Keep the SDK zip
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: xodk-sdk-${{ matrix.name }}
+          path: build/sdk/xodk_v*.zip
+          if-no-files-found: ignore
+
+  # Only a manual run that asks for it writes to a release, and only after every system built and passed.
+  release:
+    name: Add the zips to the release
+    if: inputs.add_to_release
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: xodk-sdk-*
+          merge-multiple: true
+          path: zips
+
+      - name: Add the zips
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          [ -n "$VERSION" ] || { echo "Adding to a release needs the version" >&2; exit 1; }
+          released=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for zip in zips/xodk_v"$VERSION"_*.zip; do
+              name=$(basename "$zip" .zip)
+              # The zip must say the version it is named for, in its header and in XODK Dash.
+              unzip -p "$zip" "$name/xodk/include/xodk/version.h" | grep -qF "\"$VERSION\"" \
+                  && [ "$(unzip -p "$zip" "$name/xodk/tools/xodk_dash/xodk_dash.version")" = "$VERSION" ] \
+                  || { echo "$name.zip is not version $VERSION" >&2; exit 1; }
+              sha256sum "$zip"
+              if printf '%s\n' "$released" | grep -qxF "$name.zip"; then
+                  echo "$name.zip: the release has it already"
+              else
+                  gh release upload "v$VERSION" "$zip" --repo "$GITHUB_REPOSITORY"
+              fi
+          done

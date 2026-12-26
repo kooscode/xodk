@@ -22,6 +22,13 @@ void ViewportMatrix(const Context &context, mat4 viewport);
 // reserves).
 void ClaimGpu(Context &context);
 
+// The what-if switches: syncs the context's mask and call site from the profiler and marks the state groups they
+// change dirty; WhatIfMask is the mask draws see (0 during the GL's own internal passes).
+void SyncWhatIf(Context &context);
+[[nodiscard]] uint32_t WhatIfMaskOf(const Context &context);
+// Whether a draw of the active call site is dropped by WHAT_IF_SKIP_DRAWS.
+[[nodiscard]] bool WhatIfSkipsDraw(Context &context);
+
 // The most words WriteDirtyState writes for context's dirty groups.
 [[nodiscard]] size_t DirtyStateWords(const Context &context);
 

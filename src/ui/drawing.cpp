@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // The widgets' colours, theme, frame time, shapes and text (ui.hpp), drawn with the canvas. The shapes and the text
-// effects come from XODK Dash, which took its look from OXOS's trainers menu (kernel/extensions/oxos_trainers/app in
+// effects come from XODK Dash, which first took its look from OXOS's trainers menu (kernel/extensions/oxos_trainers/app in
 // github.com/kooscode/oxos), relicensed under MIT by its author for XODK.
 
+#include "ui/theme_private.h"
 #include <xodk/ui/ui.hpp>
 #include "ui/scratch_text.h"
 #include "ui/utf8.h"
@@ -75,15 +76,21 @@ std::string_view InShownCase(std::string_view text)
 
 // --- Shapes' helpers
 
-// A rounded rectangle's corners in STEPS + 1 points each, and a circle in CIRCLE_POINTS: their sines and cosines are
-// worked out once, and an outline is built into a fixed array, so a shape costs no trigonometry and no allocation.
-constexpr int STEPS = 5;
-constexpr int CORNER_POINTS = STEPS + 1;
+// A rounded rectangle's corners in up to MAXIMUM_STEPS chords each, and a circle in CIRCLE_POINTS: their sines and
+// cosines are worked out once, and an outline is built into a fixed array, so a shape costs no trigonometry and no
+// allocation.
+constexpr int MAXIMUM_STEPS = 16;
+constexpr int CORNER_POINTS = MAXIMUM_STEPS + 1;
 constexpr int CIRCLE_POINTS = 24;
+// A star's five points and the five corners between them, in turn.
+constexpr int STAR_POINTS = 10;
 
 // The most points an outline has: four rounded corners.
 constexpr size_t OUTLINE_POINTS = 4 * CORNER_POINTS;
 static_assert(OUTLINE_POINTS >= CIRCLE_POINTS);
+
+// The points of the quarter turns of 1 to MAXIMUM_STEPS chords, one table after another.
+constexpr size_t QUARTER_POINTS = MAXIMUM_STEPS * (MAXIMUM_STEPS + 3) / 2;
 
 struct Outline {
     std::array<Point, OUTLINE_POINTS> points;
@@ -95,25 +102,43 @@ struct Outline {
     }
 };
 
-// Unit vectors: each corner's points clockwise from the top right corner's top, and the circle's from angle 0.
+// Unit vectors: the circle's from angle 0 and the star's clockwise from straight up. A quarter turn's points are how
+// far each is from the two sides the corner joins, as shares of the radius: x from 1 down to 0 (1 - sine) and y from 0
+// up to 1 (1 - cosine), exactly 0 and 1 at its ends, so an arc's ends are on the sides themselves.
 struct UnitTables {
-    std::array<Point, 4 * CORNER_POINTS> corners;
+    std::array<Point, QUARTER_POINTS> quarters;
     std::array<Point, CIRCLE_POINTS> circle;
+    std::array<Point, STAR_POINTS> star;
 };
+
+// Where the quarter turn of steps chords starts in UnitTables::quarters; it has steps + 1 points.
+constexpr size_t FindQuarter(int steps)
+{
+    return static_cast<size_t>((steps - 1) * (steps + 2) / 2);
+}
+static_assert(FindQuarter(MAXIMUM_STEPS) + CORNER_POINTS == QUARTER_POINTS);
 
 const UnitTables &GetUnitTables()
 {
     static const UnitTables tables = [] {
         UnitTables made{};
-        for (int corner = 0; corner < 4; corner++) {
-            for (int step = 0; step <= STEPS; step++) {
-                float angle = (static_cast<float>(corner) - 1 + static_cast<float>(step) / STEPS) * std::numbers::pi_v<float> / 2;
-                made.corners[static_cast<size_t>(corner * CORNER_POINTS + step)] = {std::cos(angle), std::sin(angle)};
+        for (int steps = 1; steps <= MAXIMUM_STEPS; steps++) {
+            Point *quarter = &made.quarters[FindQuarter(steps)];
+            for (int step = 0; step <= steps; step++) {
+                float angle = static_cast<float>(step) / static_cast<float>(steps) * std::numbers::pi_v<float> / 2;
+                quarter[step].y = step == steps ? 1.0f : 1.0f - std::cos(angle);
             }
+            // The same values the other way round, so a corner is the same on both sides of its diagonal.
+            for (int step = 0; step <= steps; step++)
+                quarter[step].x = quarter[steps - step].y;
         }
         for (int step = 0; step < CIRCLE_POINTS; step++) {
             float angle = static_cast<float>(step) * 2 * std::numbers::pi_v<float> / CIRCLE_POINTS;
             made.circle[static_cast<size_t>(step)] = {std::cos(angle), std::sin(angle)};
+        }
+        for (int step = 0; step < STAR_POINTS; step++) {
+            float angle = (static_cast<float>(step) / STAR_POINTS - 0.25f) * 2 * std::numbers::pi_v<float>;
+            made.star[static_cast<size_t>(step)] = {std::cos(angle), std::sin(angle)};
         }
         return made;
     }();
@@ -124,36 +149,13 @@ const UnitTables &GetUnitTables()
 std::vector<canvas::Vertex> scratchVertices;
 std::vector<int> scratchIndexes;
 
-void DrawScratch(Blend blend)
+// Draws the scratch geometry, with texture when one is given, and empties it.
+void DrawScratch(Blend blend, const canvas::Texture *texture = nullptr)
 {
-    canvas::DrawGeometry(nullptr, scratchVertices.data(), static_cast<int>(scratchVertices.size()), scratchIndexes.data(),
+    canvas::DrawGeometry(texture, scratchVertices.data(), static_cast<int>(scratchVertices.size()), scratchIndexes.data(),
                          static_cast<int>(scratchIndexes.size()), blend);
     scratchVertices.clear();
     scratchIndexes.clear();
-}
-
-// The outline of a rectangle with corners of radius (only the top two when bottomSquare), clockwise from the top left.
-Outline MakeRoundedOutline(const Rect &rect, float radius, bool bottomSquare = false)
-{
-    radius = std::max(0.0f, std::min({radius, rect.w / 2, rect.h / 2}));
-    const Point centres[4] = {{rect.x + rect.w - radius, rect.y + radius},
-                              {rect.x + rect.w - radius, rect.y + rect.h - radius},
-                              {rect.x + radius, rect.y + rect.h - radius},
-                              {rect.x + radius, rect.y + radius}};
-    const Point squareCorners[4] = {{}, {rect.x + rect.w, rect.y + rect.h}, {rect.x, rect.y + rect.h}, {}};
-    const UnitTables &unit = GetUnitTables();
-    Outline outline;
-    for (int corner = 0; corner < 4; corner++) {
-        if (bottomSquare && (corner == 1 || corner == 2)) {
-            outline.points[outline.count++] = squareCorners[corner];
-            continue;
-        }
-        for (int step = 0; step <= STEPS; step++) {
-            const Point &direction = unit.corners[static_cast<size_t>(corner * CORNER_POINTS + step)];
-            outline.points[outline.count++] = {centres[corner].x + radius * direction.x, centres[corner].y + radius * direction.y};
-        }
-    }
-    return outline;
 }
 
 Outline MakeCircle(float centreX, float centreY, float radius)
@@ -199,6 +201,152 @@ void AddBand(std::span<const Point> outer, std::span<const Point> inner, Colour 
         int next = first + 2 * ((index + 1) % count);
         scratchIndexes.insert(scratchIndexes.end(), {here, here + 1, next, next, here + 1, next + 1});
     }
+}
+
+// --- Rounded rectangles on the pixel grid
+//
+// A rounded rectangle is laid out in output pixels and handed to the canvas in logical units. Its four sides go to the
+// pixel boundaries the GPU fills a plain rectangle to, a stroke is a whole number of pixels wide, and each arc ends
+// exactly on the two sides it joins. Where a logical unit is not a whole number of pixels (1.5 at 720p), sides and
+// arcs left at fractions of a pixel round to different rows and columns: a stroke came out one pixel wide in one
+// place and two in another, and stepped inwards where its arcs began.
+
+// The output pixels a logical unit takes, and the canvas's offset in pixels.
+struct PixelGrid {
+    Point scale;
+    Point offset;
+};
+
+PixelGrid GetPixelGrid()
+{
+    Point scale = canvas::GetPixelsPerLogicalUnit();
+    Point offset = canvas::GetOffset();
+    return PixelGrid{scale, {offset.x * scale.x, offset.y * scale.y}};
+}
+
+// The pixel boundary nearest position, the lower one from halfway between two: where the GPU, which fills the pixels
+// whose centres a shape covers, puts an edge at position. Worked out with a cast, since ceil is a call into libm.
+float SnapToPixel(float position)
+{
+    float wanted = position - 0.5f;
+    auto whole = static_cast<float>(static_cast<int32_t>(wanted));
+    return whole < wanted ? whole + 1 : whole;
+}
+
+// A stroke's width in whole pixels along an axis where a unit takes scale pixels: at least one.
+float SnapWidth(float width, float scale)
+{
+    return std::max(1.0f, SnapToPixel(width * scale));
+}
+
+// A rectangle in output pixels with its corners' radii along x and y (a unit may take other pixels along each).
+struct PixelShape {
+    float left;
+    float top;
+    float right;
+    float bottom;
+    float radiusX;
+    float radiusY;
+};
+
+// The corners' radii no larger than half the shape and no smaller than 0.
+void FitRadii(PixelShape &shape)
+{
+    shape.radiusX = std::max(0.0f, std::min(shape.radiusX, (shape.right - shape.left) / 2));
+    shape.radiusY = std::max(0.0f, std::min(shape.radiusY, (shape.bottom - shape.top) / 2));
+}
+
+// rect with corners of radius on the grid: its sides on pixel boundaries, a pixel wide and tall at least.
+PixelShape SnapShape(const Rect &rect, float radius, const PixelGrid &grid)
+{
+    PixelShape shape{SnapToPixel(rect.x * grid.scale.x + grid.offset.x), SnapToPixel(rect.y * grid.scale.y + grid.offset.y),
+                     SnapToPixel((rect.x + rect.w) * grid.scale.x + grid.offset.x), SnapToPixel((rect.y + rect.h) * grid.scale.y + grid.offset.y),
+                     radius * grid.scale.x, radius * grid.scale.y};
+    if (rect.w > 0 && shape.right <= shape.left)
+        shape.right = shape.left + 1;
+    if (rect.h > 0 && shape.bottom <= shape.top)
+        shape.bottom = shape.top + 1;
+    FitRadii(shape);
+    return shape;
+}
+
+// shape with every side moved outwards by x and y pixels (inwards when negative, as far as its middle), its corners
+// keeping their centres, so its outline runs parallel to shape's.
+PixelShape GrowShape(const PixelShape &shape, float x, float y)
+{
+    x = std::max(x, (shape.left - shape.right) / 2);
+    y = std::max(y, (shape.top - shape.bottom) / 2);
+    return PixelShape{shape.left - x,
+                      shape.top - y,
+                      shape.right + x,
+                      shape.bottom + y,
+                      std::max(0.0f, shape.radiusX + x),
+                      std::max(0.0f, shape.radiusY + y)};
+}
+
+// The chords a corner of shape is drawn with: as many as keep each within CHORD_ERROR pixels of the arc, which a
+// chord's distance from its arc (the radius times the square of its angle, over 8) gives as the square root of
+// pi squared x radius / (32 x CHORD_ERROR). A larger corner than MAXIMUM_STEPS serves (about 200 pixels) keeps
+// MAXIMUM_STEPS, with chords half a pixel off at 400.
+int CountSteps(const PixelShape &shape)
+{
+    constexpr float CHORD_ERROR = 0.25f;
+    constexpr float SQUARED_STEPS_A_PIXEL = std::numbers::pi_v<float> * std::numbers::pi_v<float> / (32 * CHORD_ERROR);
+    float squaredSteps = std::max(shape.radiusX, shape.radiusY) * SQUARED_STEPS_A_PIXEL;
+    int steps = 1;
+    while (steps < MAXIMUM_STEPS && static_cast<float>(steps * steps) < squaredSteps)
+        steps++;
+    return steps;
+}
+
+// The outline of shape in output pixels, each corner in steps chords (only the top two corners when bottomSquare),
+// clockwise from the top left. Outlines of one steps and bottomSquare have their points in the same places along
+// them, for a band between two.
+Outline MakePixelOutline(const PixelShape &shape, int steps, bool bottomSquare = false)
+{
+    const Point *quarter = &GetUnitTables().quarters[FindQuarter(steps)];
+    Outline outline;
+    auto addCorner = [&outline, quarter, steps, &shape](float cornerX, float cornerY, float towardsX, float towardsY, bool turned) {
+        for (int step = 0; step <= steps; step++) {
+            const Point &share = quarter[step];
+            float alongX = shape.radiusX * (turned ? share.y : share.x);
+            float alongY = shape.radiusY * (turned ? share.x : share.y);
+            outline.points[outline.count++] = {cornerX + towardsX * alongX, cornerY + towardsY * alongY};
+        }
+    };
+    addCorner(shape.right, shape.top, -1, 1, false);
+    if (bottomSquare) {
+        outline.points[outline.count++] = {shape.right, shape.bottom};
+        outline.points[outline.count++] = {shape.left, shape.bottom};
+    } else {
+        addCorner(shape.right, shape.bottom, -1, -1, true);
+        addCorner(shape.left, shape.bottom, 1, -1, false);
+    }
+    addCorner(shape.left, shape.top, 1, 1, true);
+    return outline;
+}
+
+// A point in output pixels as the logical position the canvas draws there.
+Point FindLogicalPoint(Point pixel, const PixelGrid &grid)
+{
+    return Point{(pixel.x - grid.offset.x) / grid.scale.x, (pixel.y - grid.offset.y) / grid.scale.y};
+}
+
+// MakePixelOutline's outline in logical units, for the canvas.
+Outline MakeRoundedOutline(const PixelShape &shape, int steps, const PixelGrid &grid, bool bottomSquare = false)
+{
+    Outline outline = MakePixelOutline(shape, steps, bottomSquare);
+    for (size_t index = 0; index < outline.count; index++)
+        outline.points[index] = FindLogicalPoint(outline.points[index], grid);
+    return outline;
+}
+
+// The outline of rect with corners of radius on the pixel grid (only the top two corners when bottomSquare).
+Outline MakeRoundedOutline(const Rect &rect, float radius, bool bottomSquare = false)
+{
+    PixelGrid grid = GetPixelGrid();
+    PixelShape shape = SnapShape(rect, radius, grid);
+    return MakeRoundedOutline(shape, CountSteps(shape), grid, bottomSquare);
 }
 
 }  // namespace
@@ -258,6 +406,14 @@ Theme PlainTheme()
     plain.menuTextScale = 0;
     plain.tabText = MakeColour(0x8C8C8C);
     plain.selectedTabText = MakeColour(0xFFFFFF);
+    plain.stillSelection = false;
+    plain.hideSelectionChevron = false;
+    plain.buttonTextScale = 0;
+    plain.selectorFill = Colour{};
+    plain.selectorText = Colour{};
+    plain.selectorArrows = Colour{};
+    plain.flatShading = false;
+    plain.textShadows = false;
     return plain;
 }
 
@@ -269,6 +425,42 @@ void SetTheme(const Theme &newTheme)
 const Theme &GetTheme()
 {
     return theme;
+}
+
+bool DrawThemeSurface(const Rect &rect, float radius, Surface surface, SurfaceState state)
+{
+    return theme.drawSurface != nullptr && theme.drawSurface(&rect, radius, surface, state, theme.drawSurfaceContext);
+}
+
+Colour ShadeTo(Colour top, Colour bottom)
+{
+    return theme.flatShading ? top : bottom;
+}
+
+LitShades GetLitShades()
+{
+    if (theme.flatShading)
+        return LitShades{theme.accent, theme.accent};
+    return LitShades{theme.accentLight, theme.accentDark};
+}
+
+void DrawProminentText(float x, float y, std::string_view text, Colour colour, float scale)
+{
+    if (theme.textShadows)
+        DrawShadowedText(x, y, text, colour, scale);
+    else
+        DrawText(x, y, text, colour, scale);
+}
+
+RoleFontScope::RoleFontScope(bool own, Font font) : saved(theme.font)
+{
+    if (own)
+        theme.font = font;
+}
+
+RoleFontScope::~RoleFontScope()
+{
+    theme.font = saved;
 }
 
 // --- Animation
@@ -335,8 +527,19 @@ void FillRounded(const Rect &rect, float radius, Colour top, Colour bottom, Blen
 
 void StrokeRounded(const Rect &rect, float radius, float width, Colour colour, Blend blend)
 {
-    Rect inner{rect.x + width, rect.y + width, rect.w - 2 * width, rect.h - 2 * width};
-    AddBand(MakeRoundedOutline(rect, radius).View(), MakeRoundedOutline(inner, std::max(0.0f, radius - width)).View(), colour);
+    if (width <= 0)
+        return;
+    // The inner outline has the outer one's corner centres and chords, so the stroke is as wide round a corner as along
+    // a side. It lies an eighth of a pixel further in than the width: next to a tangent point the two outlines are the
+    // width apart along the pixel columns or rows exactly, and the GPU, which places vertices on a grid of its own
+    // within a pixel, left columns there without a pixel of the stroke (xemu, 2026-12-24). The straight runs keep the
+    // width in whole pixels, the pixel centres being half a pixel from their inner side.
+    constexpr float INNER_MARGIN = 0.125f;
+    PixelGrid grid = GetPixelGrid();
+    PixelShape outer = SnapShape(rect, radius, grid);
+    PixelShape inner = GrowShape(outer, -SnapWidth(width, grid.scale.x) - INNER_MARGIN, -SnapWidth(width, grid.scale.y) - INNER_MARGIN);
+    int steps = CountSteps(outer);
+    AddBand(MakeRoundedOutline(outer, steps, grid).View(), MakeRoundedOutline(inner, steps, grid).View(), colour);
     DrawScratch(blend);
 }
 
@@ -345,17 +548,53 @@ void FillRoundedTop(const Rect &rect, float radius, Colour top, Colour bottom, B
     FillPoints(MakeRoundedOutline(rect, radius, true).View(), top, bottom, blend);
 }
 
+void DrawRoundedTexture(const canvas::Texture *texture, const Rect &rect, float radius, Colour colour, Blend blend)
+{
+    Rect whole{0, 0, static_cast<float>(canvas::GetTextureWidth(texture)), static_cast<float>(canvas::GetTextureHeight(texture))};
+    DrawRoundedTexture(texture, rect, radius, whole, colour, blend);
+}
+
+void DrawRoundedTexture(const canvas::Texture *texture, const Rect &rect, float radius, const Rect &source, Colour colour, Blend blend)
+{
+    if (texture == nullptr || rect.w <= 0 || rect.h <= 0)
+        return;
+    // The part of source inside the texture, as shares of the texture.
+    auto width = static_cast<float>(canvas::GetTextureWidth(texture));
+    auto height = static_cast<float>(canvas::GetTextureHeight(texture));
+    float left = std::clamp(source.x, 0.0f, width) / width;
+    float top = std::clamp(source.y, 0.0f, height) / height;
+    float right = std::clamp(source.x + source.w, 0.0f, width) / width;
+    float bottom = std::clamp(source.y + source.h, 0.0f, height) / height;
+    if (right <= left || bottom <= top)
+        return;
+    // A fan over the outline, each point taking the place in the part that it has in the rectangle on the pixel grid.
+    PixelGrid grid = GetPixelGrid();
+    PixelShape shape = SnapShape(rect, radius, grid);
+    Outline outline = MakePixelOutline(shape, CountSteps(shape));
+    for (const Point &point : outline.View()) {
+        Point share{(point.x - shape.left) / (shape.right - shape.left), (point.y - shape.top) / (shape.bottom - shape.top)};
+        scratchVertices.push_back({FindLogicalPoint(point, grid), colour, {left + share.x * (right - left), top + share.y * (bottom - top)}});
+    }
+    for (int index = 1; index + 1 < static_cast<int>(outline.count); index++)
+        scratchIndexes.insert(scratchIndexes.end(), {0, index, index + 1});
+    DrawScratch(blend, texture);
+}
+
 void DrawGlow(const Rect &rect, float radius, Colour colour, float spread)
 {
     constexpr int RINGS = 6;
     colour = FadeColour(colour, theme.glow);
     if (colour.a <= 0 || spread <= 0)
         return;
-    // Rings fading outwards, each between two outlines spread / RINGS apart; each outline is made once and shared by
-    // the rings on either side of it, and the rings are drawn together.
-    auto outlineAt = [&rect, radius, spread](int boundary) {
+    // Rings fading outwards from the rectangle's outline on the pixel grid, each between two outlines spread / RINGS
+    // apart with the chords of the outermost; each outline is made once and shared by the rings on either side of it,
+    // and the rings are drawn together.
+    PixelGrid grid = GetPixelGrid();
+    PixelShape shape = SnapShape(rect, radius, grid);
+    int steps = CountSteps(GrowShape(shape, spread * grid.scale.x, spread * grid.scale.y));
+    auto outlineAt = [&shape, &grid, spread, steps](int boundary) {
         float out = spread * static_cast<float>(boundary) / RINGS;
-        return MakeRoundedOutline(Rect{rect.x - out, rect.y - out, rect.w + 2 * out, rect.h + 2 * out}, radius + out);
+        return MakeRoundedOutline(GrowShape(shape, out * grid.scale.x, out * grid.scale.y), steps, grid);
     };
     Outline inner = outlineAt(0);
     for (int ring = 0; ring < RINGS; ring++) {
@@ -375,6 +614,58 @@ void StrokeCircle(float centreX, float centreY, float radius, float width, Colou
 {
     AddBand(MakeCircle(centreX, centreY, radius + width / 2).View(), MakeCircle(centreX, centreY, radius - width / 2).View(), colour);
     DrawScratch(blend);
+}
+
+void DrawStar(float centreX, float centreY, float outerRadius, float innerRadius, Colour colour, Blend blend)
+{
+    // The centre, then the ten points round it: a triangle from the centre between each point and the next.
+    const UnitTables &unit = GetUnitTables();
+    int first = static_cast<int>(scratchVertices.size());
+    scratchVertices.push_back({{centreX, centreY}, colour, {}});
+    for (int point = 0; point < STAR_POINTS; point++) {
+        float radius = point % 2 == 0 ? outerRadius : innerRadius;
+        const Point &direction = unit.star[static_cast<size_t>(point)];
+        scratchVertices.push_back({{centreX + radius * direction.x, centreY + radius * direction.y}, colour, {}});
+    }
+    for (int point = 0; point < STAR_POINTS; point++)
+        scratchIndexes.insert(scratchIndexes.end(), {first, first + 1 + point, first + 1 + (point + 1) % STAR_POINTS});
+    DrawScratch(blend);
+}
+
+void DrawSpinner(float centreX, float centreY, float radius, Colour colour)
+{
+    // How faint the ring under the arc is, and how much of the turn the arc's tail covers.
+    constexpr float RING_ALPHA = 0.15f;
+    constexpr float TAIL_POINTS = CIRCLE_POINTS * 0.7f;
+    float width = std::max(2.0f, radius / 4);
+    const UnitTables &unit = GetUnitTables();
+    // The ring's points stay where they are: the arc turns by the colour each point takes, from full at its head to
+    // the ring's own faint colour at the end of its tail, so a turn costs no trigonometry. With the theme's flatShading
+    // the arc is at full strength along its length, each end crossing one chord as the arc turns.
+    float turn = GetTime() - std::floor(GetTime());
+    float head = turn * CIRCLE_POINTS;
+    int first = static_cast<int>(scratchVertices.size());
+    for (int point = 0; point < CIRCLE_POINTS; point++) {
+        float behind = head - static_cast<float>(point);
+        if (behind < 0)
+            behind += CIRCLE_POINTS;
+        float strength = 1.0f - behind / TAIL_POINTS;
+        if (theme.flatShading)
+            strength = std::max(std::min(1.0f, TAIL_POINTS - behind), behind - (CIRCLE_POINTS - 1.0f));
+        float alpha = std::max(RING_ALPHA, strength);
+        Colour shade = FadeColour(colour, alpha);
+        const Point &direction = unit.circle[static_cast<size_t>(point)];
+        float outer = radius + width / 2;
+        float inner = radius - width / 2;
+        scratchVertices.push_back({{centreX + outer * direction.x, centreY + outer * direction.y}, shade, {}});
+        scratchVertices.push_back({{centreX + inner * direction.x, centreY + inner * direction.y}, shade, {}});
+    }
+    for (int point = 0; point < CIRCLE_POINTS; point++) {
+        int here = first + 2 * point;
+        int next = first + 2 * ((point + 1) % CIRCLE_POINTS);
+        scratchIndexes.insert(scratchIndexes.end(), {here, here + 1, next, next, here + 1, next + 1});
+    }
+    DrawScratch(Blend::BLEND);
 }
 
 // --- Clipping
@@ -440,6 +731,11 @@ float MeasureText(std::string_view text, float scale, Font font)
 float GetTextHeight(float scale)
 {
     return canvas::GetFontHeight(theme.font) * scale;
+}
+
+float GetTextHeight(float scale, Font font)
+{
+    return canvas::GetFontHeight(font) * scale;
 }
 
 void DrawTextInFont(float x, float y, std::string_view text, Colour colour, float scale, Font font)
@@ -572,6 +868,11 @@ std::string ShortenToWidth(std::string_view text, float width, float scale)
     return std::string(ShortenInto(text, width, scale, scratch));
 }
 
+std::string_view ShortenToWidth(std::string_view text, float width, float scale, std::string &storage)
+{
+    return ShortenInto(text, width, scale, storage);
+}
+
 std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale)
 {
     std::vector<std::string> lines;
@@ -605,6 +906,24 @@ std::vector<std::string> WrapToWidth(std::string_view text, float width, float s
     if (!rest.empty())
         lines.emplace_back(rest);
     return lines;
+}
+
+std::string ShortenToWidth(std::string_view text, float width, float scale, Font font)
+{
+    RoleFontScope measured(true, font);
+    return ShortenToWidth(text, width, scale);
+}
+
+std::string_view ShortenToWidth(std::string_view text, float width, float scale, Font font, std::string &storage)
+{
+    RoleFontScope measured(true, font);
+    return ShortenInto(text, width, scale, storage);
+}
+
+std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale, Font font)
+{
+    RoleFontScope measured(true, font);
+    return WrapToWidth(text, width, scale);
 }
 
 namespace {
@@ -707,6 +1026,12 @@ void UpperCaseInto(std::string_view text, std::string &capitals)
     capitals.clear();
     for (size_t index = 0; index < text.size();)
         WriteCharacter(capitals, CapitalOf(ReadCharacter(text, index)));
+}
+
+std::string_view UpperCase(std::string_view text, std::string &storage)
+{
+    UpperCaseInto(text, storage);
+    return storage;
 }
 
 // --- Text runs

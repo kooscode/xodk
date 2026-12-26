@@ -26,10 +26,10 @@ $(XODK_VSCODE_EXTENSION): $(VSCODE_EXTENSION_COMPILED) $(VSCODE_EXTENSION)/make_
                           $(XODK)/tools/xodk/xodk.py $(XODK)/tools/xodk/isonator.py $(XODK)/LICENSES/MIT.txt $(wildcard $(VSCODE_EXTENSION)/media/*.png)
 	@mkdir -p $(@D)
 	@echo "[ VSIX ] xodk.vsix"
-	$(QUIET)python3 -I $(VSCODE_EXTENSION)/make_vsix.py $(VSCODE_EXTENSION) $(VSCODE_EXTENSION_BUILD)/out $(XODK)/tools/xodk/xodk.py \
+	$(QUIET)$(XODK_PYTHON) -I $(VSCODE_EXTENSION)/make_vsix.py $(VSCODE_EXTENSION) $(VSCODE_EXTENSION_BUILD)/out $(XODK)/tools/xodk/xodk.py \
 	    $(XODK)/LICENSES/MIT.txt $@ >/dev/null
 
 .PHONY: vscode_extension vscode_extension_test
 vscode_extension: $(XODK_VSCODE_EXTENSION)
 vscode_extension_test: $(VSCODE_EXTENSION_COMPILED)
-	$(QUIET)XODK_EXTENSION_OUT=$(VSCODE_EXTENSION_BUILD)/out node --test $(VSCODE_EXTENSION)/test/
+	$(QUIET)XODK_EXTENSION_OUT=$(VSCODE_EXTENSION_BUILD)/out node --test $(VSCODE_EXTENSION)/test/*.test.js

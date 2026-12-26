@@ -144,4 +144,11 @@ struct SocketWait {
 // Looks name up with the DNS servers (a dotted address is taken as it is).
 [[nodiscard]] Result ResolveHost(const char *name, Ipv4Address *address);
 
+// Asks the DNS server at server for name's address, whatever servers the network is set to (SetDnsServers), and without
+// reading or filling the cache of names: for a title that looks some names up at another service's DNS. The question
+// is sent again after a second without an answer; TIMED_OUT when none came within timeout, UNKNOWN_HOST when the server
+// has no address for the name.
+[[nodiscard]] Result ResolveHostThrough(Ipv4Address server, const char *name, Ipv4Address *address,
+                                        std::chrono::milliseconds timeout = std::chrono::seconds(5));
+
 }  // namespace xodk::network

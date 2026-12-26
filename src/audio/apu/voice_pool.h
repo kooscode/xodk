@@ -39,6 +39,13 @@ typedef struct xodk_audio_play_parameters {
 
 #define XODK_AUDIO_MAX_POOL_VOICES 192
 #define XODK_AUDIO_NO_POOL_VOICE 0xFFFFFFFFu
+#define XODK_AUDIO_POOL_SPARE_VOICES 4
+
+// A sound the pool started: its voice and which play on that voice it was (apu::PoolSound).
+typedef struct xodk_audio_pool_sound {
+    uint32_t voice;
+    uint32_t play;
+} xodk_audio_pool_sound;
 
 // Gain 1, pitch 1, pan 0, no reverb, played once.
 xodk_audio_play_parameters xodk_audio_default_play_parameters(void);
@@ -52,6 +59,11 @@ xodk_audio_voice *xodk_audio_get_pool_voice(xodk_audio_voice_pool *pool, uint32_
 uint32_t xodk_audio_get_pool_voice_count(const xodk_audio_voice_pool *pool);
 uint32_t xodk_audio_count_busy_pool_voices(const xodk_audio_voice_pool *pool);
 void xodk_audio_stop_pool_voices(xodk_audio_voice_pool *pool);
+// The sound last started on voice_number; the voice still playing it (null once the pool gave the voice to another
+// sound); its gain and pan set while it plays.
+xodk_audio_pool_sound xodk_audio_get_pool_sound(const xodk_audio_voice_pool *pool, uint32_t voice_number);
+xodk_audio_voice *xodk_audio_get_pool_sound_voice(xodk_audio_voice_pool *pool, xodk_audio_pool_sound sound);
+xodk_audio_result xodk_audio_set_pool_sound_gain_and_pan(xodk_audio_voice_pool *pool, xodk_audio_pool_sound sound, float gain, float pan);
 
 #ifdef __cplusplus
 }

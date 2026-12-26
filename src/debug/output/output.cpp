@@ -8,6 +8,8 @@
 #include <xodk/debug/output.hpp>
 #include "runtime/kernel/kernel.h"
 #include <cstddef>
+#include <cstring>
+#include <xodk/profile/profile.hpp>
 
 namespace xodk::debug::output {
 
@@ -18,6 +20,7 @@ void PrintArguments(const char *format, va_list arguments)
 {
     char line[LINE_BYTES];
     RtlVsnprintf(line, sizeof(line), format, arguments);
+    xodk::profile::detail::WriteLog(line, std::strlen(line));
     // A longer line goes out in pieces, so none is cut off by the kernel.
     char piece[KERNEL_PIECE_BYTES + 1];
     for (const char *rest = line; *rest != '\0';) {

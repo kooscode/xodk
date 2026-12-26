@@ -13,6 +13,7 @@
 // on the console (fork, pipes, terminals) fails with ENOSYS or ENOTTY.
 
 #include <direct.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
@@ -23,14 +24,18 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <xodk/profile/profile.hpp>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
 #include <sys/times.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#include <utime.h>
 #include <windows.h>
 
 // --- Errors
@@ -326,6 +331,7 @@ int SetSocketNonBlocking(Descriptor *socket, bool nonBlocking)
 // Writes length bytes to the kernel's debug output, in pieces DbgPrint takes.
 void WriteToDebugOutput(const char *text, size_t length)
 {
+    xodk::profile::detail::WriteLog(text, length);
     char piece[257];
     while (length > 0) {
         size_t count = length < sizeof(piece) - 1 ? length : sizeof(piece) - 1;
@@ -848,4 +854,233 @@ extern "C" int _findnext(intptr_t search, struct _finddata_t *data)
 extern "C" int _findclose(intptr_t search)
 {
     return FindClose(reinterpret_cast<HANDLE>(search)) ? 0 : FailWithLastError();
+}
+
+// --- Directories read entry by entry
+
+namespace {
+
+// What follows a DIR in its allocation: the search over the directory (INVALID_HANDLE_VALUE: none open, as for an
+// empty directory), whether an entry found by the search waits in the DIR's dirent to be returned, and the pattern the
+// search was made with, for rewinddir. picolibc's DIR has no place for them.
+struct DirectorySearch {
+    HANDLE search;
+    bool entryWaits;
+    char pattern[MAX_PATH];
+};
+
+DirectorySearch *SearchOf(DIR *directory)
+{
+    return reinterpret_cast<DirectorySearch *>(directory + 1);
+}
+
+void FillEntry(struct dirent *entry, const WIN32_FIND_DATAA &found)
+{
+    entry->d_ino = 0;
+    entry->d_type = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? DT_DIR : DT_REG;
+    strncpy(entry->d_name, found.cFileName, sizeof(entry->d_name) - 1);
+    entry->d_name[sizeof(entry->d_name) - 1] = '\0';
+}
+
+// Starts the search at the directory's first entry; false with errno set when the directory cannot be read. A directory
+// with nothing in it has no search and no entry.
+bool StartSearch(DIR *directory)
+{
+    DirectorySearch *search = SearchOf(directory);
+    WIN32_FIND_DATAA found;
+    search->search = FindFirstFileA(search->pattern, &found);
+    search->entryWaits = search->search != INVALID_HANDLE_VALUE;
+    if (search->entryWaits) {
+        FillEntry(&directory->dirent, found);
+        return true;
+    }
+    DWORD error = GetLastError();
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_NO_MORE_FILES)
+        return true;
+    errno = ErrnoOf(error);
+    return false;
+}
+
+}  // namespace
+
+extern "C" DIR *opendir(const char *path)
+{
+    char resolved[MAX_PATH];
+    if (!ResolvePath(path, resolved))
+        return nullptr;
+    DWORD attributes = GetFileAttributesA(resolved);
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        FailWithLastError();
+        return nullptr;
+    }
+    size_t length = strlen(resolved);
+    bool separated = length > 0 && (resolved[length - 1] == '\\' || resolved[length - 1] == '/');
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 || length + 3 > MAX_PATH) {
+        errno = (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ? ENOTDIR : ENAMETOOLONG;
+        return nullptr;
+    }
+    auto *directory = static_cast<DIR *>(calloc(1, sizeof(DIR) + sizeof(DirectorySearch)));
+    if (directory == nullptr) {
+        errno = ENOMEM;
+        return nullptr;
+    }
+    directory->fd = -1;
+    snprintf(SearchOf(directory)->pattern, MAX_PATH, separated ? "%s*" : "%s\\*", resolved);
+    if (!StartSearch(directory)) {
+        free(directory);
+        return nullptr;
+    }
+    return directory;
+}
+
+// The next entry, or null at the end (errno as it was) or on an error (errno set). The entry is the DIR's own: the next
+// call overwrites it.
+extern "C" struct dirent *readdir(DIR *directory)
+{
+    DirectorySearch *search = SearchOf(directory);
+    if (search->entryWaits) {
+        search->entryWaits = false;
+        return &directory->dirent;
+    }
+    if (search->search == INVALID_HANDLE_VALUE)
+        return nullptr;
+    WIN32_FIND_DATAA found;
+    if (!FindNextFileA(search->search, &found)) {
+        DWORD error = GetLastError();
+        if (error != ERROR_NO_MORE_FILES)
+            errno = ErrnoOf(error);
+        return nullptr;
+    }
+    FillEntry(&directory->dirent, found);
+    return &directory->dirent;
+}
+
+extern "C" void rewinddir(DIR *directory)
+{
+    DirectorySearch *search = SearchOf(directory);
+    if (search->search != INVALID_HANDLE_VALUE)
+        FindClose(search->search);
+    int saved = errno;
+    if (!StartSearch(directory))
+        errno = saved;
+}
+
+extern "C" int closedir(DIR *directory)
+{
+    DirectorySearch *search = SearchOf(directory);
+    if (search->search != INVALID_HANDLE_VALUE)
+        FindClose(search->search);
+    free(directory);
+    return 0;
+}
+
+// --- Space, times, attributes and length by path
+
+extern "C" int statvfs(const char *__restrict path, struct statvfs *__restrict status)
+{
+    char resolved[MAX_PATH];
+    if (!ResolvePath(path, resolved))
+        return -1;
+    // The drive's root: "E:\".
+    char root[4] = {resolved[0], ':', '\\', '\0'};
+    DWORD sectorsPerCluster = 0;
+    DWORD bytesPerSector = 0;
+    DWORD freeClusters = 0;
+    DWORD totalClusters = 0;
+    if (resolved[1] != ':') {
+        errno = ENOENT;
+        return -1;
+    }
+    if (!GetDiskFreeSpaceA(root, &sectorsPerCluster, &bytesPerSector, &freeClusters, &totalClusters))
+        return FailWithLastError();
+    *status = {};
+    status->f_bsize = sectorsPerCluster * bytesPerSector;
+    status->f_frsize = status->f_bsize;
+    status->f_blocks = totalClusters;
+    status->f_bfree = freeClusters;
+    status->f_bavail = freeClusters;
+    status->f_namemax = NAME_MAX;
+    return 0;
+}
+
+namespace {
+
+// The kernel's file time for a time_t (the reverse of TimeOf) with microseconds past it.
+FILETIME FileTimeOf(time_t seconds, long microseconds)
+{
+    constexpr long long TICKS_TO_1970 = 116'444'736'000'000'000LL;
+    long long ticks = static_cast<long long>(seconds) * 10'000'000 + static_cast<long long>(microseconds) * 10 + TICKS_TO_1970;
+    return FILETIME{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
+}
+
+// Sets path's last access and last write times (a file or a directory).
+int SetTimes(const char *path, const FILETIME &accessed, const FILETIME &written)
+{
+    char resolved[MAX_PATH];
+    if (!ResolvePath(path, resolved))
+        return -1;
+    HANDLE file = CreateFileA(resolved, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                              FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return FailWithLastError();
+    bool set = SetFileTime(file, nullptr, &accessed, &written);
+    DWORD error = GetLastError();
+    CloseHandle(file);
+    if (!set) {
+        errno = ErrnoOf(error);
+        return -1;
+    }
+    return 0;
+}
+
+FILETIME FileTimeNow()
+{
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    return now;
+}
+
+}  // namespace
+
+// times null: both become the time now.
+extern "C" int utime(const char *path, const struct utimbuf *times)
+{
+    if (times == nullptr)
+        return SetTimes(path, FileTimeNow(), FileTimeNow());
+    return SetTimes(path, FileTimeOf(times->actime, 0), FileTimeOf(times->modtime, 0));
+}
+
+extern "C" int utimes(const char *path, const struct timeval times[2])
+{
+    if (times == nullptr)
+        return SetTimes(path, FileTimeNow(), FileTimeNow());
+    return SetTimes(path, FileTimeOf(times[0].tv_sec, times[0].tv_usec), FileTimeOf(times[1].tv_sec, times[1].tv_usec));
+}
+
+// The console's file systems keep one permission, read-only: mode without the owner's write bit sets it, with it
+// clears it.
+extern "C" int chmod(const char *path, mode_t mode)
+{
+    char resolved[MAX_PATH];
+    if (!ResolvePath(path, resolved))
+        return -1;
+    DWORD attributes = GetFileAttributesA(resolved);
+    if (attributes == INVALID_FILE_ATTRIBUTES)
+        return FailWithLastError();
+    DWORD changed = (mode & S_IWUSR) != 0 ? attributes & ~static_cast<DWORD>(FILE_ATTRIBUTE_READONLY) : attributes | FILE_ATTRIBUTE_READONLY;
+    if (changed != attributes && !SetFileAttributesA(resolved, changed))
+        return FailWithLastError();
+    return 0;
+}
+
+extern "C" int truncate(const char *path, off_t length)
+{
+    int descriptor = open(path, O_WRONLY);
+    if (descriptor < 0)
+        return -1;
+    int result = ftruncate(descriptor, length);
+    int saved = errno;
+    close(descriptor);
+    errno = saved;
+    return result;
 }

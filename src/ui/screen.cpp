@@ -6,6 +6,8 @@
 
 #include <xodk/ui/ui.hpp>
 
+#include "ui/theme_private.h"
+
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -17,7 +19,8 @@ namespace {
 
 // The margin round the screen's text (a TV crops its edges), the heading's row, and the space between lines.
 constexpr float SAFE_MARGIN = 32;
-constexpr float HEADING_ROW = 34;
+// The room the heading's row has over the heading's own height.
+constexpr float HEADING_ROW_ROOM = 12;
 constexpr float LINE_GAP = 3;
 
 }  // namespace
@@ -60,7 +63,7 @@ void Screen::Draw() const
         graphics::canvas::DrawTexture(picture, screen, Colour{1, 1, 1, 1}, Blend::BLEND);
     DrawHeading(SAFE_MARGIN, SAFE_MARGIN - 8, screen.w - 2 * SAFE_MARGIN, heading);
     // The newest lines that fit, the oldest scrolled off the top.
-    float top = SAFE_MARGIN + HEADING_ROW;
+    float top = SAFE_MARGIN + GetHeadingHeight() + HEADING_ROW_ROOM;
     float lineHeight = GetTextHeight() + LINE_GAP;
     auto fit = static_cast<size_t>(std::max(1.0f, (screen.h - SAFE_MARGIN - top) / lineHeight));
     size_t first = lines.size() > fit ? lines.size() - fit : 0;
@@ -69,7 +72,7 @@ void Screen::Draw() const
         if (asWritten)
             DrawTextAsWritten(SAFE_MARGIN, y, lines[index], theme.text);
         else
-            DrawShadowedText(SAFE_MARGIN, y, lines[index], theme.text);
+            DrawProminentText(SAFE_MARGIN, y, lines[index], theme.text);
         y += lineHeight;
     }
 }
@@ -146,7 +149,7 @@ int Screen::Choose(const std::string &title, const std::vector<std::string> &ite
         FillRounded(screen, 0, MakeColour(0x000000, 0.55f), MakeColour(0x000000, 0.55f));
         float buttonHeight = 34;
         float menuHeight = static_cast<float>(items.size()) * buttonHeight * 1.5f;
-        float top = std::max(SAFE_MARGIN + HEADING_ROW, (screen.h - menuHeight) / 2);
+        float top = std::max(SAFE_MARGIN + GetHeadingHeight() + HEADING_ROW_ROOM, (screen.h - menuHeight) / 2);
         DrawCentredText(screen.w / 2, top - 30, title, theme.accentPale, 2);
         DrawMenu(Rect{SAFE_MARGIN, top, screen.w - 2 * SAFE_MARGIN, menuHeight}, items, menu, buttonHeight);
         std::vector<Hint> hints{{GamepadGlyph(input::gamepad::Button::A), Translate("SELECT")},

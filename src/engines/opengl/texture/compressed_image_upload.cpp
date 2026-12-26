@@ -35,6 +35,7 @@ GLenum InternalFormatOf(image::CompressedFormat format)
 // not read yet is put back (GL keeps the first error until glGetError reads it).
 bool UploadCompressedImage(const image::CompressedImageView &image)
 {
+    UploadCallSite callSite(__builtin_return_address(0));
     Context *context = CurrentContext();
     if (context == nullptr || (image.faceCount != 1 && image.faceCount != CUBE_MAP_FACES))
         return false;
@@ -61,6 +62,7 @@ bool UploadCompressedImage(const image::CompressedImageView &image)
 
 bool UploadCompressedImage(const image::CompressedImage &image)
 {
+    UploadCallSite callSite(__builtin_return_address(0));
     return UploadCompressedImage(image::ViewOf(image));
 }
 

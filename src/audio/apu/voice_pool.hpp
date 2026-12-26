@@ -22,11 +22,17 @@ namespace xodk::audio::apu {
 // A pool of voices (CreateVoicePool).
 struct VoicePool;
 
-// What PlaySound does when every voice of the pool is busy (playing, paused or stopping).
+// What PlaySound does when the pool's voices are all busy (playing, paused or stopping).
 enum class WhenPoolFull : uint8_t {
     FAIL,         // returns OUT_OF_VOICES; the sounds playing go on
-    STOP_OLDEST,  // stops the voice started longest ago (StopVoiceAndWait, about a millisecond) and plays on it
+    // steals the oldest voice: its stop is issued asynchronously and the sound starts on a stopped spare voice; it blocks
+    // on a stop (about 0.5 ms) only when every spare is still stopping (more than POOL_SPARE_VOICES steals within that time)
+    STOP_OLDEST,
 };
+
+// The spare voices a STOP_OLDEST pool allocates beyond its count, for stealing without a stall (PlaySound on a full pool:
+// 15 to 19 µs on a 1.4, against 730 µs when it waited for the stolen voice to stop).
+inline constexpr uint32_t POOL_SPARE_VOICES = 4;
 
 // A sound to play: its samples and their format, whose type is VoiceType::STATIC_2D.
 struct Sound {
@@ -36,7 +42,7 @@ struct Sound {
 
 // How PlaySound plays a sound; the defaults play it as recorded, in the middle, without reverb.
 struct PlayParameters {
-    float gain = 1.0f;        // the voice's master gain (SetMasterGain): 0 to 1, up to 2 overdrives
+    float gain = 1.0f;        // the voice's master gain (SetMasterGain): 0 to 1 (1 to 2 play as 1)
     float pitch = 1.0f;       // a multiple of the sound's sample rate (SetPitch)
     float pan = 0.0f;         // -1 left only, 0 both sides at full gain, 1 right only
     float reverbSend = 0.0f;  // into the reverb (SetVoiceSend with Send::REVERB; <xodk/audio/effects.hpp>)
@@ -48,8 +54,10 @@ inline constexpr uint32_t MAX_POOL_VOICES = 192;
 // The voice number PlaySound gives when no voice took the sound.
 inline constexpr uint32_t NO_POOL_VOICE = 0xFFFFFFFF;
 
-// Makes a pool of voiceCount (1 to MAX_POOL_VOICES) stopped 2D voices. Null on failure, with the reason in *result when
-// result is not null: INVALID_PARAMETER, OUT_OF_MEMORY, or OUT_OF_VOICES when the APU has fewer voices free.
+// Makes a pool of voiceCount (1 to MAX_POOL_VOICES) stopped 2D voices, playing at most voiceCount sounds at once; a
+// STOP_OLDEST pool also makes POOL_SPARE_VOICES spares (fewer when the APU has no more 2D voices). Null on failure, with
+// the reason in *result when result is not null: INVALID_PARAMETER, OUT_OF_MEMORY, or OUT_OF_VOICES when the APU has
+// fewer voices free.
 [[nodiscard]] VoicePool *CreateVoicePool(uint32_t voiceCount, WhenPoolFull whenFull, Result *result = nullptr);
 
 // Stops the pool's voices, waits for them (DestroyVoice) and frees the pool. Null does nothing.
@@ -67,7 +75,25 @@ void DestroyVoicePool(VoicePool *pool);
 // reverb send and looping again the next time it takes the voice; anything else a title changes stays.
 [[nodiscard]] Voice *GetPoolVoice(VoicePool *pool, uint32_t voiceNumber);
 
-// The pool's voice count, and how many of its voices are not stopped (playing, paused or stopping).
+// A handle to a sound PlaySound started: its voice number and play serial. Functions taking a PoolSound reject it once the
+// voice has been stolen for another sound, so a stale handle cannot modify the new one.
+struct PoolSound {
+    uint32_t voice = NO_POOL_VOICE;
+    uint32_t play = 0;
+};
+
+// The sound PlaySound last started on voiceNumber (an empty PoolSound for a number outside the pool).
+[[nodiscard]] PoolSound GetPoolSound(const VoicePool *pool, uint32_t voiceNumber);
+
+// The voice playing sound; null once the voice has been stolen for another sound, or for an empty handle.
+[[nodiscard]] Voice *GetPoolSoundVoice(VoicePool *pool, const PoolSound &sound);
+
+// Sets a playing sound's gain (0 to 2, multiplying the gain it was started with) and pan (-1 left only, 0 both sides,
+// 1 right only) in one write of its channel gains: 1.8 µs on a 1.4. INVALID_STATE once the voice has been stolen,
+// INVALID_PARAMETER for a gain or pan out of range.
+[[nodiscard]] Result SetPoolSoundGainAndPan(VoicePool *pool, const PoolSound &sound, float gain, float pan);
+
+// The pool's voice count (its spares included), and how many of its voices are not stopped (playing, paused or stopping).
 [[nodiscard]] uint32_t GetPoolVoiceCount(const VoicePool *pool);
 [[nodiscard]] uint32_t CountBusyPoolVoices(const VoicePool *pool);
 

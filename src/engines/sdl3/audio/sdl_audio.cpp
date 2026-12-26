@@ -22,6 +22,7 @@
 #include <atomic>
 #include <cstring>
 #include <xodk/audio/apu.hpp>
+#include <xodk/profile/profile.hpp>
 #include "runtime/kernel/kernel.h"
 
 extern "C" {
@@ -91,6 +92,7 @@ struct PrivateAudioData {
     apu::Buffer ringBuffers[MAX_GROUPS];
     uint32_t chunkBytes[MAX_GROUPS];
     int chunkFrames;
+    int sampleRate;
     // Where SDL mixes; PlayDevice copies it into the rings.
     Uint8 *mixBuffer;
     int deviceBufferBytes;
@@ -101,7 +103,11 @@ struct PrivateAudioData {
     // Underruns and dropped buffers so far, for the debug output.
     int underruns;
     int dropped;
+    // Whether the profiler's "audio: SDL mix" span is open: from the buffer handed to SDL until it comes back.
+    bool mixSpanOpen;
 };
+
+constexpr const char *MIX_SPAN = "audio: SDL mix";
 
 PrivateAudioData &DataOf(SDL_AudioDevice *device)
 {
@@ -160,6 +166,19 @@ int PlayingChunk(const PrivateAudioData &data)
     return SDL_min(frame / data.chunkFrames, RING_CHUNKS - 1);
 }
 
+// The stream's buffered milliseconds, for the profiler's per-frame audio counts: the chunks written ahead of where
+// the voices play, plus the rest of the chunk they are in.
+void UpdateStreamBuffered(const PrivateAudioData &data)
+{
+    const int playing = PlayingChunk(data);
+    const int ahead = (data.nextChunk - playing + RING_CHUNKS) % RING_CHUNKS;
+    const int frameInChunk = data.chunkFrames > 0 ? static_cast<int>(apu::GetPlaybackOffset(data.voices[0])) % data.chunkFrames : 0;
+    const uint64_t frames = static_cast<uint64_t>(ahead > 0 ? ahead - 1 : 0) * data.chunkFrames
+                            + (ahead > 0 ? static_cast<uint64_t>(data.chunkFrames - frameInChunk) : 0);
+    const int32_t milliseconds = data.sampleRate > 0 ? static_cast<int32_t>(frames * 1000 / static_cast<uint64_t>(data.sampleRate)) : 0;
+    xodk::profile::SetAudioStreamBufferedMilliseconds(milliseconds);
+}
+
 // Silences every ring and starts writing again just ahead of the voices, after they reached a chunk SDL had not
 // written.
 void RecoverFromUnderrun(PrivateAudioData &data, int playingChunk)
@@ -168,6 +187,7 @@ void RecoverFromUnderrun(PrivateAudioData &data, int playingChunk)
         memset(data.ringMemory[group], 0, data.chunkBytes[group] * RING_CHUNKS);
     data.nextChunk = (playingChunk + 1) % RING_CHUNKS;
     data.underruns++;
+    xodk::profile::Mark("audio stream dry", data.underruns);
     DbgPrint("SDL audio: underrun %d\n", data.underruns);
 }
 
@@ -260,6 +280,8 @@ bool OpenDevice(SDL_AudioDevice *device)
         static_cast<void>(apu::StartVoice(data->voices[group]));
     KfLowerIrql(previous);
     data->nextChunk = 1;
+    data->sampleRate = device->spec.freq;
+    xodk::profile::SetAudioStreamBufferedMilliseconds(0);
     DbgPrint("SDL audio: device opened at %lu ms\n", static_cast<unsigned long>(SDL_GetTicks()));
     return true;
 }
@@ -273,6 +295,7 @@ void CloseDevice(SDL_AudioDevice *device)
         DbgPrint("SDL audio: closed after %d underruns, %d dropped buffers\n", data->underruns, data->dropped);
     FreeDeviceData(data);
     device->hidden = nullptr;
+    xodk::profile::SetAudioStreamBufferedMilliseconds(-1);
     apu::Release();
 }
 
@@ -289,10 +312,13 @@ bool WaitDevice(SDL_AudioDevice *device)
         const int ahead = (data.nextChunk - playing + RING_CHUNKS) % RING_CHUNKS;
         if (ahead == 0) {
             RecoverFromUnderrun(data, playing);
+            UpdateStreamBuffered(data);
             return true;
         }
-        if (ahead <= MOST_CHUNKS_AHEAD)
+        if (ahead <= MOST_CHUNKS_AHEAD) {
+            UpdateStreamBuffered(data);
             return true;
+        }
         if (playing != lastChunk) {
             lastChunk = playing;
             stillSince = SDL_GetTicks();
@@ -310,12 +336,21 @@ Uint8 *GetDeviceBuffer(SDL_AudioDevice *device, int *bytes)
 {
     PrivateAudioData &data = DataOf(device);
     *bytes = data.deviceBufferBytes;
+    // SDL mixes its streams (and SDL_mixer its music and sounds) into the buffer between this call and PlayDevice.
+    if (xodk::profile::IsRecording() && !data.mixSpanOpen) {
+        xodk::profile::BeginScope(MIX_SPAN);
+        data.mixSpanOpen = true;
+    }
     return data.mixBuffer;
 }
 
 bool PlayDevice(SDL_AudioDevice *device, const Uint8 *buffer, int bytes)
 {
     PrivateAudioData &data = DataOf(device);
+    if (data.mixSpanOpen) {
+        xodk::profile::EndScope(MIX_SPAN);
+        data.mixSpanOpen = false;
+    }
     if (data.dropBuffer)
         return true;
     const int frameCount = SDL_min(bytes / SDL_AUDIO_FRAMESIZE(device->spec), data.chunkFrames);
@@ -332,6 +367,7 @@ bool PlayDevice(SDL_AudioDevice *device, const Uint8 *buffer, int bytes)
     // The writes to the write-combined rings reach memory before the voices get to them.
     std::atomic_thread_fence(std::memory_order_seq_cst);
     data.nextChunk = (data.nextChunk + 1) % RING_CHUNKS;
+    UpdateStreamBuffered(data);
     return true;
 }
 

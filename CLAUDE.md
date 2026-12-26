@@ -7,7 +7,8 @@ runtimes (picolibc, LLVM libc++), into **one unified SDK**. It should feel famil
 can be ported: a familiar feel, not source-compatible copies.
 
 All XODK code is C++23, built with LLVM 21. `make` builds the SDK as it ships, in `build/sdk/xodk`: `xodk.hpp`/`xodk.h`, SDL3, OpenGL 1.5
-and ES 1.1, one `libxodk.a`, the standard libraries in `include/stdlib/` and `lib/`; third-party, Win32 and kernel headers stay private.
+and ES 1.1, one `libxodk.a`, the standard libraries in `include/stdlib/` and `lib/`; third-party and Win32 headers stay private (the
+kernel's declarations ship as `<xodk/console/kernel.h>` for dashboards and system tools).
 `make samples` builds the samples inside it (by section under `sdk/samples/`), `make package VERSION=X.Y.Z` zips it.
 
 ## Read first
@@ -18,7 +19,7 @@ and ES 1.1, one `libxodk.a`, the standard libraries in `include/stdlib/` and `li
 5. `CLAUDE.local.md`, if there is one: the maintainer's local setup (Claude Code loads it too; it is never committed).
 
 **Never start writing code before reading these guides**, and for SDK code also [`sdk/PERFORMANCE.md`](sdk/PERFORMANCE.md)
-and [`sdk/CLAUDE.md`](sdk/CLAUDE.md). Code that was written without following them is hard to change later. Follow them every
+and [`sdk/AGENTS.md`](sdk/AGENTS.md). Code that was written without following them is hard to change later. Follow them every
 time, unless the user explicitly says otherwise. When the user asks for something that breaks them,
 warn them first: say that it goes against XODK's best practices and why doing it their way would be worse. If they still
 want it their way, that is fine: do it their way.
@@ -60,7 +61,7 @@ want it their way, that is fine: do it their way.
 - **Never hand-roll what the SDK provides.** Samples, titles' code and XODK's own code use the SDK's libraries and APIs (cglm for 3D math, the
   C and C++ libraries, XODK's system/graphics/audio/input/network APIs, the bundled third-party libraries) instead of writing their own copies.
 - **XODK's own code obeys the guides it ships.** Before writing SDK code (helpers, engines, samples), read `sdk/PERFORMANCE.md` and
-  `sdk/CLAUDE.md` and check every per-frame call against them, including how XODK implements it (a GL call may take a CPU path). Measure
+  `sdk/AGENTS.md` and check every per-frame call against them, including how XODK implements it (a GL call may take a CPU path). Measure
   the frame rate before showing anything that moves. A transitions helper that called `glCopyTexSubImage2D` each frame (a CPU read-back
   the guide forbids) ran at 4 fps.
 - **C++23 for everything XODK owns**, imported code and samples included; only unchanged upstream code in `third_party/` stays C. Code that
@@ -72,6 +73,10 @@ want it their way, that is fine: do it their way.
   - Lines of at most 160 characters.
   - Write `XODK`/`xodk`, never `Xodk`.
   - If a rule the code needs is not decided yet, ask instead of writing something provisional.
+- **Write like a senior engineer.** Docs, READMEs, UI labels, log lines, comments and commit messages use the field's
+  standard terms, terse and precise ("call site", "self/inclusive time", "ms/frame", "peak heap", "outstanding
+  allocations", "root cause"), never vague or childish phrasing ("memory not given back", "the most heap used",
+  "Find it/Fix it"). Reread every sentence before committing; rewrite whole passages, not single phrases.
 - **No design notes in the repository.** Specs, R&D and research notes stay out of git (`experimental/` is git-ignored for them). READMEs,
   `THIRD_PARTY.md` and code comments never cite them: no spec paths, decision numbers, roadmap rows or milestones. Comments state the fact
   itself (a hardware rule, a reason), or cite a public document or a file in the tree.
@@ -123,6 +128,15 @@ seconds after it settles.
   frames halted xemu until the canvas closed its block in `Present`). A client that draws into buffers of its own and
   copies them into the back buffer at its swap (OpenGL's multisampled buffers) names that copy with
   `gpu::SetFrameResolveStep`, so an overlay (`canvas::OpenOverlay`) runs it before drawing over the frame.
+- **Vertex pages the GPU was started on are not written again** until their block's fence has passed: the arena is
+  page-aligned, the vertices after a GPU start (`EndMethods`) begin on a new page, and the GPU is started where a
+  page ends, so little is skipped. xemu copies a draw's vertex pages on its own thread and can miss a write to a page
+  it is copying (flung triangles and cut text for single frames, mostly while a title loads); a console is not
+  affected. SDL's renderer and OpenGL's staging ring keep the same rule (PERFORMANCE.md section 9, the emulator rule;
+  `tests/canvas_vertex_pages`).
+- **Memory freed in a frame waits for the frame's fence** (`FreeBlock`, `retiredBlocks`): a texture may be destroyed
+  right after it was drawn, and its draws, some not yet in the push buffer, still read its texels
+  (`tests/canvas_texture_lifetime`).
 - **The canvas offset** (`canvas::SetOffset`, `ui::OffsetScope`, scroll views) is in logical units at render scale 1,
   and `ui::BeginClip` adds it, so a clip set inside an offset moves with its content.
 - **Text is UTF-8 everywhere in the UI:** cut, wrap, count and edit with `src/ui/utf8.h`, never by byte; loaded fonts
@@ -133,6 +147,21 @@ seconds after it settles.
   at least 0.7 s for them (`sdl_joystick.cpp`, `gamepad.cpp`); a pad found later stalls the frame that polls. Walking
   the hubs on a thread of its own would end that, but the USB library and the XID driver's device list have no locks
   yet.
+
+## The profiler
+The profiler has three parts, and a change to one is checked against the others:
+- **In the title:** `src/profile` (the event ring, spans, counters, memory snapshots) and OpenGL's per-draw records in
+  `src/engines/opengl/statistics`. The ring's layout and every event type are in `sdk/docs/profiler/reference/capture_format.md`.
+- **On the PC:** `xodk profile` in `tools/xodk/xodk.py` (capture, report, compare, check, whatif, auto) reads the ring through
+  `oxos_gdb` and writes the `.xprof` capture and the report; the findings it ranks are listed in `sdk/docs/profiler/findings.md`
+  and `sdk/agents/findings.md`.
+- **In VS Code:** the Profiler form and the profile view (`tools/vscode_extension/src/profile_*.ts`).
+
+A new event, report key or finding updates the format page, the report page, both findings pages and the view in the
+same change. Tests: `tests/xodk_tool_host` (reports from recorded captures), `tests/profile/run_capture.py` (a capture in
+xemu) and `make vscode_extension_test`. Timings come only from a console: xemu gives counts. The doc pictures are drawn
+from captures by `tools/profile_view_pictures`. The debugger reports which features it has (`OXOS-FEATURES?`); the tool
+gates on those keys, never on a version number.
 
 ## Testing
 - Each change comes with the tests that cover it: host tests in `tests/*_host`, and titles in `tests/` that run in xemu or on a console.
@@ -181,8 +210,8 @@ seconds after it settles.
 - XODK publishes its own releases (github.com/kooscode/xodk/releases): the SDK zip, tagged `vX.Y.Z`, with the OXOS it was tested
   with in the notes. Titles (and OXOS's own apps) pin an XODK release rather than building XODK from source.
 - Before tagging a release, look through the repository's open issues and pull requests and fix what belongs in it.
-- **Every release updates the agent steering docs.** `sdk/CLAUDE.md` ships in the SDK as the guide for coding agents building titles
-  (with `package/hello_world/CLAUDE.md` importing it). Before a release, read it and `sdk/PERFORMANCE.md` against everything the
+- **Every release updates the agent steering docs.** `sdk/AGENTS.md` and the pages in `sdk/agents/` ship in the SDK as the guide for coding agents building titles
+  (`sdk/CLAUDE.md` and `package/hello_world/` import it). Before a release, read them and `sdk/PERFORMANCE.md` against everything the
   release changes (APIs, settings, tools, samples, debugger features, hardware rules, measured costs) and bring both up to date;
   a change that adds one of those updates the guide as it updates the README. `make package` runs `make check_agent_guide`,
   which fails when the guide names a file, sample, setting, namespace, `xodk` command or make target that does not exist, but
@@ -192,13 +221,28 @@ seconds after it settles.
   tagged, packaged and released; OXOS pins it, rebuilds, runs its own regression and releases; then XODK's notes are
   edited to link that OXOS release (`make xemu_setup` downloads OXOS's latest, so xemu gets its debugger only then).
 - **Branches:** `dev-main` is the development branch: work is committed and pushed there (or to other branches merged
-  into it), never to `main`. `main` holds releases only: when a release is ready, `dev-main` is merged into `main`, and the
-  release is tagged and built from `main`.
-  Between releases, betas are tagged on `dev-main` (`vX.Y.Z-BETA`, built from a clean clone like a release) and published
+  into it), and outside pull requests target it ([`CONTRIBUTING.md`](CONTRIBUTING.md)). `main` holds releases only and is
+  never pushed to: it changes only by a pull request from `dev-main`, merged with a merge commit once CI has passed on
+  `dev-main`'s head commit, and only on the maintainer's word. Never squash or rebase into `main`: both write new commits
+  there, and the two branches diverge. The release is tagged on `main`'s merge commit and built from that tag, and
+  `dev-main` is then fast-forwarded to `main`, so that `git describe` on it finds the release.
+  Between releases, betas are tagged on `dev-main` (`vX.Y.Z-BETA`, built by CI like a release) and published
   as GitHub pre-releases labelled BETA, so changes reach testers quickly; the release that follows them comes from `main`.
-- Tag the release in the clone before packaging: XODK Dash takes its version from `git describe` (an untagged tree shows `0.1.8-39-g...`).
-- Build a release package from a clean clone (`make package VERSION=X.Y.Z`), so nothing uncommitted gets in, and check the zip holds no
-  personal paths.
+- **Delete your branches after the merge:** a session that created a branch deletes it on the remote once its work is on
+  `dev-main`, CI probe branches included (they hold nothing to merge: delete them when the work they tested is merged), and
+  names the deleted branches in its report. A branch whose work is not merged yet stays, and the report names it. Never delete
+  `main`, `dev-main` or a branch the session did not create. When the remote refuses the delete, the report says so, so that
+  the maintainer can delete the branch.
+- **Tags and releases are final:** a `v*` tag is never moved or deleted and a published release's zips are never replaced,
+  betas included, because OXOS and titles pin a zip by its SHA-256. Create the release as a draft, attach every zip, check
+  each against its SHA-256 line in the notes, then publish. A fault found after publishing gets a new version (`-BETA2`,
+  or the next patch version).
+- **CI builds every release zip**, betas included, so the Linux, macOS and Windows zips come from one commit and none from a
+  developer's machine: push the tag, create the draft release, then run Build and test on the tag with the version and
+  `add_to_release` (`gh workflow run build.yml --ref vX.Y.Z -f version=X.Y.Z -f add_to_release=true`). Its release job prints each
+  zip's SHA-256 for the notes.
+- A package built by hand (to try a change, never for a release) comes from a clean clone (`make package VERSION=X.Y.Z`), tagged
+  first: XODK Dash takes its version from `git describe` (an untagged tree shows `0.1.8-39-g...`).
 - Before a release, run `make sample_screenshots` and look at `build/sample_screenshots/index.html`: every sample booted on OXOS in
   xemu; a black screen fails. Register tests cannot see a video output that is off (v0.1.2 shipped a black `gpu_mesh` that way).
 - **lld-link keeps an object's `.eh_frame` whole under `-opt:ref`**; `tools/compact_unwind_tables.py` drops the dead FDEs after the link and

@@ -36,7 +36,7 @@ CONDITIONS = {
 
 # Files XODK replaces with its own (src/runtime/c): the measured memcpy, memmove and memset, the placeholder locks of
 # single-threaded bare-metal builds, and stdio's open modes (files.cpp's __stdio_flags adds C11's exclusive "x").
-REPLACED = {"libc/string/memcpy.c", "libc/string/memmove.c", "libc/string/memset.c", "libc/misc/lock.c", "libc/stdio/sflags.c"}
+REPLACED = {"libc/string/memcpy.c", "libc/string/memmove.c", "libc/string/memset.c", "libc/string/memcmp.c", "libc/misc/lock.c", "libc/stdio/sflags.c"}
 
 
 def ReadStatements(text):
