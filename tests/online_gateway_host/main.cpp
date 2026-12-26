@@ -22,6 +22,8 @@
 #include <xodk/crypto/cipher.hpp>
 #include <xodk/crypto/hash.hpp>
 
+#include "counted_calloc.h"
+
 using namespace xodk::online::gateway;
 using xodk::crypto::cipher::BlockCipher;
 namespace hash = xodk::crypto::hash;
@@ -31,30 +33,22 @@ namespace {
 int passes = 0;
 int failures = 0;
 
-// How often the process took memory from the heap: through operator new, and through the C library's malloc and
-// calloc, which the Makefile has the linker route here (--wrap), so that what Mbed TLS allocates counts as well.
+// How often the process took memory from the heap: through operator new, and through the calloc Mbed TLS is built
+// with in this test (tests/common/counted_calloc.h), so that what Mbed TLS allocates counts as well.
 size_t allocationCount = 0;
 
 }  // namespace
 
-extern "C" void *__real_malloc(size_t size);
-extern "C" void *__real_calloc(size_t count, size_t size);
-
-extern "C" void *__wrap_malloc(size_t size)
+void *xodk_host_test_calloc(size_t count, size_t size)
 {
     allocationCount++;
-    return __real_malloc(size);
-}
-
-extern "C" void *__wrap_calloc(size_t count, size_t size)
-{
-    allocationCount++;
-    return __real_calloc(count, size);
+    return std::calloc(count, size);
 }
 
 void *operator new(size_t size)
 {
-    void *memory = __wrap_malloc(size != 0 ? size : 1);
+    allocationCount++;
+    void *memory = std::malloc(size != 0 ? size : 1);
     if (memory == nullptr)
         throw std::bad_alloc();
     return memory;

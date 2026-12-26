@@ -5,8 +5,8 @@
 # make/toolchain.mk finds it), with Mbed TLS under XODK's configuration, and prints a PASS or FAIL line per check; the
 # run fails when one fails. The parsers read bytes from the network, so the test runs under the address and
 # undefined-behaviour sanitizers and with the standard library's bounds checks; SANITIZERS= builds without the
-# sanitizers on a host whose clang lacks their runtime. The linker routes malloc and calloc through the test's counters
-# (--wrap), for the check that a packet is sealed and opened without the heap.
+# sanitizers on a host whose clang lacks their runtime. Mbed TLS is built with the test's calloc, which counts its calls
+# (tests/common/host_test.mk), for the check that a packet is sealed and opened without the heap.
 
 XODK := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 XODK_LLVM ?= /opt/llvm-21.1.8
@@ -17,7 +17,8 @@ GATEWAY := $(XODK)/src/online/gateway
 HASH := $(XODK)/src/crypto/hash
 CIPHER := $(XODK)/src/crypto/cipher
 BIGNUM := $(XODK)/src/crypto/bignum
-SANITIZERS ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
+include $(XODK)/tests/common/host_test.mk
+SANITIZERS ?= $(HOST_TEST_SANITIZERS)
 
 SOURCES := $(GATEWAY)/key_exchange.cpp $(GATEWAY)/protected_packet.cpp $(GATEWAY)/control_messages.cpp \
     $(HASH)/hash.cpp $(CIPHER)/cipher.cpp $(BIGNUM)/bignum.cpp $(XODK)/tests/online_gateway_host/main.cpp
@@ -28,24 +29,25 @@ MBEDTLS := $(XODK)/third_party/mbedtls
 MBEDTLS_FLAGS := -isystem $(MBEDTLS)/include -I$(XODK)/make/mbedtls -DMBEDTLS_CONFIG_FILE='"xodk_mbedtls_config.h"'
 MBEDTLS_OBJECTS := $(addprefix $(BUILD)/c/,sha256.o sha1.o md5.o sha512.o md.o des.o bignum.o bignum_core.o constant_time.o \
     platform_util.o)
+MBEDTLS_OBJECTS += $(BUILD)/c/mbedtls_psa_stubs.o
 FLAGS := -O1 -g -Wall -Wextra -Werror $(SANITIZERS) -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE -D_GLIBCXX_ASSERTIONS \
-    -I$(BUILD)/include -I$(XODK)/src $(MBEDTLS_FLAGS)
+    -I$(BUILD)/include -I$(XODK)/src -I$(XODK)/tests/common $(MBEDTLS_FLAGS)
 
 .PHONY: all run clean
 all: run
 
 # The crypto area's public headers where the SDK puts them (<xodk/crypto/hash.hpp>, ...).
-$(BUILD)/include.stamp: $(lastword $(MAKEFILE_LIST))
+$(BUILD)/include.stamp: $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(BUILD)/include/xodk/crypto
 	ln -sf $(CRYPTO_HEADERS) $(BUILD)/include/xodk/crypto/
 	touch $@
 
-$(BUILD)/c/%.o: $(MBEDTLS)/library/%.c $(lastword $(MAKEFILE_LIST))
+$(BUILD)/c/%.o: $(MBEDTLS)/library/%.c $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(@D)
-	$(HOST_CC) -std=gnu11 -O1 -g -w -ffunction-sections $(MBEDTLS_FLAGS) -I$(MBEDTLS)/library -c $< -o $@
+	$(HOST_CC) -std=gnu11 -O1 -g -w -ffunction-sections $(MBEDTLS_FLAGS) $(HOST_TEST_COUNTED_CALLOC) -I$(MBEDTLS)/library -c $< -o $@
 
-$(BUILD)/online_gateway_host: $(SOURCES) $(HEADERS) $(CRYPTO_HEADERS) $(MBEDTLS_OBJECTS) $(BUILD)/include.stamp $(lastword $(MAKEFILE_LIST))
-	$(HOST_CXX) -std=c++23 $(FLAGS) $(SOURCES) $(MBEDTLS_OBJECTS) -Wl,--gc-sections -Wl,--wrap=malloc -Wl,--wrap=calloc -o $@
+$(BUILD)/online_gateway_host: $(SOURCES) $(HEADERS) $(CRYPTO_HEADERS) $(MBEDTLS_OBJECTS) $(BUILD)/include.stamp $(firstword $(MAKEFILE_LIST))
+	$(HOST_CXX) -std=c++23 $(FLAGS) $(SOURCES) $(MBEDTLS_OBJECTS) $(HOST_TEST_DROP_UNUSED) -o $@
 
 run: $(BUILD)/online_gateway_host
 	timeout 120 $(BUILD)/online_gateway_host

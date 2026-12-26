@@ -29,24 +29,26 @@ PUBLIC_HEADERS := $(CRYPTO)/hash/hash.hpp $(CRYPTO)/cipher/cipher.hpp
 MBEDTLS := $(XODK)/third_party/mbedtls
 MBEDTLS_FLAGS := -isystem $(MBEDTLS)/include -I$(XODK)/make/mbedtls -DMBEDTLS_CONFIG_FILE='"xodk_mbedtls_config.h"'
 MBEDTLS_OBJECTS := $(addprefix $(BUILD)/c/,sha256.o sha1.o md5.o sha512.o md.o des.o constant_time.o platform_util.o)
-SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
+MBEDTLS_OBJECTS += $(BUILD)/c/mbedtls_psa_stubs.o
+include $(XODK)/tests/common/host_test.mk
+SANITIZE ?= $(HOST_TEST_SANITIZERS)
 FLAGS := -O1 -g -Wall -Wextra -Werror $(SANITIZE) -I$(BUILD)/include -I$(XODK)/src $(MBEDTLS_FLAGS)
 
 .PHONY: all run clean
 all: run
 
 # The crypto area's public headers where the SDK puts them (<xodk/crypto/hash.hpp>, ...).
-$(BUILD)/include.stamp: $(lastword $(MAKEFILE_LIST))
+$(BUILD)/include.stamp: $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(BUILD)/include/xodk/crypto
 	ln -sf $(PUBLIC_HEADERS) $(BUILD)/include/xodk/crypto/
 	touch $@
 
-$(BUILD)/c/%.o: $(MBEDTLS)/library/%.c $(lastword $(MAKEFILE_LIST))
+$(BUILD)/c/%.o: $(MBEDTLS)/library/%.c $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(@D)
 	$(HOST_CC) -std=gnu11 -O1 -g -w -ffunction-sections $(MBEDTLS_FLAGS) -I$(MBEDTLS)/library -c $< -o $@
 
-$(BUILD)/online_host: $(SOURCES) $(HEADERS) $(PUBLIC_HEADERS) $(MBEDTLS_OBJECTS) $(BUILD)/include.stamp $(lastword $(MAKEFILE_LIST))
-	$(HOST_CXX) -std=c++23 $(FLAGS) $(SOURCES) $(MBEDTLS_OBJECTS) -Wl,--gc-sections -o $@
+$(BUILD)/online_host: $(SOURCES) $(HEADERS) $(PUBLIC_HEADERS) $(MBEDTLS_OBJECTS) $(BUILD)/include.stamp $(firstword $(MAKEFILE_LIST))
+	$(HOST_CXX) -std=c++23 $(FLAGS) $(SOURCES) $(MBEDTLS_OBJECTS) $(HOST_TEST_DROP_UNUSED) -o $@
 
 run: $(BUILD)/online_host
 	timeout 60 $(BUILD)/online_host

@@ -28,7 +28,8 @@ PRESENCE_TEST := $(XODK)/tests/online_presence_host
 MATCHMAKING_TEST := $(XODK)/tests/online_matchmaking_host
 SESSIONS_TEST := $(XODK)/tests/online_sessions_host
 STATISTICS_TEST := $(XODK)/tests/online_statistics_host
-SANITIZERS ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
+include $(XODK)/tests/common/host_test.mk
+SANITIZERS ?= $(HOST_TEST_SANITIZERS)
 
 SOURCES := $(LIVE)/live.cpp $(LIVE)/sessions.cpp $(LIVE)/friends.cpp $(LIVE)/statistics.cpp $(LIVE)/c_api.cpp \
     $(ONLINE)/keys/storage_keys.cpp $(ONLINE)/keys/configuration_sectors.cpp $(ONLINE)/keys/account_records.cpp \
@@ -66,6 +67,7 @@ MBEDTLS := $(XODK)/third_party/mbedtls
 MBEDTLS_FLAGS := -isystem $(MBEDTLS)/include -I$(XODK)/make/mbedtls -DMBEDTLS_CONFIG_FILE='"xodk_mbedtls_config.h"'
 MBEDTLS_OBJECTS := $(addprefix $(BUILD)/c/,sha256.o sha1.o md5.o sha512.o md.o des.o bignum.o bignum_core.o constant_time.o \
     platform_util.o)
+MBEDTLS_OBJECTS += $(BUILD)/c/mbedtls_psa_stubs.o
 WARNINGS := -Wall -Wextra -Werror
 FLAGS := -O1 -g -pthread $(WARNINGS) $(SANITIZERS) -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE -D_GLIBCXX_ASSERTIONS \
     -I$(BUILD)/include -I$(XODK)/src -I$(TEST) -I$(PRESENCE_TEST) -I$(LOGON_TEST) -I$(MATCHMAKING_TEST) -I$(SESSIONS_TEST) -I$(STATISTICS_TEST) $(MBEDTLS_FLAGS)
@@ -74,31 +76,31 @@ FLAGS := -O1 -g -pthread $(WARNINGS) $(SANITIZERS) -D_LIBCPP_HARDENING_MODE=_LIB
 all: run
 
 # The public headers the code names where the SDK puts them (<xodk/live/live.hpp>, <xodk/crypto/hash.hpp>, ...).
-$(BUILD)/include.stamp: $(lastword $(MAKEFILE_LIST))
+$(BUILD)/include.stamp: $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(BUILD)/include/xodk/crypto $(BUILD)/include/xodk/live $(BUILD)/include/xodk/network
 	ln -sf $(CRYPTO_HEADERS) $(BUILD)/include/xodk/crypto/
 	ln -sf $(LIVE_HEADERS) $(BUILD)/include/xodk/live/
 	ln -sf $(NETWORK_HEADERS) $(BUILD)/include/xodk/network/
 	touch $@
 
-$(BUILD)/c/%.o: $(MBEDTLS)/library/%.c $(lastword $(MAKEFILE_LIST))
+$(BUILD)/c/%.o: $(MBEDTLS)/library/%.c $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(@D)
 	$(HOST_CC) -std=gnu11 -O1 -g -w -ffunction-sections $(MBEDTLS_FLAGS) -I$(MBEDTLS)/library -c $< -o $@
 
 # The C API's caller, as a C title compiles it.
-$(BUILD)/c_checks.o: $(TEST)/c_checks.c $(TEST)/c_checks.h $(LIVE_HEADERS) $(NETWORK_HEADERS) $(BUILD)/include.stamp $(lastword $(MAKEFILE_LIST))
+$(BUILD)/c_checks.o: $(TEST)/c_checks.c $(TEST)/c_checks.h $(LIVE_HEADERS) $(NETWORK_HEADERS) $(BUILD)/include.stamp $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(@D)
 	$(HOST_CC) -std=c17 -pedantic -O1 -g $(WARNINGS) $(SANITIZERS) -I$(BUILD)/include -I$(TEST) -c $< -o $@
 
 # Each source is compiled by itself, so that a change to the test compiles the test alone.
-$(BUILD)/objects/%.o: $(XODK)/%.cpp $(HEADERS) $(CRYPTO_HEADERS) $(NETWORK_HEADERS) $(BUILD)/include.stamp $(lastword $(MAKEFILE_LIST))
+$(BUILD)/objects/%.o: $(XODK)/%.cpp $(HEADERS) $(CRYPTO_HEADERS) $(NETWORK_HEADERS) $(BUILD)/include.stamp $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(@D)
 	$(HOST_CXX) -std=c++23 $(FLAGS) -c $< -o $@
 
 OBJECTS := $(patsubst $(XODK)/%.cpp,$(BUILD)/objects/%.o,$(SOURCES))
 
 $(BUILD)/live_host: $(OBJECTS) $(BUILD)/c_checks.o $(MBEDTLS_OBJECTS)
-	$(HOST_CXX) $(FLAGS) $(OBJECTS) $(BUILD)/c_checks.o $(MBEDTLS_OBJECTS) -Wl,--gc-sections -o $@
+	$(HOST_CXX) $(FLAGS) $(OBJECTS) $(BUILD)/c_checks.o $(MBEDTLS_OBJECTS) $(HOST_TEST_DROP_UNUSED) -o $@
 
 run: $(BUILD)/live_host
 	timeout 300 $(BUILD)/live_host
