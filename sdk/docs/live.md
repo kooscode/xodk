@@ -296,7 +296,10 @@ void StopHosting()
   unregistered.
 - **The host does nothing for a joining console.** Its key exchange is answered by itself; the console shows up as
   `CONSOLE_CONNECTED`, as the sender of a datagram or as the peer of an accepted connection.
-  `GetConsoleAddress(from.address, &console, &session)` gives the console's address, to hand on to the other players.
+  `GetConsoleAddress(from.address, &console, &session)` gives the console's address, to hand on to the other players;
+  `GetOwnConsoleAddress()` is the host's own, new at each sign-in.
+- **The listener** answers probes until `StopListening(session.id)` or the key is unregistered; a second
+  `StartListening` changes its data, its rate or its switch.
 - **The console hosts up to four sessions.** `GetHostedSession` gives the newest; an event's `session` says which one
   a `SESSION_REQUEST_DONE` or a `HOSTED_SESSION_` event is about.
 
@@ -406,7 +409,8 @@ bool JoinBestHost()
   `probesAnswered` counts the pairs the host answered whole and `probesSent` every pair sent and the request for
   the host's data: `probes` and `probes + 1` when nothing was lost, and one more sent for each pair that was (up to
   5 more, each after a wait of 2 seconds). A host that never answers is done with after 10 seconds, as not
-  `contacted`: it is the first test of a host's address. `ReleaseQualityLookup` frees the lookup; two can run at once.
+  `contacted`: it is the first test of a host's address. `GetQualityPendingCount(lookup)` says how many hosts are
+  still measured, for a meter. `ReleaseQualityLookup` frees the lookup; two can run at once.
 - **`GetSecureAddress`** sends nothing. The first datagram or connection starts the key exchange (a second or less, 10
   at most) and waits for it; `ConnectToConsole` starts it without sending anything of the title's. `CONSOLE_CONNECTED`
   and `GetConnectStatus` say when it is done.
@@ -645,10 +649,11 @@ void DrawPage()
 - **A write** takes up to 20 entries of up to 64 values, read during the call, in a message of at most 4 096 bytes
   (20 bytes an entry, 7 to 11 a value): more answers `INVALID_ARGUMENT` or `TOO_LARGE`. The rating is a value like
   the others: write it with the number `STATISTIC_RATING`.
-- **A read** names up to 20 entries, each a user, a board and the numbers wanted. The reply stays in the title's
-  buffer until the next request (`GetStatisticsReplyBytes(entries)` says how many bytes it needs; a buffer that is
-  too small fails the read with `FAILED`), and `GetReadStatistic(entryIndex, statisticIndex, &value)` reads a value
-  by its place in the request. A value the user does not have has the kind `NONE`.
+- **A read** (`StartReadStatistics(entries, replyBuffer)`) names up to 20 entries, each a user, a board and the
+  numbers wanted. The reply stays in the title's buffer until the next request (`GetStatisticsReplyBytes(entries)`
+  says how many bytes it needs; a buffer that is too small fails the read with `FAILED`), and
+  `GetReadStatistic(entryIndex, statisticIndex, &value)` reads a value by its place in the request. A value the user
+  does not have has the kind `NONE`.
 - **A page** has up to 100 rows in the order of the ranks, from `firstRank` on or, with `aroundUser`, from that
   user's entry. `GetLeaderboardReplyBytes(maximumRows, statisticCount)` sizes the buffer. Each row has the user's
   ID, rank, rating and gamertag, and `GetLeaderboardStatistic(row, index, &value)` gives the row's further values in

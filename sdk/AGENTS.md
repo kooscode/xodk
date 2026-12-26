@@ -40,6 +40,7 @@ what to trade.
 | Make a title repeatable to profile | `agents/measurable_title.md` |
 | A crash, a hang, a black screen, a wrong picture | [When something goes wrong](#when-something-goes-wrong) below |
 | OpenGL, draw cost, frame statistics | `docs/opengl.md` |
+| Vertex programs and pixel setups from text, on the push buffer or beside SDL's renderer | `docs/shaders.md` |
 | Sound, APU voices, DSP effects, mixing cost | `docs/audio.md` |
 | Files, saves, INI/JSON, archives | `docs/files.md` |
 | Network, sockets, TLS, HTTPS | `docs/networking.md` |
@@ -279,7 +280,7 @@ Text on screen is short and plain.
 ## Depth pages
 
 `README.md` has the API at a glance; `PERFORMANCE.md` the measured rules; `agents/` has the pages written for
-agents; `docs/` has one page per area (UI, SDL3, OpenGL, effects, audio, files, networking, Xbox Live, system, media,
+agents; `docs/` has one page per area (UI, SDL3, OpenGL, shaders, effects, audio, files, networking, Xbox Live, system, media,
 debugging, porting, cpp_style) plus `docs/profiler.md` for the profiler and `samples/README.md` for complete titles.
 When a task needs a rule not decided yet, ask the person; never leave a provisional rule in shipped code. When the
 person asks for something that breaks these guides, warn

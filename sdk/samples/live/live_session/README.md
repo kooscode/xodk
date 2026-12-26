@@ -3,6 +3,8 @@ live_session
 
 ![screenshot](screenshot.png)
 
+*The joining console: in the host's session, its datagrams answered through the secure address.*
+
 Two consoles that run this title meet in a session of Xbox Live through `xodk::live`
 ([`docs/live.md`](../../../docs/live.md), "Sessions"), one as the host and one as a joining console; one title has both
 roles, since a search finds the sessions of the title that asks. On the host, A advertises a session with the

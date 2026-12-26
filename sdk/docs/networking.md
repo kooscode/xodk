@@ -69,16 +69,20 @@ POSIX and Windows code builds without changes.
 
 ## TLS and HTTPS
 
-`xodk::network::tls` (`tls.hpp`, C: `tls.h`): TLS 1.2 and 1.3 client connections, Mbed TLS 3.6 inside.
+`xodk::network::tls` (`tls.hpp`, C: `tls.h`): TLS 1.2 and 1.3 connections as a client or a server, Mbed TLS 3.6 inside.
 
 - `Connect(connection, "example.com", 443, settings)`, or `Secure` over a socket you connected.
+- A client verifies the server's certificate chain and name against the authorities you load.
 - `Send`, `Receive`, `Close`, `GetSessionInfo`.
 - `HttpsGet(url, settings, &response)` fetches a whole page. With `HttpRequestOptions` it adds headers (`Accept:
   application/vnd.github+json`) and follows redirects (up to 5 by default, https only).
 - `DownloadFileOverHttps(url, settings, download, path)` streams a file of any size to disk. It reports progress and
   can be stopped. It checks the SHA-256 you give before the new file replaces the old one, so `path` holds the old file
-  or the whole new one. `xodk::crypto::hash` (`<xodk/crypto/hash.hpp>`) computes SHA-256 for other checks, and SHA-1, MD5 and HMAC (`ComputeHMACSHA256`, ...) for protocols and signed requests, so a title needs no Mbed TLS of its own. `xodk::crypto::cipher` has DES, triple DES and RC4, and
-  `xodk::crypto::bignum` modular exponentiation, for older protocols that name them.
+  or the whole new one.
+- `xodk::crypto::hash` (`<xodk/crypto/hash.hpp>`) computes SHA-256 for other checks, and SHA-1, MD5 and HMAC
+  (`ComputeHMACSHA256`, ...) for protocols and signed requests, so a title needs no Mbed TLS of its own.
+  `xodk::crypto::cipher` (`<xodk/crypto/cipher.hpp>`) has DES, triple DES and RC4, and `xodk::crypto::bignum`
+  (`<xodk/crypto/bignum.hpp>`) modular exponentiation, for older protocols that name them.
 - `xodk::crypto::rsa` (`<xodk/crypto/rsa.hpp>`) does RSA with a public key, for a title that checks a signed file or seals a
   key for its server:
   - `PublicKey::Load` reads DER (SubjectPublicKeyInfo or PKCS #1) or PEM; `LoadNumbers` takes the modulus and exponent.
@@ -87,7 +91,6 @@ POSIX and Windows code builds without changes.
   - `EncryptOAEP` (SHA-256 or SHA-1, optional label) and `EncryptPKCS1` write a ciphertext of the modulus's length. They
     draw from the generator below.
   - There are no private-key operations: no decryption, signing or key generation.
-- It verifies the server's certificate chain and name against the authorities you load.
 
 **Certificate authorities**
 

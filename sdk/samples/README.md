@@ -9,8 +9,8 @@ them with `make samples` at the top of XODK's source tree. The XBE lands in `bui
 <table>
 <tr>
 <td align="left" valign="top" width="33%"><a href="showcase/neon_alley/"><img src="showcase/neon_alley/screenshot.png" alt="neon_alley" width="300" height="225"></a><br><b><a href="showcase/neon_alley/">neon_alley</a></b><br><sub>the tech demo: bump-mapped alley, shadows, reflections, rain</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -32,7 +32,7 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 <tr>
 <td align="left" valign="top" width="33%"><a href="perf_profiler/cache_misses/"><img src="perf_profiler/cache_misses/screenshot.png" alt="cache_misses" width="300" height="225"></a><br><b><a href="perf_profiler/cache_misses/">cache_misses</a></b><br><sub>cache misses: 64-byte padded records against packed arrays, measured with hardware counters</sub></td>
 <td align="left" valign="top" width="33%"><a href="perf_profiler/nv2a_pipeline/"><img src="perf_profiler/nv2a_pipeline/screenshot.png" alt="nv2a_pipeline" width="300" height="225"></a><br><b><a href="perf_profiler/nv2a_pipeline/">nv2a_pipeline</a></b><br><sub>dead combiner stages, a long vertex program and anisotropy, isolated by what-if switches</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -71,6 +71,8 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 </tr>
 <tr>
 <td align="left" valign="top" width="33%"><a href="graphics_opengl/gl_transitions/"><img src="graphics_opengl/gl_transitions/screenshot.png" alt="gl_transitions" width="300" height="225"></a><br><b><a href="graphics_opengl/gl_transitions/">gl_transitions</a></b><br><sub>screen transitions: melt, flip, dust to dust, shatter, wipes and more</sub></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -90,7 +92,7 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 <tr>
 <td align="left" valign="top" width="33%"><a href="graphics_sdl/sdl_game/"><img src="graphics_sdl/sdl_game/screenshot.png" alt="sdl_game" width="300" height="225"></a><br><b><a href="graphics_sdl/sdl_game/">sdl_game</a></b><br><sub>a complete small 2D title on SDL3</sub></td>
 <td align="left" valign="top" width="33%"><a href="graphics_sdl/sdl3_shader/"><img src="graphics_sdl/sdl3_shader/screenshot.png" alt="sdl3_shader" width="300" height="225"></a><br><b><a href="graphics_sdl/sdl3_shader/">sdl3_shader</a></b><br><sub>SDL drawing mixed with GPU programs</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -100,7 +102,7 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 <tr>
 <td align="left" valign="top" width="33%"><a href="media/video_player/"><img src="media/video_player/screenshot.png" alt="video_player" width="300" height="225"></a><br><b><a href="media/video_player/">video_player</a></b><br><sub>MPEG-1/2 video with sound, seeking</sub></td>
 <td align="left" valign="top" width="33%"><a href="media/video_on_mesh/"><img src="media/video_on_mesh/screenshot.png" alt="video_on_mesh" width="300" height="225"></a><br><b><a href="media/video_on_mesh/">video_on_mesh</a></b><br><sub>a looping clip as the texture of 3D objects</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -115,7 +117,7 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 <tr>
 <td align="left" valign="top" width="33%"><a href="audio/audio_stream/"><img src="audio/audio_stream/screenshot.png" alt="audio_stream" width="300" height="225"></a><br><b><a href="audio/audio_stream/">audio_stream</a></b><br><sub>an ADPCM stream on an APU voice</sub></td>
 <td align="left" valign="top" width="33%"><a href="audio/audio_synth/"><img src="audio/audio_synth/screenshot.png" alt="audio_synth" width="300" height="225"></a><br><b><a href="audio/audio_synth/">audio_synth</a></b><br><sub>a polyphonic synth on hardware voices and their envelopes</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -139,8 +141,8 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 </tr>
 <tr>
 <td align="left" valign="top" width="33%"><a href="ui/ui_skin/"><img src="ui/ui_skin/screenshot.png" alt="ui_skin" width="300" height="225"></a><br><b><a href="ui/ui_skin/">ui_skin</a></b><br><sub>the widgets in a title's own look: steel plates, embers, its own lettering</sub></td>
-<td width="33%"></td>
-<td width="33%"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -150,7 +152,7 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 <tr>
 <td align="left" valign="top" width="33%"><a href="input/gamepad/"><img src="input/gamepad/screenshot.png" alt="gamepad" width="300" height="225"></a><br><b><a href="input/gamepad/">gamepad</a></b><br><sub>every controller, pressures, rumble</sub></td>
 <td align="left" valign="top" width="33%"><a href="input/text_input/"><img src="input/text_input/screenshot.png" alt="text_input" width="300" height="225"></a><br><b><a href="input/text_input/">text_input</a></b><br><sub>the on-screen keyboard</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -190,7 +192,7 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 <tr>
 <td align="left" valign="top" width="33%"><a href="system/memory_units/"><img src="system/memory_units/screenshot.png" alt="memory_units" width="300" height="225"></a><br><b><a href="system/memory_units/">memory_units</a></b><br><sub>memory units and their files</sub></td>
 <td align="left" valign="top" width="33%"><b><a href="system/led/">led</a></b><br><sub>the front panel LED</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -199,8 +201,8 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 <table>
 <tr>
 <td align="left" valign="top" width="33%"><a href="basics/hello/"><img src="basics/hello/screenshot.png" alt="hello" width="300" height="225"></a><br><b><a href="basics/hello/">hello</a></b><br><sub>the smallest title</sub></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
-<td width="33%"><img src="../../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="../docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 

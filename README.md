@@ -48,6 +48,7 @@ nxdk-audio and dracc's xgu, and credits their authors throughout. Thank you.
 - **Files:** saves a power cut can't break, INI, JSON and zip.
 - **Title helpers:** sound effects, on-screen text and per-pass GPU timing.
 - **Network:** sockets, TLS and HTTPS.
+- **Xbox Live:** sign-in, sessions between consoles over secure addresses, friends, invitations and leaderboards.
 - **Disc images:** `make iso` builds a disc image of the title that xemu or an ISO launcher can mount.
 - **Performance guide:** real-console timings, plus the GPU traps xemu misses ([`PERFORMANCE.md`](sdk/PERFORMANCE.md), with an
   [effects cookbook](sdk/docs/effects.md)).
@@ -315,8 +316,8 @@ Eight titles, each with one performance defect and a run-time switch that fixes 
 </tr>
 <tr>
 <td align="left" valign="top" width="33%"><a href="sdk/samples/ui/ui_skin/"><img src="sdk/samples/ui/ui_skin/screenshot.png" alt="ui_skin" width="300" height="225"></a><br><b><a href="sdk/samples/ui/ui_skin/">ui_skin</a></b><br><sub>the widgets in a title's own look: steel plates, embers, its own lettering</sub></td>
-<td width="33%"></td>
-<td width="33%"></td>
+<td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
+<td width="33%"><img src="docs/images/spacer.png" alt="" width="300" height="1"></td>
 </tr>
 </table>
 
@@ -408,7 +409,7 @@ make package VERSION=0.1.0    # the SDK zip
 | `tools/` | host tools: cxbe, shader tools, the `xodk` deploy, debug and profile tool, the VS Code extension |
 | `tests/` | host tests and test titles for xemu and consoles |
 | `third_party/` | upstream code as pinned submodules |
-| `docs/` | the code style and the shader assemblers |
+| `docs/` | the code style, and this page's pictures |
 
 ## Licence
 

@@ -4,7 +4,7 @@ gpu_triangle
 ![screenshot](screenshot.png)
 
 The GPU at its lowest level, through the push buffer API (`xodk::graphics::gpu`): a vertex program and a pixel shader,
-assembled from text at start-up (`xodk::graphics::shader`, docs/shaders.md), draw a two-triangle background and a triangle
+assembled from text at start-up (`xodk::graphics::shader`, [`docs/shaders.md`](../../../docs/shaders.md)), draw a two-triangle background and a triangle
 with a colour at each corner from a vertex array in contiguous memory, one frame per vertical blank. The overlay shows the
 frame count and rate. No controls.
 

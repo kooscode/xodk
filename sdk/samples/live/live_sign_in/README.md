@@ -3,6 +3,8 @@ live_sign_in
 
 ![screenshot](screenshot.png)
 
+*The first stored user signed in, with the matchmaking service granted and an open NAT.*
+
 The first account stored on the console signs in to Xbox Live through `xodk::live` ([`docs/live.md`](../../../docs/live.md)):
 the online service the console's network settings lead to, with no server named by the title. The left panel shows the
 account's gamertag, the sign-in's state with the reason when it fails, whether the matchmaking service was granted and
