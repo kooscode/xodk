@@ -67,6 +67,12 @@ SDL_Window *theWindow = nullptr;
 SDL_DisplayID theDisplay = 0;
 SDL_DisplayMode hintedMode;
 
+// The mode an OpenGL context of 16-bit colour left when it lowered the depth for itself, and the depth the mode had
+// before (0: none lowered). Both outlive SDL's video subsystem, as the mode does: a driver that starts in that mode
+// takes the earlier depth for its desktop mode, so windows do not inherit one context's 16 bits.
+video::VideoMode contextLoweredMode;
+int depthBeforeContext = 0;
+
 // --- Modes
 
 // The refresh SDL reports for a mode: 50 Hz, or NTSC's 60000/1001 for the 60 Hz modes.
@@ -92,6 +98,20 @@ bool IsSameMode(const SDL_DisplayMode &mode, const video::VideoMode &current)
 {
     return mode.w == current.width && mode.h == current.height && DepthOfFormat(mode.format) == current.bitsPerPixel &&
            RefreshHzOf(mode) == current.refreshHz;
+}
+
+// The mode the driver starts from: the mode set, at the depth it had before an OpenGL context lowered it when it is
+// still the mode that context left. Any other mode is the title's own (video::SetMode), depth included.
+video::VideoMode ModeWithoutContextDepth()
+{
+    video::VideoMode current = video::GetMode();
+    bool lowered = depthBeforeContext != 0 && current.width == contextLoweredMode.width && current.height == contextLoweredMode.height &&
+                   current.bitsPerPixel == contextLoweredMode.bitsPerPixel && current.refreshHz == contextLoweredMode.refreshHz;
+    if (lowered)
+        current.bitsPerPixel = depthBeforeContext;
+    else
+        depthBeforeContext = 0;
+    return current;
 }
 
 // The refresh the console's settings choose (60 Hz, or PAL's 50 Hz unless it is set to 60 Hz).
@@ -290,7 +310,7 @@ bool VideoInit(SDL_VideoDevice *)
     char name[64];
     SDL_snprintf(name, sizeof(name), "Xbox video output (%s)", AvPackName());
     display.name = name;
-    video::VideoMode current = video::GetMode();
+    video::VideoMode current = ModeWithoutContextDepth();
     if (current.width != 0)
         display.desktop_mode = DisplayModeOf(current);
     else
@@ -556,6 +576,15 @@ SDL_VideoDevice *CreateDevice()
 }
 
 }  // namespace
+
+void RecordContextColorDepth(const video::VideoMode &modeBeforeContext)
+{
+    video::VideoMode current = video::GetMode();
+    if (current.bitsPerPixel >= modeBeforeContext.bitsPerPixel)
+        return;
+    contextLoweredMode = current;
+    depthBeforeContext = modeBeforeContext.bitsPerPixel;
+}
 
 bool RedrawWindowSurface()
 {

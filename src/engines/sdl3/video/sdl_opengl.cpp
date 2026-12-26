@@ -137,11 +137,13 @@ SDL_GLContext CreateGlContext(SDL_VideoDevice *device, SDL_Window *)
     attributes.samples = config.multisamplebuffers > 0 ? config.multisamplesamples : 0;
     attributes.stagingBytes = StagingBytesOfHint();
     gl::ContextResult result = gl::ContextResult::SUCCESS;
+    video::VideoMode modeBeforeContext = video::GetMode();
     gl::Context *context = gl::CreateContext(attributes, &result);
     if (context == nullptr) {
         SDL_SetError("OpenGL context: %s", gl::DescribeContextResult(result));
         return nullptr;
     }
+    RecordContextColorDepth(modeBeforeContext);
     // SDL takes a new context as current.
     static_cast<void>(gl::MakeCurrent(context));
     SetRendererDrawsFrameOverlay(true);

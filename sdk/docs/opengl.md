@@ -34,7 +34,7 @@ Set with `SDL_GL_SetAttribute` before `SDL_CreateWindow` (`gl::ContextAttributes
 | Attribute | Gives |
 |---|---|
 | `SDL_GL_RED_SIZE`, `GREEN`, `BLUE` at most 5, 6, 5 | R5G6B5 colour (no alpha); a 32-bit video mode becomes the 16-bit one of its size (the GPU scans its colour buffers out) |
-| otherwise | colour follows the video mode: A8R8G8B8 at 32 bits, R5G6B5 at 16. A mode an earlier context made 16-bit becomes 32-bit again; one the title set stays, with a line on the debug output |
+| otherwise | colour follows the video mode: A8R8G8B8 at 32 bits, R5G6B5 at 16. A mode an earlier context made 16-bit becomes 32-bit again, for a window of any size and after SDL's video subsystem was restarted (`tests/gl_window_depth`); one the title set stays, with a line on the debug output |
 | `SDL_GL_DEPTH_SIZE` at most 16, `SDL_GL_STENCIL_SIZE` 0 (SDL's defaults) | Z16 |
 | more depth, or any stencil | Z24S8 |
 | depth 0 and stencil 0 | no depth buffer |

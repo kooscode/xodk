@@ -15,6 +15,7 @@ extern "C" {
 
 #include <cstdint>
 #include <string_view>
+#include <xodk/graphics/video.hpp>
 
 namespace xodk::graphics::sdl {
 
@@ -37,6 +38,11 @@ void SettleScreen();
 
 // Whether the GPU runs and scans out its own buffers, so the video mode cannot change under it.
 [[nodiscard]] bool IsGpuShowingFrames();
+
+// Called once an OpenGL context is made, with the video mode from before it: a context of 16-bit colour lowers the
+// mode's depth for itself (gl::CreateContext), and the driver keeps that depth out of the desktop mode, so the next
+// window gets the depth the mode had before, whatever its size and across a restart of SDL's video subsystem.
+void RecordContextColorDepth(const video::VideoMode &modeBeforeContext);
 
 // --- Drawing into each frame SDL's renderer presents
 
