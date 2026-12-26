@@ -21,4 +21,7 @@ console's clock when a server reports it too far off. Run it on a console whose 
 
 **Controls:** A signs out, or signs in again; Y tells the service the user is playing, or no longer; BACK ends the title.
 
+**Needs to run:** a console with a stored account, and a service reachable through the console's DNS servers.
+The rules for a Live title of your own: [`agents/live.md`](../../../agents/live.md).
+
 Written for XODK.

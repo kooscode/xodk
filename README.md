@@ -1,7 +1,7 @@
 > [!IMPORTANT]
 > This repository contains the SDK's source code - Get the pre-built SDK from [XODK releases](https://github.com/kooscode/xodk/releases), then follow [Getting started](#getting-started).
 
-<p align="center"><img src="docs/images/xodk_lineage.svg" alt="nxdk, nxdk-pdclib, xgu, nxdk-sdl3, nxdk-gles11, nxdk-audio, LLVM 21, picolibc, SDL 3.4, lwIP, Mbed TLS, FreeType, Modern DOS, XODK's own OpenGL, video, audio, shaders, UI, debugging and Performance Profiler, and OXOS flowing into XODK" width="100%"></p>
+<p align="center"><img src="docs/images/xodk_lineage.svg" alt="nxdk, nxdk-pdclib, xgu, nxdk-sdl3, nxdk-gles11, nxdk-audio, LLVM 21, picolibc, SDL 3.4, lwIP, Mbed TLS, FreeType, Modern DOS, XODK's own OpenGL, video, audio, shaders, UI, debugging, Performance Profiler and Xbox Live, and OXOS flowing into XODK" width="100%"></p>
 
 <h1 align="center">XODK</h1>
 <p align="center"><b>The Xbox Open Development Kit</b> &nbsp;·&nbsp; pronounced <i>“exotic”</i>: /ɪɡˈzɒtɪk/, <b>ig-ZOT-ik</b></p>
@@ -10,15 +10,20 @@
   and a modern C17 and C++23 runtime on LLVM 21: one SDK for the original Xbox.
 </p>
 
-## Standing on the shoulders of nxdk
-
-XODK owes its start to **[nxdk](https://github.com/XboxDev/nxdk)** and everyone who built it: years of work that made open
-development on the original Xbox possible. XODK began as a fork of nxdk, merged with **Ryzee119**'s nxdk-sdl3, nxdk-gles11 and
-nxdk-audio and dracc's xgu, and credits their authors throughout. Thank you.
-
-<p align="center"><img src="docs/images/multi_platform.png" alt="Multi-platform support: Windows, macOS and Linux" width="685"></p>
-
-<p align="center">Develop, debug and profile original Xbox titles on Windows, macOS or Linux, and target xemu or console hardware,<br>with remote deployment, debugging and profiling, and automated xemu set-up.</p>
+<table>
+<tr>
+<th width="50%">Multi-platform support</th>
+<th width="50%">Xbox Live support</th>
+</tr>
+<tr>
+<td align="center" valign="middle"><img src="docs/images/multi_platform.png" alt="Multi-platform support: Windows, macOS and Linux" width="430"></td>
+<td align="center" valign="middle"><a href="https://xb.live"><img src="https://xb.live/icon.png" alt="XB Live" height="130"></a><br><b><a href="https://xb.live">XB LIVE</a></b></td>
+</tr>
+<tr>
+<td valign="top"><sub>Develop, debug and profile original Xbox titles on Windows, macOS or Linux, and target xemu or console hardware, with remote deployment, debugging and profiling, and automated xemu set-up.</sub></td>
+<td valign="top"><sub>Xbox Live for homebrew titles: sign-in, matchmaking, friends, invitations and leaderboards (<a href="sdk/docs/live.md">guide</a>). Sign up for the Xbox Live revival service <a href="https://xb.live">XB LIVE</a>.</sub></td>
+</tr>
+</table>
 
 ## Getting started
 
@@ -48,7 +53,7 @@ nxdk-audio and dracc's xgu, and credits their authors throughout. Thank you.
 - **Files:** saves a power cut can't break, INI, JSON and zip.
 - **Title helpers:** sound effects, on-screen text and per-pass GPU timing.
 - **Network:** sockets, TLS and HTTPS.
-- **Xbox Live:** sign-in, sessions between consoles over secure addresses, friends, invitations and leaderboards.
+- **Xbox Live:** sign-in, sessions between consoles, friends, invitations and leaderboards ([guide](sdk/docs/live.md)).
 - **Disc images:** `make iso` builds a disc image of the title that xemu or an ISO launcher can mount.
 - **Performance guide:** real-console timings, plus the GPU traps xemu misses ([`PERFORMANCE.md`](sdk/PERFORMANCE.md), with an
   [effects cookbook](sdk/docs/effects.md)).

@@ -36,4 +36,8 @@ that is welcome.
 an invitation, or invites the friend; X declines, or removes the friend. On the leaderboard A asks the row's user to
 be a friend. Y adds a win; BACK ends the title.
 
+**Needs to run:** a console with a stored account, and a service reachable through the console's DNS servers that grants the title's ID
+the statistics service.
+The rules for a Live title of your own: [`agents/live.md`](../../../agents/live.md).
+
 Written for XODK.

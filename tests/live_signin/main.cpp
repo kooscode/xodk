@@ -332,6 +332,45 @@ void TestGuest(const live::StoredUser &stored)
     SignOut();
 }
 
+// With LIVE_SIGNIN_BUSY_SECONDS: sign-ins that each stand for ten seconds with a new user's state every second, one
+// after the other, so that the network has traffic for the whole time.
+void KeepBusy(const live::StoredUser &stored)
+{
+    if (LIVE_SIGNIN_BUSY_SECONDS == 0)
+        return;
+    status::Begin("the busy time");
+    auto end = std::chrono::steady_clock::now() + std::chrono::seconds(LIVE_SIGNIN_BUSY_SECONDS);
+    int rounds = 0;
+    int signedIn = 0;
+    live::SignInOptions options;
+    options.players[0].user = stored.id;
+    while (std::chrono::steady_clock::now() < end) {
+        rounds++;
+        if (live::StartSignIn(options) != live::Result::SUCCESS) {
+            static_cast<void>(RunFrames(std::chrono::seconds(1)));
+            continue;
+        }
+        std::chrono::milliseconds taken{0};
+        if (FinishSignIn(&taken) == live::SignInState::SIGNED_IN) {
+            signedIn++;
+            for (uint8_t second = 0; second < 10; second++) {
+                std::array<std::byte, 2> data = {std::byte{'b'}, static_cast<std::byte>('0' + second)};
+                live::UserState state;
+                state.playing = (second & 1) != 0;
+                state.data = data;
+                static_cast<void>(live::SetUserState(0, state));
+                static_cast<void>(RunFrames(std::chrono::seconds(1)));
+            }
+        }
+        live::SignOut();
+        static_cast<void>(RunFrames(std::chrono::milliseconds(500)));
+        live::Event event{};
+        static_cast<void>(TakeEvents(&event));
+    }
+    PrintDiagnostics("after the busy time");
+    Check(signedIn == rounds, "every sign-in of the busy time ended signed in", "%d of %d in %d s", signedIn, rounds, LIVE_SIGNIN_BUSY_SECONDS);
+}
+
 void TestLive()
 {
     live::SetLogLevel(live::LogLevel::STEPS);
@@ -369,6 +408,7 @@ void TestLive()
     options.players[0].user = user.id;
     if (SignIn(options, "sign-in after the shutdown"))
         SignOut();
+    KeepBusy(user);
     live::Shutdown();
 }
 
@@ -377,7 +417,11 @@ void TestLive()
 int main()
 {
     status::Start("live_signin", 0);
+    if (LIVE_SIGNIN_STATE_LINES > 0)
+        xodk::debug::output::StartStateLines(LIVE_SIGNIN_STATE_LINES);
     TestLive();
+    xodk::debug::output::PrintState();
+    xodk::debug::output::StopStateLines();
     std::printf("live_signin: done, %d passed, %d failed\n", passed, failed);
     status::Finish();
     for (;;)

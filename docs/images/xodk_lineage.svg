@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1140" viewBox="0 0 1280 1140" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1190" viewBox="0 0 1280 1190" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif">
 <defs>
 <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b0716"/><stop offset="0.55" stop-color="#120a24"/><stop offset="1" stop-color="#05121a"/></linearGradient>
 <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ff3bd4" stop-opacity="0.35"/><stop offset="0.6" stop-color="#7b2cff" stop-opacity="0.12"/><stop offset="1" stop-color="#7b2cff" stop-opacity="0"/></radialGradient>
@@ -18,7 +18,7 @@
 .s{font-size:12px;fill:#b8b0d0}
 .h{font-size:13px;letter-spacing:3px;font-weight:700}
 </style>
-<rect width="1280" height="1140" rx="18" fill="url(#bg)"/><rect width="1280" height="1140" rx="18" fill="url(#grid)"/>
+<rect width="1280" height="1190" rx="18" fill="url(#bg)"/><rect width="1280" height="1190" rx="18" fill="url(#grid)"/>
 <text x="40" y="70" class="h" fill="#8f86b0">BUILT FROM</text>
 <text x="940" y="70" class="h" fill="#8f86b0">UNIFIED MODERN SDK</text>
 <text x="640.0" y="70" class="h" fill="#8f86b0" text-anchor="middle">INTO ONE</text>
@@ -42,6 +42,7 @@
 <path d="M340,955.0 C450,955.0 390,704.75 500,704.75" class="base" stroke="#39ff88"/><path d="M340,955.0 C450,955.0 390,704.75 500,704.75" class="flow" stroke="#39ff88" filter="url(#glow)"/>
 <path d="M340,1005.0 C450,1005.0 390,722.25 500,722.25" class="base" stroke="#39ff88"/><path d="M340,1005.0 C450,1005.0 390,722.25 500,722.25" class="flow" stroke="#39ff88" filter="url(#glow)"/>
 <path d="M340,1055.0 C450,1055.0 390,739.75 500,739.75" class="base" stroke="#39ff88"/><path d="M340,1055.0 C450,1055.0 390,739.75 500,739.75" class="flow" stroke="#39ff88" filter="url(#glow)"/>
+<path d="M340,1105.0 C450,1105.0 390,757.25 500,757.25" class="base" stroke="#39ff88"/><path d="M340,1105.0 C450,1105.0 390,757.25 500,757.25" class="flow" stroke="#39ff88" filter="url(#glow)"/>
 <path d="M780,434.9 C890,434.9 830,184.0 940,184.0" class="base" stroke="#22e6ff"/><path d="M780,434.9 C890,434.9 830,184.0 940,184.0" class="flow" stroke="url(#outflow)" filter="url(#glow)"/>
 <path d="M780,458.0 C890,458.0 830,250.0 940,250.0" class="base" stroke="#22e6ff"/><path d="M780,458.0 C890,458.0 830,250.0 940,250.0" class="flow" stroke="url(#outflow)" filter="url(#glow)"/>
 <path d="M780,481.1 C890,481.1 830,316.0 940,316.0" class="base" stroke="#22e6ff"/><path d="M780,481.1 C890,481.1 830,316.0 940,316.0" class="flow" stroke="url(#outflow)" filter="url(#glow)"/>
@@ -55,6 +56,7 @@
 <path d="M780,665.9 C890,665.9 830,844.0 940,844.0" class="base" stroke="#22e6ff"/><path d="M780,665.9 C890,665.9 830,844.0 940,844.0" class="flow" stroke="url(#outflow)" filter="url(#glow)"/>
 <path d="M780,689.0 C890,689.0 830,910.0 940,910.0" class="base" stroke="#22e6ff"/><path d="M780,689.0 C890,689.0 830,910.0 940,910.0" class="flow" stroke="url(#outflow)" filter="url(#glow)"/>
 <path d="M780,712.1 C890,712.1 830,976.0 940,976.0" class="base" stroke="#22e6ff"/><path d="M780,712.1 C890,712.1 830,976.0 940,976.0" class="flow" stroke="url(#outflow)" filter="url(#glow)"/>
+<path d="M780,735.2 C890,735.2 830,1042.0 940,1042.0" class="base" stroke="#22e6ff"/><path d="M780,735.2 C890,735.2 830,1042.0 940,1042.0" class="flow" stroke="url(#outflow)" filter="url(#glow)"/>
 <rect x="40" y="83.0" width="300" height="44" rx="10" fill="#140d26" stroke="#ff9a2e" stroke-opacity="0.55"/>
 <rect x="40" y="91.0" width="4" height="28" rx="2" fill="#ff9a2e" filter="url(#glow)"/>
 <text x="56" y="102.0" class="t" font-size="15">nxdk</text><text x="56" y="119.0" class="s">XboxDev: kernel, Win32, pbkit, USB, cxbe</text>
@@ -114,7 +116,10 @@
 <text x="56" y="1002.0" class="t" font-size="15">XODK Performance Profiler</text><text x="56" y="1019.0" class="s">capture, ranked findings, VS Code view</text>
 <rect x="40" y="1033.0" width="300" height="44" rx="10" fill="#140d26" stroke="#39ff88" stroke-opacity="0.55"/>
 <rect x="40" y="1041.0" width="4" height="28" rx="2" fill="#39ff88" filter="url(#glow)"/>
-<text x="56" y="1052.0" class="t" font-size="15">OXOS</text><text x="56" y="1069.0" class="s">kernel and debugger (oxos_gdb)</text>
+<text x="56" y="1052.0" class="t" font-size="15">XODK Xbox Live</text><text x="56" y="1069.0" class="s">sign-in, sessions, friends, leaderboards</text>
+<rect x="40" y="1083.0" width="300" height="44" rx="10" fill="#140d26" stroke="#39ff88" stroke-opacity="0.55"/>
+<rect x="40" y="1091.0" width="4" height="28" rx="2" fill="#39ff88" filter="url(#glow)"/>
+<text x="56" y="1102.0" class="t" font-size="15">OXOS</text><text x="56" y="1119.0" class="s">kernel and debugger (oxos_gdb)</text>
 <rect x="940" y="156.0" width="300" height="56" rx="12" fill="#0c1a26" stroke="#22e6ff" stroke-opacity="0.5"/>
 <circle cx="960" cy="184.0" r="5" fill="#22e6ff" filter="url(#glow)"/>
 <text x="976" y="180.0" class="t">OpenGL 1.5 + NV20</text><text x="976" y="199.0" class="s">combiners, texture shaders, FBOs</text>
@@ -147,22 +152,25 @@
 <text x="976" y="774.0" class="t">Network</text><text x="976" y="793.0" class="s">sockets, Winsock, HTTPS</text>
 <rect x="940" y="816.0" width="300" height="56" rx="12" fill="#0c1a26" stroke="#22e6ff" stroke-opacity="0.5"/>
 <circle cx="960" cy="844.0" r="5" fill="#22e6ff" filter="url(#glow)"/>
-<text x="976" y="840.0" class="t">Debugging</text><text x="976" y="859.0" class="s">gdb + VS Code on real consoles</text>
+<text x="976" y="840.0" class="t">Xbox Live</text><text x="976" y="859.0" class="s">sign-in, sessions, friends, leaderboards</text>
 <rect x="940" y="882.0" width="300" height="56" rx="12" fill="#0c1a26" stroke="#22e6ff" stroke-opacity="0.5"/>
 <circle cx="960" cy="910.0" r="5" fill="#22e6ff" filter="url(#glow)"/>
-<text x="976" y="906.0" class="t">Performance Profiler</text><text x="976" y="925.0" class="s">CPU, GPU, memory, file I/O by ms/frame</text>
+<text x="976" y="906.0" class="t">Debugging</text><text x="976" y="925.0" class="s">gdb + VS Code on real consoles</text>
 <rect x="940" y="948.0" width="300" height="56" rx="12" fill="#0c1a26" stroke="#22e6ff" stroke-opacity="0.5"/>
 <circle cx="960" cy="976.0" r="5" fill="#22e6ff" filter="url(#glow)"/>
-<text x="976" y="972.0" class="t">One SDK</text><text x="976" y="991.0" class="s">one xodk.mk, one libxodk.a, stock kernels</text>
+<text x="976" y="972.0" class="t">Performance Profiler</text><text x="976" y="991.0" class="s">CPU, GPU, memory, file I/O by ms/frame</text>
+<rect x="940" y="1014.0" width="300" height="56" rx="12" fill="#0c1a26" stroke="#22e6ff" stroke-opacity="0.5"/>
+<circle cx="960" cy="1042.0" r="5" fill="#22e6ff" filter="url(#glow)"/>
+<text x="976" y="1038.0" class="t">One SDK</text><text x="976" y="1057.0" class="s">one xodk.mk, one libxodk.a, stock kernels</text>
 <ellipse cx="640.0" cy="570.0" rx="260" ry="230" fill="url(#halo)"/>
 <rect x="500" y="445.0" width="280" height="250" rx="28" fill="url(#rim)" filter="url(#softglow)" opacity="0.55"/>
 <rect x="500" y="445.0" width="280" height="250" rx="28" fill="url(#core)" stroke="url(#rim)" stroke-width="3"/>
 <path transform="translate(0,25.0)" d="M519.7441029306648 531.0 543.5347569692638 508.9261972837741 521.4882058613296 489.1415296640457H528.9006433166547L547.1592208720515 505.54699785561115L564.8455146533238 489.1415296640457H572.2579521086491L550.947194424589 508.9261972837741L575.5553967119371 531.0H568.1429592566119L547.2954789135097 512.3053967119371L527.15654038599 531.0ZM605.0356504646176 531.8720514653323Q598.9040385989993 531.8720514653323 594.9525553967119 531.0408774124375Q591.0010721944246 530.2097033595426 588.7800661186561 527.9750714796284Q586.5590600428877 525.7404395997141 585.6733827734096 521.543691922802Q584.7877055039314 517.34694424589 584.7877055039314 510.6157969978556V509.52573266619015Q584.7877055039314 503.9664045746962 585.3327376697641 500.19205682630445Q585.8777698355968 496.4177090779128 587.213098641887 494.0468191565404Q588.5484274481772 491.675929235168 590.8511883488206 490.4223552537527Q593.153949249464 489.16878127233736 596.6421551107935 488.71912973552537Q600.130360972123 488.2694781987134 605.0356504646176 488.2694781987134H616.0180486061472Q620.9233380986419 488.2694781987134 624.4115439599714 488.71912973552537Q627.8997498213009 489.16878127233736 630.2025107219442 490.4223552537527Q632.5052716225875 491.675929235168 633.8406004288777 494.0468191565404Q635.1759292351679 496.4177090779128 635.7209614010007 500.19205682630445Q636.2659935668335 503.9664045746962 636.2659935668335 509.52573266619015V510.6157969978556Q636.2659935668335 517.34694424589 635.3803162973552 521.543691922802Q634.494639027877 525.7404395997141 632.2736329521086 527.9750714796284Q630.0526268763402 530.2097033595426 626.1011436740529 531.0408774124375Q622.1496604717655 531.8720514653323 616.0180486061472 531.8720514653323ZM605.0356504646176 527.3482844889206H616.0180486061472Q619.9150285918513 527.3482844889206 622.5856862044318 527.0757684060043Q625.2563438170122 526.8032523230879 626.9323177269478 525.903949249464Q628.6082916368835 525.0046461758399 629.4939689063617 523.1787884203002Q630.3796461758399 521.3529306647605 630.7066654753395 518.3007505360972Q631.0336847748391 515.2485704074339 631.0336847748391 510.6157969978556V509.52573266619015Q631.0336847748391 504.72944960686203 630.7066654753395 501.6227662616154Q630.3796461758399 498.5160829163688 629.4939689063617 496.7174767691208Q628.6082916368835 494.91887062187277 626.9323177269478 494.08769656897783Q625.2563438170122 493.2565225160829 622.5856862044318 493.024883845604Q619.9150285918513 492.7932451751251 616.0180486061472 492.7932451751251H605.0356504646176Q601.1386704789135 492.7932451751251 598.4680128663331 493.024883845604Q595.7973552537527 493.2565225160829 594.121381343817 494.08769656897783Q592.4454074338813 494.91887062187277 591.5597301644032 496.7174767691208Q590.6740528949249 498.5160829163688 590.3470335954253 501.6227662616154Q590.0200142959256 504.72944960686203 590.0200142959256 509.52573266619015V510.6157969978556Q590.0200142959256 515.2485704074339 590.3470335954253 518.3007505360972Q590.6740528949249 521.3529306647605 591.5597301644032 523.1787884203002Q592.4454074338813 525.0046461758399 594.121381343817 525.903949249464Q595.7973552537527 526.8032523230879 598.4680128663331 527.0757684060043Q601.1386704789135 527.3482844889206 605.0356504646176 527.3482844889206ZM649.0955146533239 531.0V489.1415296640457H680.1623481057899Q686.2939599714082 489.1415296640457 690.2454431736955 489.87732308791993Q694.1969263759829 490.61311651179415 696.4179324517513 492.725116154396Q698.6389385275197 494.83711579699786 699.524615796998 498.87035382416013Q700.4102930664761 502.9035918513224 700.4102930664761 509.52573266619015V510.6157969978556Q700.4102930664761 517.0199249463902 699.524615796998 521.0395371694067Q698.6389385275197 525.0591493924231 696.4179324517513 527.2256522516083Q694.1969263759829 529.3921551107934 690.2454431736955 530.1960775553966Q686.2939599714082 531.0 680.1623481057899 531.0ZM654.3278234453181 526.4762330235883H680.1623481057899Q685.0403859899928 526.4762330235883 688.0108112937812 526.0129556826305Q690.9812365975697 525.5496783416726 692.534578270193 523.9963366690492Q694.0879199428164 522.442994996426 694.6329521086491 519.2545568263045Q695.1779842744818 516.066118656183 695.1779842744818 510.6157969978556V509.52573266619015Q695.1779842744818 505.00196568977844 694.8509649749822 502.05879199428165Q694.5239456754825 499.11561829878485 693.6382684060043 497.4123927805575Q692.7525911365261 495.70916726233025 691.0766172265905 494.90524481772695Q689.4006433166549 494.10132237312365 686.7299857040744 493.88330950679057Q684.059328091494 493.6652966404575 680.1623481057899 493.6652966404575H654.3278234453181ZM713.1308077197998 531.0V489.1415296640457H718.3631165117941V507.45461043602575H725.3122766261615L752.373123659757 489.1415296640457H760.2215868477484L730.5718370264475 509.6347390993567L761.0936383130808 531.0H753.2451751250893L725.3395282344532 511.81486776268764H718.3631165117941V531.0Z" fill="url(#word)" filter="url(#glow)"/>
 <text x="640.0" y="600.0" text-anchor="middle" font-size="15" fill="#d9d2f2">Xbox Open Development Kit</text>
 <text x="640.0" y="626.0" text-anchor="middle" font-size="14" font-style="italic" fill="#ff9be9">pronounced “Exotic”: ig-ZOT-ik</text>
-<circle cx="470" cy="1088" r="5" fill="#ff9a2e" filter="url(#glow)"/><text x="482" y="1092" font-size="12" fill="#a69fc4">XboxDev and nxdk</text>
-<circle cx="622" cy="1088" r="5" fill="#22e6ff" filter="url(#glow)"/><text x="634" y="1092" font-size="12" fill="#a69fc4">Ryzee119</text>
-<circle cx="718" cy="1088" r="5" fill="#ff3bd4" filter="url(#glow)"/><text x="730" y="1092" font-size="12" fill="#a69fc4">upstream projects</text>
-<circle cx="877" cy="1088" r="5" fill="#39ff88" filter="url(#glow)"/><text x="889" y="1092" font-size="12" fill="#a69fc4">XODK and OXOS</text>
-<text x="640.0" y="1118" text-anchor="middle" font-size="12" fill="#6f6890">Thank you, nxdk and every contributor: XODK exists because you showed the way.</text>
+<circle cx="470" cy="1138" r="5" fill="#ff9a2e" filter="url(#glow)"/><text x="482" y="1142" font-size="12" fill="#a69fc4">XboxDev and nxdk</text>
+<circle cx="622" cy="1138" r="5" fill="#22e6ff" filter="url(#glow)"/><text x="634" y="1142" font-size="12" fill="#a69fc4">Ryzee119</text>
+<circle cx="718" cy="1138" r="5" fill="#ff3bd4" filter="url(#glow)"/><text x="730" y="1142" font-size="12" fill="#a69fc4">upstream projects</text>
+<circle cx="877" cy="1138" r="5" fill="#39ff88" filter="url(#glow)"/><text x="889" y="1142" font-size="12" fill="#a69fc4">XODK and OXOS</text>
+<text x="640.0" y="1168" text-anchor="middle" font-size="12" fill="#6f6890">Thank you, nxdk and every contributor: XODK exists because you showed the way.</text>
 </svg>

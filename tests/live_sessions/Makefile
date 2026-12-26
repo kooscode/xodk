@@ -38,4 +38,9 @@ ifeq ($(LIVE_SESSIONS_NO_LOOKUP),yes)
 XODK_CXXFLAGS_EXTRA += -DLIVE_SESSIONS_NO_LOOKUP=1
 endif
 
+# Seconds between the state lines the title prints from its start (every thread's stack, the DPC stack, the free
+# memory; <xodk/debug/output.hpp>). 0 or empty: none.
+LIVE_SESSIONS_STATE_LINES ?= 0
+XODK_CXXFLAGS_EXTRA += -DLIVE_SESSIONS_STATE_LINES=$(if $(LIVE_SESSIONS_STATE_LINES),$(LIVE_SESSIONS_STATE_LINES),0)
+
 include ../console_test.mk

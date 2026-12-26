@@ -1538,7 +1538,10 @@ void TestSessions()
 int main()
 {
     status::Start("live_sessions", 0);
+    if (LIVE_SESSIONS_STATE_LINES > 0)
+        xodk::debug::output::StartStateLines(LIVE_SESSIONS_STATE_LINES);
     TestSessions();
+    xodk::debug::output::StopStateLines();
     std::printf("live_sessions: done, %d passed, %d failed\n", passed, failed);
     status::Finish();
     for (;;)

@@ -11,6 +11,7 @@ Its pages in `xodk/agents/` go deeper:
 
 - `build_a_title.md`: the look, the NV2A's features, textures, draws, memory, samples to start from;
 - `ui.md`: menus and HUDs;
+- `live.md`: an Xbox Live title: sign-in, sessions between consoles, friends, leaderboards, testing;
 - `drive_a_console.md`: set-up, gdb, logs, playing and checking a title with nobody at the console, recovering a
   console;
 - `optimize.md`: the optimisation loop, and how to put a visual trade-off to the person;

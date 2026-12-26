@@ -62,7 +62,8 @@ int main()
 - Assets: copy or symlink them into `build/xbox/`, or list them in `XODK_DISC_FILES`.
 - Textures: list pictures in `XODK_TEXTURES` and the build compresses them into DDS files ([OpenGL](docs/opengl.md#dds-files)).
 - `XODK_TITLE_ID` is the title's own ID, used for its saves ([system](docs/system.md)).
-- `XODK_TITLE_VERSION` is the title's version in its XBE, which an online service is told at sign-in ([Xbox Live](docs/live.md)).
+- `XODK_TITLE_VERSION` is the title's version in its XBE, which an online service is told at sign-in with the ID
+  ([Xbox Live](docs/live.md)); two consoles meet in a session when both run the same ID and version.
 - Every setting (data files, C++ exceptions, extra flags and libraries) is listed at the top of `xodk.mk`.
 - Reproducible builds: with [`SOURCE_DATE_EPOCH`](https://reproducible-builds.org/specs/source-date-epoch/) set, the XBE and the disc image
   carry that time, not the build's, so two builds of the same sources are byte-identical.
@@ -97,8 +98,8 @@ xodk/
   source/         cxbe's source (GPL-2.0-or-later), shipped beside its binary
   LICENSE         XODK's licence (MIT) and its copyright holders
   LICENSES/       the licence texts; third_party/ holds each bundled component's own licence and notice
-  agents/         the pages for coding agents: build_a_title.md, ui.md, drive_a_console.md, optimize.md, findings.md,
-                  measurable_title.md
+  agents/         the pages for coding agents: build_a_title.md, ui.md, live.md, drive_a_console.md, optimize.md,
+                  findings.md, measurable_title.md
   README.md  PERFORMANCE.md  AGENTS.md (the guide for coding agents; CLAUDE.md imports it)  THIRD_PARTY.md
 ```
 
@@ -116,7 +117,7 @@ Every area follows one pattern:
 
 | Area | Headers (all in `<xodk.hpp>`) | What it does |
 |---|---|---|
-| system | `xodk/console/`: `storage`, `memory_units`, `saves`, `system`, `front_panel`, `settings`; `xodk/title/title.hpp`; `xodk/runtime/`: `memory`, `threads`; `xodk/debug/`: `screen`, `output`; `xodk/profile/profile.hpp`; `xodk/version.h` | the profiler's recorder: spans with values, counter scopes, marks, counters, thread names, snapshots and allocation sites ([profiling](docs/profiler.md)); the SDK's version the title was built with (`xodk::GetVersion()`, `XODK_SDK_VERSION`), drives and free space, memory units (listing them, their FATX folders and files, raw sectors; [memory units](docs/system.md#memory-units)), dashboard saves, kernel version, CPU and board temperatures, CPU use, the running title and launching others (with a way back to the caller, or with a launch type and title ID the launcher names), the disc in the drive, rebooting and switching off, contiguous memory, thread priorities, LED, language, region, TV standard, locale, time zone, text on screen, debug output |
+| system | `xodk/console/`: `storage`, `memory_units`, `saves`, `system`, `front_panel`, `settings`; `xodk/title/title.hpp`; `xodk/runtime/`: `memory`, `threads`; `xodk/debug/`: `screen`, `output`; `xodk/profile/profile.hpp`; `xodk/version.h` | the profiler's recorder: spans with values, counter scopes, marks, counters, thread names, snapshots and allocation sites ([profiling](docs/profiler.md)); the SDK's version the title was built with (`xodk::GetVersion()`, `XODK_SDK_VERSION`), drives and free space, memory units (listing them, their FATX folders and files, raw sectors; [memory units](docs/system.md#memory-units)), dashboard saves, kernel version, CPU and board temperatures, CPU use, the running title and launching others (with a way back to the caller, or with a launch type and title ID the launcher names), the disc in the drive, rebooting and switching off, contiguous memory, thread priorities, each thread's deepest stack use (`runtime::threads::GetStackUses`), LED, language, region, TV standard, locale, time zone, text on screen, debug output, state lines of free memory and every thread's stack use at a steady period (`debug::output::StartStateLines`) |
 | graphics | `xodk/graphics/`: `video`, `gpu`, `gpu/push_buffer`, `shader`, `canvas`, `image`, `swizzle` | video modes, the NV2A (push buffer, framebuffers, vertical blank, GPU memory, its timer and report time stamps), vertex programs and pixel setups assembled from text ([shaders](docs/shaders.md)), 2D drawing on the GPU in a video mode the title prefers and inside overscan insets, with the Modern DOS fonts, TrueType and bitmap fonts and compressed textures (the canvas, [ui](docs/ui.md)), PNG/JPEG/BMP/TGA into textures, DXT compression and DDS files ([OpenGL](docs/opengl.md#dds-files)) |
 | math | `xodk/math/math.hpp` | vectors, matrices, quaternions in the GPU's layout; perspective, look-at, viewport |
 | audio | `xodk/audio/`: `apu`, `effects`, `voice_pool` | hardware voices (static, streamed, envelopes, 3D HRTF); voice pools with voice stealing and per-voice gain, pan and pitch updates; DSP effects ([audio](docs/audio.md)) |
@@ -127,7 +128,7 @@ Every area follows one pattern:
 | crypto | `xodk/crypto/rsa.hpp` | RSA with a public key (DER, PEM or modulus and exponent): OAEP and PKCS #1 v1.5 encryption, PKCS #1 v1.5 and PSS signature verification |
 | files | `xodk/runtime/files/`: `safe_save`, `ini`, `json`, `zip` | files saved so a power cut never leaves half of one; INI settings files edited without disturbing hand edits; JSON documents; zip archives ([files](docs/files.md)) |
 | network | `xodk/network/`: `network`, `sockets`, `tls`, `settings`, `nic`; `<sys/socket.h>`, `<netdb.h>`, `<winsock2.h>`, ... | DHCP or the console's settings, TCP/UDP, DNS, POSIX and Winsock sockets, TLS 1.2/1.3, HTTPS, downloads ([networking](docs/networking.md)) |
-| Xbox Live | `xodk/live/live.hpp` | signing the console's stored users in to the online service the console's network settings lead to, guests and pass codes included; the stored users with the one that signed in last first; each user's rights and the service's flag on an account; a user's state as friends see it; the NAT type; events ([Xbox Live](docs/live.md)) |
+| Xbox Live | `xodk/live/live.hpp` | signing the console's stored users in to the online service the console's network settings lead to, guests and pass codes included; the stored users with the one that signed in last first; each user's rights and the service's flag on an account; a user's state as friends see it; the NAT type and the console's public address; events; a log on the debug output (`SetLogLevel`) and counters with the last key exchange's outcome, the network lock's longest hold and the network thread's stack use (`GetDiagnostics`) ([Xbox Live](docs/live.md)) |
 | Xbox Live sessions | `xodk/live/sessions.hpp` | hosting a session with the matchmaking service (create, update, delete, slots and attributes); searching by a query or a session's ID; a session's key; a secure address `0.x.y.z` for each console of a session, which UDP and TCP sockets take like any other; connect status and events; the service's limit on what the title sends to other consoles; quality of service: a host's listener and lookups of hosts ([Xbox Live](docs/live.md)) |
 | Xbox Live friends | `xodk/live/friends.hpp` | a user's friends list with each friend's state, title and session, kept current while watched; requests sent by ID or by gamertag, answered and taken back; invitations to a session sent, taken back and answered, and the invitation accepted in another title; notifications; the mute list ([Xbox Live](docs/live.md)) |
 | Xbox Live leaderboards | `xodk/live/statistics.hpp` | users' ratings and numbered values written and read; a board's pages by rank or from a user's entry; an entry reset ([Xbox Live](docs/live.md)) |
@@ -162,7 +163,7 @@ and exceptions when the Makefile sets `XODK_EXCEPTIONS := yes` ([porting](docs/p
 | [`docs/audio.md`](docs/audio.md) | sound effects on a voice pool, stopping and restarting voices, gain staging; the DSP effects: I3DL2 reverb, effect chains, speaker mode, measured costs |
 | [`docs/files.md`](docs/files.md) | safe saves, INI and JSON settings files, zip archives |
 | [`docs/networking.md`](docs/networking.md) | POSIX and Winsock sockets, `xodk::network`, limits, TLS and HTTPS |
-| [`docs/live.md`](docs/live.md) | Xbox Live: what works today, which service a console signs in to, signing in, states and results, a user's state, the NAT type, sessions (hosting, searching, joining, what sockets do with a secure address, a lost console), friends, invitations, notifications, leaderboards, what Live costs, diagnostics |
+| [`docs/live.md`](docs/live.md) | Xbox Live: what works today, which service a console signs in to, signing in, states and results, a user's state, the NAT type, sessions (hosting, searching, joining, what sockets do with a secure address, a lost console), friends, invitations, notifications, leaderboards, what Live costs, diagnostics, testing against a service |
 | [`docs/system.md`](docs/system.md) | drives, D:, saves the dashboard lists, memory units |
 | [`docs/media.md`](docs/media.md) | video files: formats, playback, seeking |
 | [`docs/profiler.md`](docs/profiler.md) | the profiler guide: the workflow, each feature with its sample, the findings table and the reference pages (capture options, report JSON, capture format, messages, overhead, internals) |
@@ -173,6 +174,7 @@ and exceptions when the Makefile sets `XODK_EXCEPTIONS := yes` ([porting](docs/p
 | `docs/cpp_style.md` | the C++ style XODK's code and the samples are written in, recommended for titles |
 | [`AGENTS.md`](AGENTS.md) | the guide for AI coding agents (`CLAUDE.md` imports it): the hardware, the rules, and building, deploying, screenshotting, debugging and profiling from a terminal |
 | [`agents/build_a_title.md`](agents/build_a_title.md), [`agents/ui.md`](agents/ui.md), [`agents/drive_a_console.md`](agents/drive_a_console.md) | for agents: rendering and effects, menus and HUDs, console set-up, unattended play-testing, debugging and recovery |
+| [`agents/live.md`](agents/live.md) | for agents: writing an Xbox Live title: set-up, sign-in, sessions, sockets over secure addresses, NAT, friends, leaderboards, test builds, debugging |
 | [`agents/optimize.md`](agents/optimize.md), [`agents/findings.md`](agents/findings.md), [`agents/measurable_title.md`](agents/measurable_title.md) | for agents: the optimisation loop, every profiler finding with its fixes, and repeatable captures |
 | [`samples/README.md`](samples/README.md) | every sample with its screenshot; each sample's own README says what it shows |
 | `tools/xodk_dash/README.md` | XODK Dash, the debug dashboard |

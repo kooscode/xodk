@@ -32,4 +32,7 @@ console's clock when a server reports it too far off. Run it on a console whose 
 **Controls:** A hosts a session; X searches for one and joins it; B leaves the session; Y signs out, or signs in again;
 BACK ends the title.
 
+**Needs to run:** two consoles, each with a stored account, a service reachable through their DNS servers, and UDP port 3074 open between them.
+The rules for a Live title of your own: [`agents/live.md`](../../../agents/live.md).
+
 Written for XODK.

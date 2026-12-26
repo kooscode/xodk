@@ -44,7 +44,7 @@ what to trade.
 | Sound, APU voices, DSP effects, mixing cost | `docs/audio.md` |
 | Files, saves, INI/JSON, archives | `docs/files.md` |
 | Network, sockets, TLS, HTTPS | `docs/networking.md` |
-| Xbox Live: sign-in, users, presence state, NAT type, sessions between consoles (hosting, searching, joining, sockets, quality of service), friends, invitations, leaderboards | `docs/live.md` |
+| An Xbox Live title: sign-in, sessions between consoles, sockets over secure addresses, NAT, friends, invitations, leaderboards, test builds, debugging | `agents/live.md` (the rules), `docs/live.md` (the reference) |
 | Video playback | `docs/media.md` |
 | Porting PC/XDK code or bundled libraries | `docs/porting.md` |
 | SDL3 renderer, input, audio backend | `docs/sdl3.md` |
@@ -280,7 +280,8 @@ Text on screen is short and plain.
 ## Depth pages
 
 `README.md` has the API at a glance; `PERFORMANCE.md` the measured rules; `agents/` has the pages written for
-agents; `docs/` has one page per area (UI, SDL3, OpenGL, shaders, effects, audio, files, networking, Xbox Live, system, media,
+agents (`build_a_title.md`, `ui.md`, `live.md`, `drive_a_console.md`, `optimize.md`, `findings.md`,
+`measurable_title.md`); `docs/` has one page per area (UI, SDL3, OpenGL, shaders, effects, audio, files, networking, Xbox Live, system, media,
 debugging, porting, cpp_style) plus `docs/profiler.md` for the profiler and `samples/README.md` for complete titles.
 When a task needs a rule not decided yet, ask the person; never leave a provisional rule in shipped code. When the
 person asks for something that breaks these guides, warn

@@ -19,4 +19,15 @@ XODK_CXXFLAGS_EXTRA += -DLIVE_SIGNIN_DNS='"$(LIVE_SIGNIN_DNS)"'
 LIVE_SIGNIN_WATCH_SECONDS ?= 15
 XODK_CXXFLAGS_EXTRA += -DLIVE_SIGNIN_WATCH_SECONDS=$(LIVE_SIGNIN_WATCH_SECONDS)
 
+# Seconds between the state lines the title prints from its start (every thread's stack, the DPC stack, the free
+# memory; <xodk/debug/output.hpp>). 0 or empty: none.
+LIVE_SIGNIN_STATE_LINES ?= 0
+XODK_CXXFLAGS_EXTRA += -DLIVE_SIGNIN_STATE_LINES=$(if $(LIVE_SIGNIN_STATE_LINES),$(LIVE_SIGNIN_STATE_LINES),0)
+
+# Seconds for which the title, after its checks, keeps the network busy: it signs in, changes the user's state every
+# second for ten, signs out, and starts over. For a run that watches the stacks under a console's interrupt load.
+# 0 or empty: the title ends with its checks.
+LIVE_SIGNIN_BUSY_SECONDS ?= 0
+XODK_CXXFLAGS_EXTRA += -DLIVE_SIGNIN_BUSY_SECONDS=$(if $(LIVE_SIGNIN_BUSY_SECONDS),$(LIVE_SIGNIN_BUSY_SECONDS),0)
+
 include ../console_test.mk

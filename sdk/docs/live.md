@@ -6,7 +6,8 @@ that speaks the Xbox Live protocols, and tells a title what happened. `<xodk/liv
 ordinary sockets then carry its data between them, encrypted. `<xodk/live/friends.hpp>` (C: `<xodk/live/friends.h>`)
 has a user's friends, requests, invitations and muted users, and `<xodk/live/statistics.hpp>` (C:
 `<xodk/live/statistics.h>`) the leaderboards. There is one sign-in at a time, stepped by `live::Update()` once a
-frame. No function waits for the service, and none calls back into the title.
+frame. No function waits for the service, and none calls back into the title. The rules a coding agent follows when it
+writes a Live title are in [`agents/live.md`](../agents/live.md).
 
 ## What works today
 
@@ -40,6 +41,16 @@ own gateway from there on.
 - To use a service, set the console's DNS server to that service's in the dashboard's network settings.
 - The service is told the title's ID and version, from the XBE's certificate: `XODK_TITLE_ID` and
   `XODK_TITLE_VERSION` in the Makefile. Which IDs and versions a service takes is the service's matter.
+- The ID is a 32-bit number. Written as two letters and a number, the letters become its upper two bytes as they are
+  typed and the number its lower two: `AB-001` is 0x41420001, and `ab-001` another title. Write the letters as
+  capitals.
+- **The console remembers the service.** A sign-in keeps its tickets on the hard disk, and the ticket for the
+  services is filed under the users, the title's ID, the title's version and the services asked for; it holds the
+  gateway's address. A sign-in that finds that ticket in the first half of its life uses it with that gateway and
+  asks no DNS server. A console whose DNS setting moved to another service therefore keeps signing in to the old
+  one, as long as its gateway answers, until the ticket has aged or the title has another version: a build for
+  another service gets its own `XODK_TITLE_VERSION`. A gateway from a kept ticket that does not answer costs one
+  round of repeats; Live then fetches new tickets, through DNS, and tries once more.
 - Accounts are made by a dashboard that can sign up with the service. XODK reads them and never makes one.
 
 ```make
@@ -119,7 +130,8 @@ wait for `NextEvent`; a title may ignore them and poll.
 | Event | Fields | Means |
 |---|---|---|
 | `SIGNED_IN`, `SIGN_IN_ENDED` | `result` | the sign-in's state changed |
-| `SESSION_REQUEST_DONE`, `SEARCH_DONE` | `result`, `session` | a request to the matchmaking service ended |
+| `SESSION_REQUEST_DONE` | `result`, `session` | a create, update or delete of a session ended |
+| `SEARCH_DONE` | `result` | a search, or a search for one session by its ID, ended |
 | `QUALITY_LOOKUP_DONE` | `lookup` | every host of a lookup is done with |
 | `CONSOLE_CONNECTED`, `CONSOLE_LOST` | `console` | another console's connection, each loss once |
 | `HOSTED_SESSION_ADVERTISED`, `HOSTED_SESSION_LOST` | `session`, `result` | a hosted session after a new sign-in |
@@ -177,6 +189,13 @@ bytes of the data on to friends.
 - `GetNATType()`: `OPEN`, `MODERATE` or `STRICT` once signed in; `UNKNOWN` while not signed in. The sign-in decides
   it before the state becomes `SIGNED_IN`, which adds up to 17 seconds with a service that tests the NAT. `OPEN`
   also when the service gives the console nothing to test with.
+- The type is the service's measurement, made with a second gateway of the service: `STRICT` when that gateway sees
+  the console at another public port than the sign-in's gateway does, `MODERATE` when the port is the same and a
+  test packet from another sender does not reach the console, `OPEN` when it does, when the console has a public
+  address of its own, and when the service has no second gateway or that gateway does not answer. `OPEN` is
+  therefore no proof that other consoles reach this one: at a service without the test, a router that gives each
+  destination a port of its own reads `OPEN`. A title uses the type to explain a connection that failed, not to
+  decide whether to try one.
 - `GetConnectionInfo()`: the public address and port the service sees the console at, and the service's limit on
   what the title sends to other consoles (`upstreamLimitBitsPerSecond`, 0 for none), which the sockets to secure
   addresses are held to ([below](#what-the-sockets-may-do-with-a-secure-address)).
@@ -414,6 +433,12 @@ bool JoinBestHost()
 - **`GetSecureAddress`** sends nothing. The first datagram or connection starts the key exchange (a second or less, 10
   at most) and waits for it; `ConnectToConsole` starts it without sending anything of the title's. `CONSOLE_CONNECTED`
   and `GetConnectStatus` say when it is done.
+- **How long a connect takes:** the exchange's first message goes straight to the other console: to its local address
+  when both consoles are behind one public address, else to its public address and port. It goes out again every
+  second, nine times, and from the first repeat on a request travels with it through the service, which asks the
+  other console to open its NAT towards this one. A path that needs that request completes after one second or
+  several; a title shows the connection as under way until `CONSOLE_CONNECTED` or `CONSOLE_LOST`, and sets no
+  shorter time-out of its own.
 
 ### What the sockets may do with a secure address
 
@@ -729,6 +754,26 @@ has the codes behind it, and `GetDiagnostics()` gives them with the counters:
 | the friends list stays without states, a request never shows | the list is watched (`WatchFriends`); `GetServiceStatus(Service::PRESENCE)` |
 | a friend never sees an invitation | the inviting user's state names the invitation's session (`SetUserState`) before `InviteFriends`; the friend is a confirmed friend, not a request |
 | a leaderboard call answers `SERVICE_NOT_GRANTED` | the sign-in asked for the service (`options.statistics`); the service grants it to the title's ID |
+
+## Testing against a service
+
+- **A test service** on the local network or the internet, with accounts made for testing: friend requests, removals
+  and leaderboard writes change an account for good, and a sign-in writes to the console (the machine's account, the
+  ticket and list files under `E:\CACHE`, the clock when a server says it is off).
+- **Pointing a console at it:** the service's DNS server in the dashboard's network settings. A test build may set
+  the DNS servers itself before the sign-in, from a build option that is empty in a shipped build:
+  `network::Initialize` with `Ipv4Settings::primaryDns` set (`AddressMode::CONSOLE_SETTINGS` keeps the rest), or
+  `network::SetDnsServers` once the network runs ([networking](networking.md)). Give that build a title version of
+  its own ([Which service](#which-service)).
+- **Two consoles on one network** connect over their local addresses, with no NAT between them: that run says
+  nothing about routers. Run the host and the joining console on two networks, in both directions, and once without
+  the quality lookup, so that the key exchange is the first thing the two consoles send each other.
+- **xemu** signs in, watches friends and reads leaderboards against a service the PC reaches, from a disk that holds
+  an account. Two xemus on one PC share the PC's address, so a session between them needs a network that gives each
+  a public address of its own; NAT behaviour, latency, loss and the bandwidth limit under load are a console's to
+  show.
+- **What to keep of a failed run,** from both consoles: the log at `LogLevel::STEPS`, `GetDiagnostics()` at the
+  failure, `GetNATType()` and `GetConnectionInfo()`, and the title's ID and version.
 
 ## Samples
 

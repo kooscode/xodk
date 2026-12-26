@@ -126,6 +126,7 @@ it for Claude Code). Titles started from `hello_world/` include it through `hell
 | `xodk/PERFORMANCE.md` | costs measured on consoles |
 | `xodk/docs/cpp_style.md` | the code style |
 | `xodk/agents/build_a_title.md`, `xodk/agents/ui.md` | rendering, effects, menus and HUDs |
+| `xodk/agents/live.md` | writing an Xbox Live title: sign-in, sessions, friends, leaderboards, testing |
 | `xodk/agents/drive_a_console.md` | console set-up, unattended play-testing, debugging and recovery |
 | `xodk/agents/optimize.md`, `xodk/agents/findings.md` | the optimisation loop and every profiler finding with its fixes |
 | `xodk/agents/measurable_title.md` | repeatable captures |

@@ -126,7 +126,7 @@ XODK_SDK_DOCS := $(patsubst $(XODK)/sdk/%,$(XODK_SDK)/%,$(wildcard $(XODK)/sdk/d
 # XODK's code style (docs/cpp_style.md), which the SDK's code and samples follow and the agent guide asks titles to follow.
 XODK_SDK_STYLE_GUIDE := $(XODK_SDK)/docs/cpp_style.md
 XODK_SDK_AGENT_DOCS := $(XODK_SDK)/AGENTS.md $(XODK_SDK)/agents/optimize.md $(XODK_SDK)/agents/findings.md $(XODK_SDK)/agents/measurable_title.md \
-    $(XODK_SDK)/agents/build_a_title.md $(XODK_SDK)/agents/drive_a_console.md $(XODK_SDK)/agents/ui.md
+    $(XODK_SDK)/agents/build_a_title.md $(XODK_SDK)/agents/drive_a_console.md $(XODK_SDK)/agents/ui.md $(XODK_SDK)/agents/live.md
 XODK_SDK_FILES := \
     $(XODK_SDK)/xodk.mk \
     $(XODK_SDK)/README.md \
@@ -245,6 +245,7 @@ check_agent_guide: sdk
 	$(QUIET)$(XODK_PYTHON) -I $(XODK)/tools/check_agent_guide.py $(XODK)/sdk/agents/build_a_title.md $(XODK_SDK) $(XODK)/tools/xodk/xodk.py
 	$(QUIET)$(XODK_PYTHON) -I $(XODK)/tools/check_agent_guide.py $(XODK)/sdk/agents/drive_a_console.md $(XODK_SDK) $(XODK)/tools/xodk/xodk.py
 	$(QUIET)$(XODK_PYTHON) -I $(XODK)/tools/check_agent_guide.py $(XODK)/sdk/agents/ui.md $(XODK_SDK) $(XODK)/tools/xodk/xodk.py
+	$(QUIET)$(XODK_PYTHON) -I $(XODK)/tools/check_agent_guide.py $(XODK)/sdk/agents/live.md $(XODK_SDK) $(XODK)/tools/xodk/xodk.py
 	$(QUIET)$(XODK_PYTHON) -I $(XODK)/tools/generate_agent_findings.py --check
 
 .PHONY: package
