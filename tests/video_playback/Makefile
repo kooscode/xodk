@@ -1,5 +1,5 @@
 XODK_TITLE := Video playback test
-XODK_TITLE_ID := XO-935
+XODK_TITLE_ID := XO-991
 XODK_SOURCES := main.cpp
 # The decode benchmark and the bit-exactness check reach the decoder through its private headers (src/media/video), and
 # compare it with pl_mpeg's decoder, built here from third_party/pl_mpeg as the C it is (its plm_ names are the title's

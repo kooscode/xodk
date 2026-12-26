@@ -1,5 +1,5 @@
 XODK_TITLE := Video start test
-XODK_TITLE_ID := XO-936
+XODK_TITLE_ID := XO-993
 XODK_SOURCES := main.cpp
 include ../console_test.mk
 
