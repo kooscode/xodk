@@ -519,7 +519,12 @@ title at 720p and 60 fps has about 16 ms of CPU a frame for everything, so 100 d
   | tabs with 20 buttons, switches, sliders, selectors, bars | 5.1 → 2.6 ms | 4.6 → 2.6 ms | 298 → 43 |
   | a full-screen gradient, scanlines and dark sides | 0.7 ms | 2.4 ms | 2 |
 
-  A large panel costs about 1.5 ms of GPU fill (glass over 1 200 x 630 pixels); text about 1 µs of CPU a glyph. The
+  A large panel costs about 1.5 ms of GPU fill (glass over 1 200 x 630 pixels); text about 1 µs of CPU a glyph.
+  Drawing over an OpenGL frame (`ui::OpenOverlay`) has a fixed CPU cost of its own in every frame that draws a widget:
+  a frame with one panel took 0.77 ms of CPU at 720p and 0.30 ms at 480p, against 0.05 ms for the same panel on the
+  canvas's own screen (`ui::Open`), and a frame without a widget 0.1 ms (a 1.6 and a debug kit alike, 2026-12-26). It
+  does not grow with the scene drawn before the widgets (0.76 and 0.77 ms after 4 and 12 full-screen blended quads),
+  and the table's CPU figures include it. The
   built-in fonts magnified up to 2 times (scale-1 text at 720p is 1.5) come from atlases drawn at that scale, one texel
   a pixel through one texture stage rather than the two-stage pixel-art filter: 1 400 glyphs alone went from 2.5 to
   2.1 ms of GPU, as sharp. Three are kept (32-bit, about 0.3 MB at 1.5, growing with the scale's square, so larger
@@ -533,7 +538,10 @@ title at 720p and 60 fps has about 16 ms of CPU a frame for everything, so 100 d
   long text tab 106 (a wrap measured a new string for each character) and XODK Dash's main screen 616 (its title tree
   and console card made again every frame); text passed as views, fits kept, and lists made when they change brought
   the samples to 0 and the Dash to about 96 a second (its console card, remade four times a second), and writing
-  that card and every tab's text into kept strings and stack buffers brought the Dash to 0 on every tab. Keep
+  that card and every tab's text into kept strings and stack buffers brought the Dash's frames to 0 on every tab. What
+  the Dash still allocates is off the frame: a thread of its own reads the console's status again every 5 s (the
+  extension list, the debugger's settings, the drives), 48 `operator new` calls a refresh on a 1.6 and 52 on a debug
+  kit, and none between two refreshes while the tab stays. Keep
   a 3D title's in-game widgets small (hints, a short menu), and open full-screen panels where the scene can afford it.
 - **Stack:** the main thread has 256 KB, every other thread 128 KB (`XODK_THREAD_STACK_SIZE`); ports with large stack
   buffers need more ([`docs/porting.md`](docs/porting.md)). A stack has its whole size from the thread's start, does
