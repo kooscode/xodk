@@ -188,7 +188,7 @@ DequeueStep DequeueReplyReader::ReadHead(DequeueHead *head)
 {
     MessageHeader header;
     if (rest.size() < REPLY_WORDS_OFFSET || !ReadMessageHeader(rest, &header) || header.bodyBytes != rest.size() - MESSAGE_HEADER_BYTES)
-        return DequeueStep::OVERFLOW;
+        return DequeueStep::OVERFLOWED;
     if (static_cast<int32_t>(ReadLittleEndian<uint32_t>(rest, REPLY_CODE_OFFSET)) < 0)
         return DequeueStep::REFUSED;
     head->userId = ReadLittleEndian<uint64_t>(rest, SENDER_OFFSET);
@@ -196,7 +196,7 @@ DequeueStep DequeueReplyReader::ReadHead(DequeueHead *head)
     head->itemCount = ReadLittleEndian<uint16_t>(rest, REPLY_ITEM_COUNT_OFFSET);
     size_t wordCount = ReadLittleEndian<uint32_t>(rest, REPLY_WORD_COUNT_OFFSET);
     if ((rest.size() - REPLY_WORDS_OFFSET) / WORD_BYTES < wordCount)
-        return DequeueStep::OVERFLOW;
+        return DequeueStep::OVERFLOWED;
     head->words = rest.subspan(REPLY_WORDS_OFFSET, wordCount * WORD_BYTES);
     rest = rest.subspan(REPLY_WORDS_OFFSET + wordCount * WORD_BYTES);
     queue = head->queue;
@@ -208,25 +208,25 @@ DequeueStep DequeueReplyReader::ReadItem(QueueItem *item)
 {
     // An invite longer than an invite is was handed out for its first bytes; the reply is refused after it.
     if (refused)
-        return DequeueStep::OVERFLOW;
+        return DequeueStep::OVERFLOWED;
     // The items end exactly where the reply ends.
     if (itemsLeft == 0)
-        return rest.empty() ? DequeueStep::END : DequeueStep::OVERFLOW;
+        return rest.empty() ? DequeueStep::END : DequeueStep::OVERFLOWED;
     if (rest.size() < ITEM_HEAD_BYTES)
-        return DequeueStep::OVERFLOW;
+        return DequeueStep::OVERFLOWED;
     size_t dataBytes = ReadLittleEndian<uint16_t>(rest, ITEM_LENGTH_OFFSET);
     if (rest.size() - ITEM_HEAD_BYTES < dataBytes)
-        return DequeueStep::OVERFLOW;
+        return DequeueStep::OVERFLOWED;
     std::span<const std::byte> data = rest.subspan(ITEM_HEAD_BYTES, dataBytes);
     *item = QueueItem{};
     switch (queue) {
     case QUEUE_NUMBER_REQUESTS:
     case QUEUE_NUMBER_CHANGES: {
         if (data.size() < CHANGE_FIXED_BYTES)
-            return DequeueStep::OVERFLOW;
+            return DequeueStep::OVERFLOWED;
         size_t gamertagBytes = ReadLittleEndian<uint16_t>(data, 0x12);
         if (data.size() != CHANGE_FIXED_BYTES + gamertagBytes)
-            return DequeueStep::OVERFLOW;
+            return DequeueStep::OVERFLOWED;
         item->listVersion = ReadLittleEndian<uint32_t>(data, 0x00);
         item->userId = ReadLittleEndian<uint64_t>(data, 0x04);
         item->operation = ReadLittleEndian<uint16_t>(data, 0x0C);
@@ -237,11 +237,11 @@ DequeueStep DequeueReplyReader::ReadItem(QueueItem *item)
     }
     case QUEUE_NUMBER_PRESENCE: {
         if (data.size() < PRESENCE_FIXED_BYTES)
-            return DequeueStep::OVERFLOW;
+            return DequeueStep::OVERFLOWED;
         size_t firstBytes = ReadLittleEndian<uint16_t>(data, 0x18);
         size_t secondBytes = ReadLittleEndian<uint16_t>(data, 0x1A);
         if (data.size() != PRESENCE_FIXED_BYTES + firstBytes + secondBytes)
-            return DequeueStep::OVERFLOW;
+            return DequeueStep::OVERFLOWED;
         item->userId = ReadLittleEndian<uint64_t>(data, 0x00);
         item->titleId = ReadLittleEndian<uint32_t>(data, 0x08);
         item->stateFlags = ReadLittleEndian<uint32_t>(data, 0x0C);
@@ -257,7 +257,7 @@ DequeueStep DequeueReplyReader::ReadItem(QueueItem *item)
     }
     case QUEUE_NUMBER_INVITES:
         if (data.size() < INVITE_BYTES)
-            return DequeueStep::OVERFLOW;
+            return DequeueStep::OVERFLOWED;
         refused = data.size() > INVITE_BYTES;
         item->userId = ReadLittleEndian<uint64_t>(data, 0x00);
         ReadField(data, 0x08, &item->sessionId);
@@ -266,13 +266,13 @@ DequeueStep DequeueReplyReader::ReadItem(QueueItem *item)
         break;
     case QUEUE_NUMBER_INVITE_ANSWERS:
         if (data.size() != ANSWER_BYTES)
-            return DequeueStep::OVERFLOW;
+            return DequeueStep::OVERFLOWED;
         item->userId = ReadLittleEndian<uint64_t>(data, 0x00);
         item->accepted = ReadLittleEndian<uint16_t>(data, 0x18) != 0;
         break;
     default:
         // A queue whose items have no layout here.
-        return DequeueStep::OVERFLOW;
+        return DequeueStep::OVERFLOWED;
     }
     rest = rest.subspan(ITEM_HEAD_BYTES + dataBytes);
     itemsLeft--;

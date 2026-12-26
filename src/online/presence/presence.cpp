@@ -291,7 +291,7 @@ void Presence::TakeReply()
         step = reader.ReadNext(&record);
     }
     if (failure == 0 && step != ReplyStep::END) {
-        failure = step == ReplyStep::OVERFLOW ? CODE_OVERFLOW : CODE_INTERNAL_ERROR;
+        failure = step == ReplyStep::OVERFLOWED ? CODE_OVERFLOW : CODE_INTERNAL_ERROR;
         reason = Result::REPLY_REFUSED;
     }
     if (failure == logon::CODE_PRESENCE_FLUSH_TICKETS)

@@ -1186,7 +1186,7 @@ std::string ListReply(std::span<const std::byte> reply, std::span<const presence
         presence::ReplyStep step = reader.ReadNext(&record);
         if (step == presence::ReplyStep::END)
             return list + "end";
-        if (step == presence::ReplyStep::OVERFLOW)
+        if (step == presence::ReplyStep::OVERFLOWED)
             return list + "overflow";
         if (step == presence::ReplyStep::MALFORMED)
             return list + "malformed";

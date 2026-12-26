@@ -136,7 +136,7 @@ struct Friend {
 enum class ReplyStep : uint8_t {
     RECORD,     // one more record was read
     END,        // every record the request asked for was read
-    OVERFLOW,   // a length, a count or the record's number is not what the format allows: CODE_OVERFLOW
+    OVERFLOWED, // a length, a count or the record's number is not what the format allows: CODE_OVERFLOW
     MALFORMED,  // a friends list that makes no sense (a status that does not exist, an entry without an id or a
                 // gamertag, entries under a version that stands for no list): CODE_INTERNAL_ERROR
 };

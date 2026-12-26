@@ -149,9 +149,9 @@ struct QueueItem {
 
 enum class DequeueStep : uint8_t {
     ITEM,
-    END,       // every item was read
-    OVERFLOW,  // the reply or an item is not as long as its format requires: CODE_OVERFLOW
-    REFUSED,   // the reply names a failure as its result: CODE_INTERNAL_ERROR
+    END,         // every item was read
+    OVERFLOWED,  // the reply or an item is not as long as its format requires: CODE_OVERFLOW
+    REFUSED,     // the reply names a failure as its result: CODE_INTERNAL_ERROR
 };
 
 // What a dequeue's reply says before its items.
@@ -171,7 +171,7 @@ public:
     [[nodiscard]] DequeueStep ReadHead(DequeueHead *head);
 
     // Then each item; after the last one the reply must have ended. An invite longer than an invite is comes out as
-    // an item, read from its first bytes, and the step after it is OVERFLOW.
+    // an item, read from its first bytes, and the step after it is OVERFLOWED.
     [[nodiscard]] DequeueStep ReadItem(QueueItem *item);
 
 private:

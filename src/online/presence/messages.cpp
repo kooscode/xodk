@@ -73,11 +73,11 @@ ReplyStep MeasureFriendEntries(std::span<const std::byte> entries, size_t count,
     bool sensible = count == 0 || version < FIRST_RESERVED_VERSION;
     for (size_t index = 0; index < count; index++) {
         if (entries.size() - position < FRIEND_GAMERTAG_OFFSET)
-            return ReplyStep::OVERFLOW;
+            return ReplyStep::OVERFLOWED;
         size_t gamertagBytes = ReadLittleEndian<uint16_t>(entries, position + FRIEND_GAMERTAG_BYTES_OFFSET);
         uint8_t status = std::to_integer<uint8_t>(entries[position + FRIEND_STATUS_OFFSET]);
         if (gamertagBytes > MAXIMUM_GAMERTAG_BYTES || entries.size() - position - FRIEND_GAMERTAG_OFFSET < gamertagBytes)
-            return ReplyStep::OVERFLOW;
+            return ReplyStep::OVERFLOWED;
         if (status > static_cast<uint8_t>(FriendStatus::REQUEST_RECEIVED))
             return ReplyStep::MALFORMED;
         bool named = gamertagBytes > 0 && entries[position + FRIEND_GAMERTAG_OFFSET] != std::byte{0};
@@ -169,11 +169,11 @@ ReplyStep AliveReplyReader::ReadNext(AliveReplyRecord *record)
         return ReplyStep::END;
     MessageHeader header;
     if (!ReadMessageHeader(rest, &header) || header.bodyBytes < REPLY_MINIMUM_BODY_BYTES || header.bodyBytes > rest.size() - MESSAGE_HEADER_BYTES)
-        return ReplyStep::OVERFLOW;
+        return ReplyStep::OVERFLOWED;
     std::span<const std::byte> message = rest.first(MESSAGE_HEADER_BYTES + header.bodyBytes);
     auto asked = std::ranges::find(requests, header.requestNumber, &AliveRequestRecord::requestNumber);
     if (asked == requests.end())
-        return ReplyStep::OVERFLOW;
+        return ReplyStep::OVERFLOWED;
 
     *record = AliveReplyRecord{};
     record->requestIndex = static_cast<size_t>(asked - requests.begin());
@@ -187,7 +187,7 @@ ReplyStep AliveReplyReader::ReadNext(AliveReplyRecord *record)
     if (record->hasFriends) {
         record->friendCount = ReadLittleEndian<uint16_t>(message, REPLY_FRIEND_COUNT_OFFSET);
         if (record->friendCount > MAXIMUM_FRIENDS)
-            return ReplyStep::OVERFLOW;
+            return ReplyStep::OVERFLOWED;
         size_t friendBytes = 0;
         ReplyStep measured = MeasureFriendEntries(entries, record->friendCount, record->friendsVersion, &friendBytes);
         if (measured != ReplyStep::RECORD)
@@ -199,7 +199,7 @@ ReplyStep AliveReplyReader::ReadNext(AliveReplyRecord *record)
         record->mutedUserCount = ReadLittleEndian<uint16_t>(message, REPLY_MUTED_USER_COUNT_OFFSET);
         // Only after a mute list must the record end where its entries end.
         if (record->mutedUserCount > MAXIMUM_MUTED_USERS || entries.size() != record->mutedUserCount * MUTED_USER_BYTES)
-            return ReplyStep::OVERFLOW;
+            return ReplyStep::OVERFLOWED;
         record->mutedUserEntries = entries;
     }
     rest = rest.subspan(message.size());
