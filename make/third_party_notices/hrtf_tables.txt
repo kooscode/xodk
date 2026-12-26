@@ -1,0 +1,11 @@
+The HRTF filter tables in libxodk.a (the APU's 3D sound)
+
+Copyright 2022 SONICOM project, Imperial College London
+Copyright 2026 Ryzee119
+
+Source: the SONICOM HRTF data set, https://www.sonicom.eu/tools-and-resources/hrtf-dataset/ (KEMAR, GRAS ear simulator,
+large ears, free-field compensated, minimum phase, 48 kHz).
+Changes: converted to the Xbox audio processor's filters (31 signed 8-bit coefficients and an interaural delay for each
+direction) by Ryzee119's xbox-apu-hrtf, https://github.com/Ryzee119/xbox-apu-hrtf.
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/; its
+text is in LICENSES/CC-BY-4.0.txt.

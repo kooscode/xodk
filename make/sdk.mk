@@ -174,6 +174,7 @@ $(XODK_HOST_TOOLS)/xodk-%: $(XODK)/sdk/bin/xodk-%
 
 # Each third-party component's own licence and copyright notice, as SOURCE=NAME: shipped as LICENSES/third_party/NAME, since
 # their licences ask for the notice to go with the binaries built from them (THIRD_PARTY.md lists what each covers).
+# make/third_party_notices holds the notices of the two whose sources carry theirs in file headers only.
 XODK_THIRD_PARTY_NOTICES := \
     third_party/picolibc/COPYING.picolibc=picolibc.txt \
     build/llvm/source/libcxx/LICENSE.TXT=llvm_runtimes.txt \
@@ -196,7 +197,9 @@ XODK_THIRD_PARTY_NOTICES := \
     third_party/stb/LICENSE=stb.txt \
     third_party/yyjson/LICENSE=yyjson.txt \
     third_party/extract-xiso/LICENSE.TXT=extract-xiso.txt \
-    third_party/vegur/LICENSE.txt=vegur.txt
+    third_party/vegur/LICENSE.txt=vegur.txt \
+    make/third_party_notices/pl_mpeg.txt=pl_mpeg.txt \
+    make/third_party_notices/hrtf_tables.txt=hrtf_tables.txt
 
 # The licences, the data files and the samples are whole folders, kept in step (a sample's own build/ stays out).
 # cxbe (GPL-2.0-or-later) ships its source beside its binary, in source/cxbe.
