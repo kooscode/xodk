@@ -43,10 +43,29 @@ jobs:
         #   files_host           Windows: the save code relies on rename replacing a file, and the test runs Python
         #                        through a POSIX shell
         #   serial_bridge_host   Windows: the test's serial port is a pseudo-terminal, which Windows lacks
+        #   crypto_host, live_host and the online_*_host suites build on Linux only so far (macOS, Windows):
+        #                        their links use GNU ld's --gc-sections and --wrap, which Apple's ld lacks, and on
+        #                        Windows what --gc-sections drops elsewhere (md.c's PSA error mapping) stays undefined;
+        #                        their operator new that counts allocations collides with the address sanitizer's on
+        #                        Windows; crypto_host's platform uses C11 mutexes and getentropy, which macOS and MinGW
+        #                        lack; macOS's <math.h> defines OVERFLOW, an enumerator of src/online/presence
         include:
           - { name: Linux, os: ubuntu-26.04, shell: bash, gdb: gdb-multiarch, known_failing: video_decoder_host }
-          - { name: macOS, os: macos-26, shell: bash, gdb: i386-elf-gdb, known_failing: video_decoder_host pad_host }
-          - { name: Windows, os: windows-2025, shell: cmd, gdb: gdb, known_failing: video_decoder_host files_host serial_bridge_host }
+          - name: macOS
+            os: macos-26
+            shell: bash
+            gdb: i386-elf-gdb
+            known_failing: >-
+              video_decoder_host pad_host crypto_host live_host online_friends_host online_gateway_host online_host
+              online_logon_host online_matchmaking_host online_presence_host online_sessions_host online_statistics_host
+          - name: Windows
+            os: windows-2025
+            shell: cmd
+            gdb: gdb
+            known_failing: >-
+              video_decoder_host files_host serial_bridge_host crypto_host live_host online_friends_host
+              online_gateway_host online_host online_logon_host online_matchmaking_host online_presence_host
+              online_sessions_host online_statistics_host
     defaults:
       run:
         shell: ${{ matrix.shell }}
