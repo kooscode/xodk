@@ -102,8 +102,8 @@ The layout is in `README.md` ("Building the SDK from source"). The style behind 
   `XODK_PUBLIC_HEADERS` with the path they ship at (`src/graphics/gpu/gpu.hpp:xodk/graphics/gpu.hpp`); the SDK's umbrella headers are in
   `sdk/include/`. Headers with standard names sit in an `include/` folder of their own code at their standard paths (`src/runtime/win32/include/windows.h`,
   `src/runtime/c/include/threads.h`, `src/engines/opengl/include/GLES/gl.h`).
-- **Private headers** sit in the folder of the code they declare (`src/audio/apu/voices.h`) and are included by that path from `src/` with quotes (`#include
-  "audio/apu/voices.h"`, `src` is on the SDK's own include path); public ones with angle brackets (`#include <xodk/audio/voice.hpp>`). The two spellings show
+- **Private headers** sit in the folder of the code they declare (`src/audio/apu/driver.h`) and are included by that path from `src/` with quotes (`#include
+  "audio/apu/driver.h"`, `src` is on the SDK's own include path); public ones with angle brackets (`#include <xodk/audio/apu.hpp>`). The two spellings show
   at a glance which is which, and keep private headers out of public ones. Each folder has one header with its name for what other folders use; what only some files
   share has a header named for it. There is no `common/` or `misc/` folder.
 - Test and debug code is kept out of a title by the build, not by comments: debug-only code under `#if XODK_DEBUG`, tests in `tests/`.
