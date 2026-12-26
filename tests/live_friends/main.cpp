@@ -36,6 +36,7 @@
 #include <cinttypes>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <optional>
@@ -44,6 +45,7 @@
 #include <thread>
 #include <vector>
 #include <xodk.hpp>
+#include <xodk/console/kernel.h>
 
 #include "test_status.hpp"
 
@@ -432,6 +434,48 @@ void ReadLeaderboard(live::UserId firstUser, live::UserId secondUser)
 
 // --- The first console
 
+// The console's free memory in KB, as the kernel counts its free pages.
+unsigned GetFreeKilobytes()
+{
+    MM_STATISTICS statistics{};
+    statistics.Length = sizeof(statistics);
+    MmQueryStatistics(&statistics);
+    return static_cast<unsigned>(statistics.AvailablePages * 4);
+}
+
+// The blocks TakeMemory keeps, the newest first.
+void *volatile keptBlocks = nullptr;
+
+// With LIVE_FRIENDS_FREE_KB set, allocates the console's memory down to that much and keeps it: blocks of 256 KB,
+// then of 4 KB, each written to so that it is the title's for good. The list is fetched first, so that the run starts
+// as every run does.
+void TakeMemory()
+{
+    constexpr unsigned WANTED_FREE_KB = LIVE_FRIENDS_FREE_KB;
+    if (WANTED_FREE_KB == 0)
+        return;
+    RunFrames(std::chrono::seconds(6));
+    unsigned before = GetFreeKilobytes();
+    std::printf("live_friends: low memory: %u KB free, taking all but %u\n", before, WANTED_FREE_KB);
+    size_t taken = 0;
+    for (size_t blockBytes : {size_t{256} * 1024, size_t{4} * 1024}) {
+        while (GetFreeKilobytes() > WANTED_FREE_KB + blockBytes / 1024) {
+            void *block = std::malloc(blockBytes);
+            if (block == nullptr)
+                break;
+            std::memset(block, 0x5A, blockBytes);
+            // Each block holds the one before it: a block nothing refers to is one the compiler need not allocate.
+            *static_cast<void **>(block) = keptBlocks;
+            keptBlocks = block;
+            taken += blockBytes;
+        }
+        std::printf("live_friends: low memory: %u KB taken in blocks of %u bytes, %u KB free\n", static_cast<unsigned>(taken / 1024),
+                    static_cast<unsigned>(blockBytes), GetFreeKilobytes());
+    }
+    Info("low memory: %u KB were free, %u KB taken and kept, %u KB free now (%u KB wanted)", before, static_cast<unsigned>(taken / 1024),
+         GetFreeKilobytes(), WANTED_FREE_KB);
+}
+
 // Hosts a session and names it in the user's state. False when the service made none.
 bool HostSession(live::Session *session)
 {
@@ -503,6 +547,7 @@ void RunRole(live::UserId user)
     status::Begin("the first user's list");
     live::Result watching = live::WatchFriends(PORT);
     Check(watching == live::Result::SUCCESS, "the first user's list is watched", "%s", live::DescribeResult(watching));
+    TakeMemory();
     // What the runner hands the second console.
     Info("pair: first user %016" PRIX64, user);
     Info("pair: first gamertag %s", live::GetUser(PORT).gamertag.data());
@@ -574,6 +619,14 @@ void RunRole(live::UserId user)
                     return entry != nullptr && entry->inviteAccepted;
                 });
                 Check(accepted2, "the friend's acceptance shows in the list", "%s", DescribeFriend(FindFriend(friendId)).c_str());
+                // The friend then names the session in its state: seen in the user's own session, a friend has no
+                // invitation marks, the acceptance included.
+                live::SessionId ownSession = session.id;
+                bool joined = WaitForFriend(friendId, PAIR_WAIT, [ownSession](const live::Friend *entry) {
+                    return entry != nullptr && entry->session == ownSession && !entry->inviteSent && !entry->inviteAccepted && !entry->inviteRejected;
+                });
+                Check(joined, "the friend who joined is seen in the user's session, which ends the invitation's marks", "%s",
+                      DescribeFriend(FindFriend(friendId)).c_str());
             }
         }
     }
@@ -811,6 +864,15 @@ void RunRole(live::UserId user)
             Check(isFound && live::GetSearchResult(0, &result) && result.session == invitedSession, "the invitation's session is found at the service",
                   "%s, then \"%s\", %u results", live::DescribeResult(finding), live::DescribeResult(found.result),
                   static_cast<unsigned>(live::GetSearchResultCount()));
+            // The first console sees the acceptance, then the second user in its session.
+            RunFrames(std::chrono::seconds(8));
+            live::UserState joined;
+            joined.playing = true;
+            joined.joinable = true;
+            joined.session = invitedSession;
+            joined.data = std::as_bytes(std::span(SECOND_STATE_DATA));
+            live::Result named = live::SetUserState(PORT, joined);
+            Check(named == live::Result::SUCCESS, "the second user names the session it joined in its state", "%s", live::DescribeResult(named));
         }
     }
 
@@ -830,6 +892,82 @@ void RunRole(live::UserId user)
 }
 
 #endif
+
+// In place of the checks (LIVE_FRIENDS_WATCH_SECONDS): the title stays signed in and writes what it sees every 10
+// seconds, and what its own calls give every 30. The first user invites the friend 30 seconds in; the second
+// declines that invitation at 130 seconds, removes the friend at 160 and asks again at 190, so that a run in which
+// the service stops in between shows what crosses the stop. The events are written as they come (StepFrame).
+void WatchSignIn(live::UserId user)
+{
+    static std::array<std::byte, 4096> findReply;
+    live::Result watching = live::WatchFriends(PORT);
+    Info("watch: the list is watched: %s", live::DescribeResult(watching));
+#if defined(LIVE_FRIENDS_ROLE_FIRST)
+    live::Session session{};
+    bool hosting = HostSession(&session);
+    Info("pair: first user %016" PRIX64, user);
+    Info("pair: first gamertag %s", live::GetUser(PORT).gamertag.data());
+    Info("pair: first ready");
+#else
+    static_cast<void>(user);
+#endif
+    live::UserId friendId = 0;
+    auto start = std::chrono::steady_clock::now();
+    for (int tick = 1; std::chrono::steady_clock::now() - start < std::chrono::seconds(LIVE_FRIENDS_WATCH_SECONDS); tick++) {
+        RunFrames(std::chrono::seconds(10));
+        long long elapsed = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count();
+        live::Diagnostics diagnostics = live::GetDiagnostics();
+        size_t count = live::GetFriends(PORT, friends);
+        Info("watch: %lld s: %s, sign-in result \"%s\", presence \"%s\", matchmaking \"%s\", statistics \"%s\", %u pulse replies, %u datagrams to "
+             "the gateway, service code 0x%08X; friend: %s",
+             elapsed, DescribeState(live::GetSignInState()), live::DescribeResult(live::GetSignInResult()),
+             live::DescribeResult(live::GetServiceStatus(live::Service::PRESENCE)), live::DescribeResult(live::GetServiceStatus(live::Service::MATCHMAKING)),
+             live::DescribeResult(live::GetServiceStatus(live::Service::STATISTICS)), static_cast<unsigned>(diagnostics.pulseRepliesReceived),
+             static_cast<unsigned>(diagnostics.gatewayDatagramsSent), static_cast<unsigned>(diagnostics.serviceCode),
+             count > 0 ? DescribeFriend(&friends[0]).c_str() : "none");
+        if (count > 0 && friendId == 0)
+            friendId = friends[0].id;
+#if defined(LIVE_FRIENDS_ROLE_FIRST)
+        // 30 seconds in, an invitation to the friend, which the friend answers later.
+        if (tick == 3 && friendId != 0)
+            Info("watch: %lld s: the friend is invited: %s", elapsed, live::DescribeResult(live::InviteFriends(PORT, session.id, std::span(&friendId, 1))));
+#else
+        // The friend's invitation is declined 130 seconds in, the friend removed at 160 and asked again at 190.
+        if (tick == 13 && friendId != 0)
+            Info("watch: %lld s: the invitation is declined: %s", elapsed,
+                 live::DescribeResult(live::AnswerInvite(PORT, friendId, live::InviteAnswer::DECLINE)));
+        if (tick == 16 && friendId != 0)
+            Info("watch: %lld s: the friend is removed: %s", elapsed, live::DescribeResult(live::RemoveFriend(PORT, friendId)));
+        if (tick == 19 && friendId != 0)
+            Info("watch: %lld s: the friend is asked again: %s", elapsed, live::DescribeResult(live::RequestFriend(PORT, friendId)));
+#endif
+        if (tick % 3 != 0)
+            continue;
+#if defined(LIVE_FRIENDS_ROLE_FIRST)
+        // A new state every 30 seconds: its data counts up, which the friend's entry on the other console shows.
+        char data[8];
+        int length = std::snprintf(data, sizeof(data), "t%d", tick);
+        live::UserState state;
+        state.playing = true;
+        state.joinable = hosting;
+        state.session = session.id;
+        state.data = std::as_bytes(std::span(data, static_cast<size_t>(length)));
+        Info("watch: %lld s: the state's data becomes \"%s\": %s", elapsed, data, live::DescribeResult(live::SetUserState(PORT, state)));
+#else
+        // The friend's session, looked up at the service every 30 seconds.
+        if (count == 0 || friends[0].session == live::SessionId{}) {
+            Info("watch: %lld s: the friend's entry names no session to look up", elapsed);
+            continue;
+        }
+        live::Result finding = live::StartFindSession(friends[0].session, findReply);
+        live::Event found{};
+        bool came = finding == live::Result::SUCCESS && WaitForEvent(live::EventKind::SEARCH_DONE, REQUEST_LIMIT, &found);
+        Info("watch: %lld s: the friend's session is looked up: %s, then %s \"%s\", %u results", elapsed, live::DescribeResult(finding),
+             came ? "the event came with" : "no event; the request's result is", live::DescribeResult(live::GetSearchRequestResult()),
+             static_cast<unsigned>(live::GetSearchResultCount()));
+#endif
+    }
+}
 
 // The users' lists as files on the hard disk, in the sizes every title's client of the service keeps them in: the
 // friends list, which the sign-in fetched and the watching changed, and on the first console the mute list, which a
@@ -865,14 +1003,28 @@ void TestFriends()
     if (!SignIn(stored[0].id))
         return;
     events.clear();
-    RunRole(stored[0].id);
+    if (LIVE_FRIENDS_WATCH_SECONDS > 0)
+        WatchSignIn(stored[0].id);
+    else
+        RunRole(stored[0].id);
 
+#if defined(LIVE_FRIENDS_ROLE_FIRST)
+    if (LIVE_FRIENDS_FREE_KB != 0)
+        Info("low memory: %u KB free at the end of the run", GetFreeKilobytes());
+#endif
+    live::Diagnostics diagnostics = live::GetDiagnostics();
+    Info("the network's thread has used %u bytes of its stack of %u", static_cast<unsigned>(diagnostics.networkStackUsedBytes),
+         static_cast<unsigned>(diagnostics.networkStackBytes));
+    // Every thread's stack, the console's memory and the heap, as the run leaves them.
+    xodk::debug::output::PrintState();
     status::Begin("the end");
     live::SignOut();
     RunFrames(std::chrono::milliseconds(500));
     live::Shutdown();
     Check(live::Update() == live::SignInState::SIGNED_OUT, "after the shutdown Live is signed out", "%s", DescribeState(live::GetSignInState()));
-    CheckListFiles();
+    // A watch changes no list, so it leaves no file to check.
+    if (LIVE_FRIENDS_WATCH_SECONDS == 0)
+        CheckListFiles();
 }
 
 }  // namespace

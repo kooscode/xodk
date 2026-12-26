@@ -365,7 +365,11 @@ bool ReserveSharedTransmit(size_t count)
     assert(count > 0 && count <= MAX_BUFFERS_PER_PACKET);
     if (!running)
         return false;
-    KeWaitForSingleObject(&framesFree, Executive, KernelMode, FALSE, nullptr);
+    // A debugger that completes no frame any more leaves none free: the sender gives up after the wait.
+    LARGE_INTEGER limit;
+    limit.QuadPart = -static_cast<LONGLONG>(TRANSMIT_WAIT_MILLISECONDS) * 10000;
+    if (KeWaitForSingleObject(&framesFree, Executive, KernelMode, FALSE, &limit) == STATUS_TIMEOUT)
+        return false;
     return running;
 }
 

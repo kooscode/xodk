@@ -3,7 +3,10 @@
 # SPDX-FileCopyrightText: 2026 XODK contributors
 """A network on this PC in which two xemus are two consoles behind a NAT each, for run_pair.py: the service sees each
 console at a public address of its own, and a datagram one console sends to the other's public address and port
-reaches that console, as between two routers that keep one mapping for every sender.
+reaches that console, as between two routers that keep one mapping for every sender. With restricted=True each
+router passes a datagram from the other console only once its own console has sent to that console, so the first
+datagram one console sends the other is lost and the two meet through the service's request to open a NAT. With
+blocked=True nothing passes between the two consoles at all: each reaches the service alone.
 
 Two xemus with user-mode networking reach this PC but not each other, and a service in Docker sees both at one
 address, so it takes them for two consoles behind one NAT. Here the service's container sits on two Docker networks.
@@ -50,13 +53,16 @@ class RelayConsole:
         self.service = service    # the service's gateway port on this console's network
         self.senders = {}         # socket -> the other console's address, and back
         self.sockets = {}
+        self.sent_to = set()      # the numbers of the consoles it has sent a datagram to
 
 
 class Relay:
     """The gateway port as the consoles see it, and a NAT for each of the two consoles."""
 
-    def __init__(self, subnets, log_path):
+    def __init__(self, subnets, log_path, restricted=False, blocked=False):
         self.subnets = subnets
+        self.restricted = restricted
+        self.blocked = blocked
         self.log = open(log_path, "w")
         self.listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.listener.bind((f"{subnets[0]}.1", GATEWAY_PORT))
@@ -108,7 +114,17 @@ class Relay:
                 self.listener.sendto(data, console.flow)
                 self.note(f"the service to console {console.number}: {len(data)} bytes, {kind}")
             elif ready is console.public:
-                # From another console: handed on from a port of its own, so that the answer finds its way back.
+                # From another console. A restricted router passes it only when its console has sent to that one.
+                if self.blocked:
+                    self.note(f"{source} to console {console.number}: {len(data)} bytes, {kind}: dropped, nothing passes between the consoles")
+                    continue
+                other = next((candidate for candidate in self.consoles if candidate.flow == source), None)
+                if other is not None:
+                    other.sent_to.add(console.number)
+                if self.restricted and (other is None or other.number not in console.sent_to):
+                    self.note(f"{source} to console {console.number}: {len(data)} bytes, {kind}: dropped, the console has not sent there")
+                    continue
+                # Handed on from a port of its own, so that the answer finds its way back.
                 sender = console.sockets.get(source)
                 if sender is None:
                     sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -119,6 +135,9 @@ class Relay:
                 sender.sendto(data, console.flow)
                 self.note(f"{source} to console {console.number}: {len(data)} bytes, {kind}")
             elif ready in console.senders and source == console.flow:
+                other = next((candidate for candidate in self.consoles if candidate.flow == console.senders[ready]), None)
+                if other is not None:
+                    console.sent_to.add(other.number)
                 console.public.sendto(data, console.senders[ready])
                 self.note(f"console {console.number} to {console.senders[ready]}: {len(data)} bytes, {kind}")
 
@@ -132,7 +151,9 @@ class Relay:
 class PairNetwork:
     """The two Docker networks, the service's container on both and the relay."""
 
-    def __init__(self, image, volume, settings, log_path, name="xodk-online-pair"):
+    def __init__(self, image, volume, settings, log_path, name="xodk-online-pair", restricted=False, blocked=False):
+        self.restricted = restricted
+        self.blocked = blocked
         self.image = image
         self.volume = volume
         self.settings = settings
@@ -156,7 +177,7 @@ class PairNetwork:
             command += ["-e", setting]
         run_docker(command + [self.image])
         run_docker(["network", "connect", "--ip", f"{self.subnets[1]}.2", self.networks[1], self.name])
-        self.relay = Relay(self.subnets, self.log_path)
+        self.relay = Relay(self.subnets, self.log_path, self.restricted, self.blocked)
         self.relay.thread.start()
         time.sleep(settle)
 

@@ -272,25 +272,35 @@ void PrintKeyExchanges(const char *when)
     live::Diagnostics diagnostics = live::GetDiagnostics();
     Info("%s: %u key-exchange messages arrived, %u dropped, the last one \"%s\"", when, static_cast<unsigned>(diagnostics.keyExchangesReceived),
          static_cast<unsigned>(diagnostics.keyExchangesDropped), live::DescribeKeyExchangeOutcome(diagnostics.lastKeyExchange));
+    Info("%s: the network's thread has used %u bytes of its stack of %u", when, static_cast<unsigned>(diagnostics.networkStackUsedBytes),
+         static_cast<unsigned>(diagnostics.networkStackBytes));
 }
 
-// The key-exchange messages a console has seen when the run ends. Beside the one exchange between the two consoles,
-// the guest's two consoles that do not exist (CheckSilentConsole) leave messages behind: their addresses are the
-// host's with another port and identification, so the guest's messages for them reach the host where the two share a
-// public address, and where a service passes the guest's requests to open a NAT on to the host or hands them back to
-// the guest, the console that answers such a request gets the message at once. Each of them names an address that is
-// not the receiver's and is dropped for it. For each of the two the guest sends its message 10 times in 10 seconds
-// and again for each answer to its 9 requests, of which each may get two: 56 at most, and 10 more for an exchange
-// between the two consoles that had to repeat.
+// The key-exchange messages a console has seen when the run ends: the one exchange between the two consoles, which
+// may have repeated its message up to 9 times, and what the guest's two consoles that do not exist leave behind
+// (CheckSilentConsole). Their addresses are the host's with another port, Ethernet address and identification:
+//   - Where the two consoles have different public addresses, the guest's messages go to a port nothing answers at,
+//     and the service drops the guest's requests to open a NAT, which name an identification no console has: no
+//     console sees any of them.
+//   - Where the two share a public address, the guest sends to the address's local part, which is the host's: the
+//     host sees the guest's message for each of the two 10 times in 10 seconds, 20 in all, and drops each for naming
+//     an address that is not its own. No request to open a NAT is sent, so no answer adds to them.
+// The guest sees none in either case.
 void CheckKeyExchangesAtEnd(const char *when)
 {
-    constexpr uint32_t MOST_MESSAGES = 66;
+    constexpr uint32_t MOST_OWN_MESSAGES = 10;
+#if defined(LIVE_SESSIONS_ROLE_HOST)
+    constexpr uint32_t MOST_MESSAGES = MOST_OWN_MESSAGES + 20;
+    constexpr bool MAY_NAME_ANOTHER_ADDRESS = true;
+#else
+    constexpr uint32_t MOST_MESSAGES = MOST_OWN_MESSAGES;
+    constexpr bool MAY_NAME_ANOTHER_ADDRESS = false;
+#endif
     PrintKeyExchanges(when);
     live::Diagnostics diagnostics = live::GetDiagnostics();
-    bool isExpected = diagnostics.lastKeyExchange == live::KeyExchangeOutcome::ACCEPTED ||
-                      diagnostics.lastKeyExchange == live::KeyExchangeOutcome::OWN_ADDRESS_DIFFERS;
+    bool isExpected = diagnostics.lastKeyExchange != live::KeyExchangeOutcome::OWN_ADDRESS_DIFFERS || MAY_NAME_ANOTHER_ADDRESS;
     Check(diagnostics.keyExchangesReceived >= 1 && diagnostics.keyExchangesReceived <= MOST_MESSAGES && isExpected,
-          "the key-exchange messages that arrived are the two consoles' exchange and those for the consoles that do not exist",
+          "the key-exchange messages that arrived are the two consoles' exchange and, at the host, those for the consoles that do not exist",
           "%u messages, at most %u; the last \"%s\"", static_cast<unsigned>(diagnostics.keyExchangesReceived), static_cast<unsigned>(MOST_MESSAGES),
           live::DescribeKeyExchangeOutcome(diagnostics.lastKeyExchange));
 }
@@ -612,6 +622,7 @@ void RunRole(live::UserId user)
     Check(server.connectionsClosed + server.connectionsReset == GUEST_CONNECTIONS, "every connection ended", "%d closed by the guest, %d reset",
           server.connectionsClosed, server.connectionsReset);
     CheckKeyExchangesAtEnd("the host at its end");
+    xodk::debug::output::PrintState();
 }
 
 #else
@@ -828,6 +839,14 @@ bool FindSession(live::SearchResult *found, live::ConsoleAddress *hostAddress)
     bool same = searched && live::GetSearchResultCount() == 1 && live::GetSearchResult(0, &byId) && byId.session == found->session &&
                 byId.key.bytes == found->key.bytes;
     Check(same, "a search by the session's id finds it alone, with the same key", "%u results", static_cast<unsigned>(live::GetSearchResultCount()));
+    // An id of the same kind that no session has.
+    live::SessionId unknown = found->session;
+    for (size_t place = 1; place < unknown.bytes.size(); place++)
+        unknown.bytes[place] = static_cast<uint8_t>(~unknown.bytes[place]);
+    bool asked = RunSearch("the find by an unknown id", live::StartFindSession(unknown, std::span(reply).first(live::MIN_SEARCH_REPLY_BYTES)));
+    Check(asked && live::GetSearchResultCount() == 0, "a search by an id no session has succeeds and finds nothing", "%s, service code 0x%08X, %u results",
+          live::DescribeResult(live::GetSearchRequestResult()), static_cast<unsigned>(live::GetServiceCode()),
+          static_cast<unsigned>(live::GetSearchResultCount()));
 
     *hostAddress = found->host;
     Info("the host's console address in the search's result %s", FormatHex(found->host.bytes).c_str());
@@ -1442,7 +1461,11 @@ void RunRole(live::UserId user)
     live::ConsoleAddress hostAddress{};
     if (!FindSession(&found, &hostAddress))
         return;
+#if defined(LIVE_SESSIONS_NO_LOOKUP)
+    Info("no quality lookup in this build: the key exchange is the first thing the consoles send each other");
+#else
     MeasureHost(found, hostAddress);
+#endif
 
     status::Begin("the host's secure address");
     live::Result registered = live::RegisterSessionKey(found.session, found.key);
@@ -1481,6 +1504,7 @@ void RunRole(live::UserId user)
     live::Result unregistered = live::UnregisterSessionKey(found.session);
     Check(unregistered == live::Result::SUCCESS, "the guest unregisters the session's key", "%s", live::DescribeResult(unregistered));
     CheckKeyExchangesAtEnd("the guest at its end");
+    xodk::debug::output::PrintState();
 }
 
 #endif

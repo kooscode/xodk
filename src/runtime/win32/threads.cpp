@@ -15,6 +15,7 @@
 #include <cerrno>
 #include <cstring>
 #include "runtime/kernel/kernel.h"
+#include "runtime/threads/stacks.h"
 #include <process.h>
 #include <windows.h>
 
@@ -38,6 +39,8 @@ DWORD TlsTemplateBytes()
 // its start routine runs and the thread ends with the routine's result.
 VOID NTAPI StartThread(PKSTART_ROUTINE startRoutine, PVOID startContext)
 {
+    // Before anything else uses the stack: its unused part is filled for the stack diagnostics.
+    xodk::runtime::threads::AddCurrentThread();
     auto *block = static_cast<DWORD *>(KeGetCurrentThread()->TlsData);
     assert(block != nullptr);
     DWORD *data = block + 1;
@@ -96,6 +99,7 @@ extern "C" HANDLE CreateThread(LPSECURITY_ATTRIBUTES, SIZE_T stackSize, LPTHREAD
 extern "C" VOID ExitThread(DWORD exitCode)
 {
     UnregisterFiberStorageThread();
+    xodk::runtime::threads::RemoveCurrentThread();
     PsTerminateSystemThread(exitCode);
 }
 

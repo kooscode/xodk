@@ -47,6 +47,15 @@ struct LockTimes {
 [[nodiscard]] LockTimes GetLockTimes();
 void ResetLockTimes();
 
+// The network thread's stack: the most of it that was ever used, by whatever ran on the thread, and its size, in
+// bytes; 0 for both where there is no such thread. Called without the lock or with it.
+struct NetworkThreadStack {
+    size_t deepestBytes;
+    size_t stackBytes;
+};
+
+[[nodiscard]] NetworkThreadStack GetNetworkThreadStack();
+
 // Puts the consoles' sessions on the network stack opened by OpenServices: the stack's interface for secure addresses,
 // through which a title's sockets reach the associations, and on a console the network's thread as the place where
 // the sign-in's and the sessions' datagrams are handled as they arrive. The three outlive the stack. SUCCESS,

@@ -288,6 +288,8 @@ typedef struct xodk_live_diagnostics {
     uint8_t last_key_exchange;  // an xodk_live_key_exchange_outcome
     uint32_t longest_lock_hold_microseconds;     // the longest a Live call has held the network's lock
     uint32_t longest_network_wait_microseconds;  // the longest the network's thread has waited for that lock
+    uint32_t network_stack_used_bytes;           // the most of its stack the network's thread has used
+    uint32_t network_stack_bytes;                // that stack's size
 } xodk_live_diagnostics;
 
 void xodk_live_get_diagnostics(xodk_live_diagnostics *diagnostics);

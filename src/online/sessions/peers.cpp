@@ -373,6 +373,8 @@ void Peers::StartExchange(Association *association)
     association->state = State::INITIATOR_SENT;
     association->repeatsLeft = PEER_REPEAT_COUNT;
     association->nextRepeat = currentTime + REPEAT_PERIOD;
+    // The time without a valid packet counts from the exchange's start: the answer to the exchange is no packet.
+    association->lastReceived = currentTime;
     SendInitiatorMessage(association);
 }
 
@@ -652,7 +654,6 @@ ExchangeOutcome Peers::HandleResponderMessage(ExchangeMessage *message, const lo
             association->nextSequenceNumber = 1;
         }
         association->state = State::ESTABLISHED_SILENT;
-        association->lastReceived = currentTime;
     }
     association->endpoint = from;
     association->hasEndpoint = true;

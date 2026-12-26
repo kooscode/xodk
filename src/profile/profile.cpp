@@ -21,6 +21,7 @@
 #include <xodk/graphics/gpu.hpp>
 #include <xodk/graphics/video.hpp>
 #include <xodk/runtime/memory.hpp>
+#include <xodk/runtime/threads.hpp>
 
 #include "profile/memory_buckets.hpp"
 #include "runtime/c/heap_statistics.hpp"
@@ -1046,6 +1047,8 @@ void NameThread(const char *name)
 {
     if (name == nullptr)
         return;
+    // The stack diagnostics show the same name.
+    runtime::threads::NameCurrentThread(name);
     uint32_t thread = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(KeGetCurrentThread()));
     constexpr size_t NAME_BYTES = sizeof(::xodk_profile_threads.entries[0].name) - 1;
     size_t length = std::strlen(name);

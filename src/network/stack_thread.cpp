@@ -8,6 +8,7 @@
 #include "network/stack_thread.h"
 
 #include <algorithm>
+#include "runtime/threads/stacks.h"
 #include <atomic>
 #include <cstring>
 #include <lwip/ip.h>
@@ -444,8 +445,14 @@ StackThreadUse GetStackThreadUse()
 {
     StackThreadUse use{deepestStackBytes.load(std::memory_order_relaxed), 0};
     auto *thread = static_cast<PKTHREAD>(xodk_lwip_get_stack_thread());
-    if (thread != nullptr)
-        use.stackBytes = static_cast<size_t>(static_cast<char *>(thread->StackBase) - static_cast<char *>(thread->StackLimit));
+    if (thread == nullptr)
+        return use;
+    use.stackBytes = static_cast<size_t>(static_cast<char *>(thread->StackBase) - static_cast<char *>(thread->StackLimit));
+    // The thread's deepest use as the stack diagnostics read it from the filling of its stack (runtime/threads/stacks.h).
+    runtime::threads::StackUse measured{};
+    auto threadId = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(reinterpret_cast<PETHREAD>(thread)->UniqueThread));
+    if (runtime::threads::GetStackUseOfThread(threadId, &measured))
+        use.deepestBytes = std::max(use.deepestBytes, measured.usedBytes);
     return use;
 }
 

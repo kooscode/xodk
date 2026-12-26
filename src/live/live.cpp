@@ -1019,6 +1019,9 @@ Diagnostics GetDiagnostics()
     LockTimes lockTimes = GetLockTimes();
     diagnostics.longestLockHoldMicroseconds = static_cast<uint32_t>(lockTimes.longestHold.count());
     diagnostics.longestNetworkWaitMicroseconds = static_cast<uint32_t>(lockTimes.longestNetworkWait.count());
+    NetworkThreadStack stack = GetNetworkThreadStack();
+    diagnostics.networkStackUsedBytes = static_cast<uint32_t>(stack.deepestBytes);
+    diagnostics.networkStackBytes = static_cast<uint32_t>(stack.stackBytes);
     ServiceLock lock;
     bool hasEnded = signInState == SignInState::FAILED;
     diagnostics.ticketDatagramsSent = signIn->logon.GetKerberosDatagramCount();

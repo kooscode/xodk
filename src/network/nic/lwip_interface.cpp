@@ -53,8 +53,13 @@ void FreeReceivedPbuf(struct pbuf *pbuf)
 // The NIC's receive callback (DPC level): the frame goes to lwIP's input as a custom pbuf over the buffer.
 void Received(void *buffer, uint16_t length)
 {
+    // lwIP's pools come from the kernel's pool (MEMP_MEM_MALLOC), which can be empty: the frame is then dropped, as a
+    // frame is on a full network. Nothing here may end the title: this runs in the card's DPC.
     auto *received = static_cast<ReceivedPbuf *>(LWIP_MEMPOOL_ALLOC(RECEIVED_PBUFS));
-    LWIP_ASSERT("the received pbuf pool is full", received != nullptr);
+    if (received == nullptr) {
+        ReleaseReceiveBuffer(buffer);
+        return;
+    }
     received->pbuf.custom_free_function = FreeReceivedPbuf;
     received->buffer = buffer;
     struct pbuf *pbuf = pbuf_alloced_custom(PBUF_RAW, length + ETH_PAD_SIZE, PBUF_REF, &received->pbuf,
@@ -109,8 +114,10 @@ err_t Send(struct netif *, struct pbuf *packet)
     // The last buffer frees the chain once the NIC is done with all of it.
     buffers[count - 1].callback = FreeSentPbuf;
     buffers[count - 1].context = packet;
+    // No room in the card's transmit queue within the driver's wait (or the card is stopped): the packet is not
+    // sent, and a datagram socket's send fails with ENOBUFS.
     if (!ReserveTransmitBuffers(count))
-        return ERR_MEM;
+        return ERR_BUF;
 #if ETH_PAD_SIZE
     pbuf_add_header(packet, ETH_PAD_SIZE);
 #endif

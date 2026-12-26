@@ -32,4 +32,10 @@ ifeq ($(LIVE_SESSIONS_HOST_FILE),yes)
 XODK_CXXFLAGS_EXTRA += -DLIVE_SESSIONS_HOST_FILE=1
 endif
 
+# yes: the guest connects to the host without measuring the connection first, so that the key exchange is the first
+# thing the two consoles send each other (behind restricted routers it then has to open the NAT by itself).
+ifeq ($(LIVE_SESSIONS_NO_LOOKUP),yes)
+XODK_CXXFLAGS_EXTRA += -DLIVE_SESSIONS_NO_LOOKUP=1
+endif
+
 include ../console_test.mk

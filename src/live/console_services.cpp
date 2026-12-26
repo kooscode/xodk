@@ -108,6 +108,12 @@ LockTimes GetLockTimes()
     return {longestServicesLockHold, network::GetLongestStackThreadWait()};
 }
 
+NetworkThreadStack GetNetworkThreadStack()
+{
+    network::StackThreadUse use = network::GetStackThreadUse();
+    return {use.deepestBytes, use.stackBytes};
+}
+
 void ResetLockTimes()
 {
     longestServicesLockHold = std::chrono::microseconds{0};

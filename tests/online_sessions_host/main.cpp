@@ -1010,6 +1010,79 @@ void TestResponderRepeats()
                                                                                host.sentSizes.size() == 10 && host.recorder.packets.empty());
 }
 
+// Where an association takes packets from and sends to: a packet is taken from any source once the association is
+// established, found by its receiver number alone; what the console sends goes on to the source of the first valid
+// packet, which no later packet moves. A repeated initiator message from another source, while the console still
+// answers, moves the address its answer goes to.
+void TestPacketSources()
+{
+    Pair pair;
+    Party &host = pair.host;
+    sessions::SecureAddress hostHandle{};
+    Check("the guest has the host's secure address", pair.Join(&hostHandle));
+    pair.AddThird();
+    SimulatedConsole &third = *pair.third;
+    logon::Endpoint first = third.publicEndpoint;
+    logon::Endpoint second = first;
+    second.port = static_cast<uint16_t>(first.port + 7);
+    logon::Endpoint other = first;
+    other.port = static_cast<uint16_t>(first.port + 9);
+
+    // The initiator's message again from another source, before any packet: the answer goes to the new source.
+    third.StartExchange(host.peers.GetOwnAddress(), host.GetPublicEndpoint());
+    pair.Run(Milliseconds(400));
+    int answers = third.responderMessages;
+    third.publicEndpoint = second;
+    third.RepeatExchange();
+    pair.Run(Milliseconds(400));
+    Check("a repeated initiator message from another source is answered there", third.responderMessages > answers);
+
+    // The first valid packet fixes the address: here the second source.
+    third.SendData(3000, 3001, ToBytes("first"));
+    pair.Run(Milliseconds(200));
+    Check("the first packet connects the console", host.recorder.packets.size(), 1);
+    sessions::SecureAddress handle = host.recorder.packets[0].from;
+
+    // A later packet from a third source is taken, and moves nothing.
+    third.publicEndpoint = other;
+    third.SendData(3000, 3001, ToBytes("moved"));
+    pair.Run(Milliseconds(200));
+    Check("a packet from another source is taken on the established association",
+          host.recorder.packets.size() == 2 && host.recorder.packets[1].from == handle);
+    // The console is reachable at the first packet's source alone from here on.
+    int pulses = third.pulses;
+    third.publicEndpoint = second;
+    pair.Run(Milliseconds(22000));
+    Check("the console's pulse goes to the source of the first packet, not to the later one", third.pulses, pulses + 1);
+    Check("and the association stands", host.peers.GetConnectStatus(handle), sessions::ConnectStatus::CONNECTED);
+}
+
+// The time without a valid packet counts from the exchange's start on the console that started it: the answer to its
+// message is no packet and does not start the time again.
+void TestLossCountsFromExchangeStart()
+{
+    Pair pair;
+    Party &guest = pair.guest;
+    sessions::SecureAddress hostHandle{};
+    Check("the guest has the host's secure address", pair.Join(&hostHandle));
+    pair.AddThird();
+    SimulatedConsole &third = *pair.third;
+    third.silent = true;
+    sessions::SecureAddress handle{};
+    Check("the guest gets a secure address for the console", guest.peers.TranslateAddress(third.address, SESSION, &handle), sessions::Result::SUCCESS);
+    Check("and starts the exchange", guest.peers.Connect(handle), sessions::Result::SUCCESS);
+    // The console answers only the sixth message, five seconds in.
+    pair.Run(Milliseconds(5200));
+    third.silent = false;
+    pair.Run(Milliseconds(1500));
+    Check("the console answered late", third.established && guest.peers.GetConnectStatus(handle) == sessions::ConnectStatus::CONNECTED);
+    // It then sends nothing: 130 s after the exchange began, not after its answer, the association is lost.
+    pair.Run(Milliseconds(121500));
+    Check("128 seconds after the exchange began the association stands", guest.peers.GetConnectStatus(handle), sessions::ConnectStatus::CONNECTED);
+    pair.Run(Milliseconds(2800));
+    Check("131 seconds after it began, 125 after the answer, it is lost", guest.peers.GetConnectStatus(handle), sessions::ConnectStatus::LOST);
+}
+
 // An established association: an empty pulse after 20 s without a packet, lost with a delete message after 130 s
 // without a valid one; a delete message from the other console ends it without an answer.
 void TestPulseAndLoss()
@@ -2721,6 +2794,8 @@ int main()
     TestSimulatedInitiator();
     TestResponderRepeats();
     TestPulseAndLoss();
+    TestPacketSources();
+    TestLossCountsFromExchangeStart();
     TestEnds();
     TestQueue();
     TestWrongHostAddress();

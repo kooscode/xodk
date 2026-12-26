@@ -52,6 +52,7 @@ static_assert(sizeof(xodk_live_diagnostics) == sizeof(Diagnostics));
 static_assert(offsetof(xodk_live_diagnostics, ticket_server_error) == offsetof(Diagnostics, ticketServerError));
 static_assert(offsetof(xodk_live_diagnostics, last_key_exchange) == offsetof(Diagnostics, lastKeyExchange));
 static_assert(offsetof(xodk_live_diagnostics, longest_network_wait_microseconds) == offsetof(Diagnostics, longestNetworkWaitMicroseconds));
+static_assert(offsetof(xodk_live_diagnostics, network_stack_bytes) == offsetof(Diagnostics, networkStackBytes));
 static_assert(sizeof(xodk_live_session_id) == sizeof(SessionId));
 static_assert(sizeof(xodk_live_session_key) == sizeof(SessionKey) && sizeof(xodk_live_console_address) == sizeof(ConsoleAddress));
 static_assert(sizeof(xodk_live_session) == sizeof(Session) && offsetof(xodk_live_session, key) == offsetof(Session, key));

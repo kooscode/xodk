@@ -129,13 +129,14 @@ void PrintDiagnostics(const char *when)
     live::Diagnostics diagnostics = live::GetDiagnostics();
     Info("%s: %u datagrams to the ticket servers, %u to the gateway (%u of them packets), %u gateway responses dropped, %u pulse replies (%u "
          "dropped), %u events dropped, service code 0x%08X, detail code 0x%08X, ticket server error %d, longest lock hold %u us, longest wait "
-         "of the network's thread %u us",
+         "of the network's thread %u us, which has used %u bytes of its stack of %u",
          when, static_cast<unsigned>(diagnostics.ticketDatagramsSent), static_cast<unsigned>(diagnostics.gatewayDatagramsSent),
          static_cast<unsigned>(diagnostics.packetsSent), static_cast<unsigned>(diagnostics.gatewayResponsesDropped),
          static_cast<unsigned>(diagnostics.pulseRepliesReceived), static_cast<unsigned>(diagnostics.pulseRepliesDropped),
          static_cast<unsigned>(diagnostics.eventsDropped), static_cast<unsigned>(diagnostics.serviceCode),
          static_cast<unsigned>(diagnostics.detailCode), static_cast<int>(diagnostics.ticketServerError),
-         static_cast<unsigned>(diagnostics.longestLockHoldMicroseconds), static_cast<unsigned>(diagnostics.longestNetworkWaitMicroseconds));
+         static_cast<unsigned>(diagnostics.longestLockHoldMicroseconds), static_cast<unsigned>(diagnostics.longestNetworkWaitMicroseconds),
+         static_cast<unsigned>(diagnostics.networkStackUsedBytes), static_cast<unsigned>(diagnostics.networkStackBytes));
 }
 
 // --- The checks

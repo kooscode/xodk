@@ -2988,6 +2988,42 @@ void TestInvitations()
     Check("the service takes the answer: no", FinishChange(&rig, 0) == live::Result::SUCCESS &&
                                                   ReadLittleEndian<uint16_t>(rig.service.messages.back().whole, 0x38) == 0);
 
+    // An invitation whose inviter is seen in another session before it is answered has ended: nothing is sent.
+    QueueItems(&rig, rig.first.userId, 3, {MakeInviteItem(ALPHA, theirSession, TITLE_ID, 0x01DC5A0000003333)}, true);
+    rig.Run(Milliseconds(6000));
+    std::array<uint8_t, 8> otherSession = {0x81, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48};
+    QueueItems(&rig, rig.first.userId, 2, {MakePresenceItem(ALPHA, TITLE_ID, friendState, otherSession, "")});
+    rig.Run(Milliseconds(6000));
+    Check("an inviter seen in another session than the invitation's has no invitation standing", ListFriends(0),
+          "Beta[request received] Alpha[online,playing] ");
+    messages = rig.service.messages.size();
+    CheckResult("declining it succeeds", live::AnswerInvite(0, ALPHA, live::InviteAnswer::DECLINE), live::Result::SUCCESS);
+    Check("and sends the inviter nothing", rig.service.messages.size(), messages);
+    static_cast<void>(TakePortEvents());
+
+    // The inviter's side: the friend's answer marks the entry, and the title is told that the list changed.
+    CheckResult("the friend is invited again", live::InviteFriends(0, JOINED_SESSION, wanted), live::Result::SUCCESS);
+    CheckResult("the service takes it", FinishChange(&rig, 0), live::Result::SUCCESS);
+    static_cast<void>(TakePortEvents());
+    QueueItems(&rig, rig.first.userId, 4, {MakeAnswerItem(ALPHA, 0)});
+    rig.Run(Milliseconds(6000));
+    Check("the friend's decline shows in the list, beside the invitation", ListFriends(0),
+          "Beta[request received] Alpha[online,playing,invite sent,invite rejected] ");
+    Check("and the title is told of the list's change", TakePortEvents(), "7@0:success");
+    CheckResult("the friend is invited once more", live::InviteFriends(0, JOINED_SESSION, wanted), live::Result::SUCCESS);
+    CheckResult("the service takes it", FinishChange(&rig, 0), live::Result::SUCCESS);
+    Check("which clears the decline's mark", ListFriends(0), "Alpha[online,playing,invite sent] Beta[request received] ");
+    QueueItems(&rig, rig.first.userId, 4, {MakeAnswerItem(ALPHA, 1)});
+    rig.Run(Milliseconds(6000));
+    static_cast<void>(TakePortEvents());
+    Check("the friend's acceptance shows", ListFriends(0), "Alpha[online,playing,invite sent,invite accepted] Beta[request received] ");
+    // The friend joins: seen in the user's own session, the friend has no invitation marks left.
+    QueueItems(&rig, rig.first.userId, 2, {MakePresenceItem(ALPHA, TITLE_ID, friendState, JOINED_SESSION.bytes, "")});
+    rig.Run(Milliseconds(6000));
+    Check("a friend seen in the user's own session loses the invitation's marks, the acceptance included", ListFriends(0),
+          "Beta[request received] Alpha[online,playing] ");
+    Check("and the title is told of the list's change", TakePortEvents(), "7@0:success");
+
     // The user's invitations end when the user's state names no session.
     CheckResult("the friend is invited again", live::InviteFriends(0, JOINED_SESSION, wanted), live::Result::SUCCESS);
     CheckResult("the service takes it", FinishChange(&rig, 0), live::Result::SUCCESS);
@@ -3592,6 +3628,11 @@ void UnlockServices()
 LockTimes GetLockTimes()
 {
     return {longestLockHold, std::chrono::microseconds{0}};
+}
+
+NetworkThreadStack GetNetworkThreadStack()
+{
+    return {0, 0};
 }
 
 void ResetLockTimes()

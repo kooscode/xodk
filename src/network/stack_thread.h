@@ -223,8 +223,10 @@ private:
 
 // --- The stack's thread
 
-// The deepest the stack's thread has been in its stack when it sent a datagram or carried a packet, and the size of
-// that stack, in bytes: how much room code that runs on the thread has left. Called with the lock or without it.
+// The deepest the stack's thread has been in its stack since it started, whatever ran on it (the stack's own work,
+// SDK code on the thread, and the interrupts and DPCs that arrived while it ran), and the size of that stack, in
+// bytes: how much room is left. A stack that overflows stops the console without a bug check. Called with the lock
+// or without it.
 struct StackThreadUse {
     size_t deepestBytes;
     size_t stackBytes;

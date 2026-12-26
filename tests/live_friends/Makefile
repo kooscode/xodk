@@ -27,4 +27,19 @@ endif
 LIVE_FRIENDS_DNS ?=
 XODK_CXXFLAGS_EXTRA += -DLIVE_FRIENDS_DNS='"$(LIVE_FRIENDS_DNS)"'
 
+# The KB of free memory the title leaves the console once it is signed in and watches its list: it allocates the rest
+# and keeps it, so that the run's presence changes, list changes, invitations and file writes meet a console that is
+# out of memory. A check then fails where its call needs memory: what the run shows is that every such call ends
+# with a result and the title reaches its last line. 0 or empty: nothing is taken.
+LIVE_FRIENDS_FREE_KB ?= 0
+XODK_CXXFLAGS_EXTRA += -DLIVE_FRIENDS_FREE_KB=$(if $(LIVE_FRIENDS_FREE_KB),$(LIVE_FRIENDS_FREE_KB),0)
+
+# Seconds for which the title, in place of its checks, stays signed in and writes a line every 10 seconds: the
+# sign-in's state, the services, the gateway's answers to the console's pulses, the friend's entry, and what its own
+# calls give (the first user hosts a session and changes its state's data every 30 seconds; the second looks the
+# friend's session up at the service). For runs in which the service is stopped and started again. 0 or empty: the
+# checks run.
+LIVE_FRIENDS_WATCH_SECONDS ?= 0
+XODK_CXXFLAGS_EXTRA += -DLIVE_FRIENDS_WATCH_SECONDS=$(if $(LIVE_FRIENDS_WATCH_SECONDS),$(LIVE_FRIENDS_WATCH_SECONDS),0)
+
 include ../console_test.mk

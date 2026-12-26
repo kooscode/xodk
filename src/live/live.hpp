@@ -330,6 +330,8 @@ struct Diagnostics {
     KeyExchangeOutcome lastKeyExchange;  // what became of the last one that arrived
     uint32_t longestLockHoldMicroseconds;     // the longest a Live call has held the network's lock, live::Update included
     uint32_t longestNetworkWaitMicroseconds;  // the longest the network's thread has waited for that lock, whoever held it
+    uint32_t networkStackUsedBytes;           // the most of its stack the network's thread has used since the network started
+    uint32_t networkStackBytes;               // that stack's size: one that overflows stops the console without a bug check
 };
 
 [[nodiscard]] Diagnostics GetDiagnostics();

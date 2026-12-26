@@ -139,6 +139,11 @@ For a title:
 - gdb follows the console from one title into the next, stops at a crash on its source line, and shows threads.
 - The title's debug output (`xodk::debug::output`, `printf`) appears in gdb's console. `xodk::debug::output::Print` has no
   floating point: format floats with `snprintf` and print the text.
+- For a title that stands still without a bug check: `xodk::debug::output::StartStateLines(10)` prints, every 10
+  seconds, the console's free memory, the C heap's use and each thread's name and stack use (`state: stacks (bytes
+  used of size): main 15224 of 262144, ...`), so the last lines before the freeze say whether memory or a stack had
+  run out. A stack that overflows gives no bug check. `xodk::runtime::threads::GetStackUses` gives the same figures
+  to a title's own statistics, and `NameCurrentThread` names a title's threads in them.
 - Frame rate, CPU and GPU time, draws and free memory every few seconds: `gl::BeginFrame` and `gl::EndFrame`
   ([frame statistics](opengl.md#frame-statistics)), to the debug output and to a log file for runs without gdb.
 - `make profile` (or `xodk profile capture HOST --for quick --out FILE.xprof --symbols build/bin/main.exe`, then

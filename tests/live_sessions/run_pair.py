@@ -152,6 +152,14 @@ def main():
     parser.add_argument("--server-name", default="xodk-live-sessions-server", help="the name of the service's container, and of its networks")
     parser.add_argument("--server-settle", type=float, default=6.0, help="seconds the service takes to come up")
     parser.add_argument("--separate-addresses", action="store_true", help="give each console a public address of its own (with --server-image)")
+    parser.add_argument("--no-quality-lookup", action="store_true",
+                        help="the guest connects without a quality lookup first, so that the key exchange is the consoles' first contact")
+    parser.add_argument("--blocked-direct", action="store_true",
+                        help="with --separate-addresses: nothing passes between the two consoles, each reaches the service alone")
+    parser.add_argument("--make-setting", action="append", default=[], metavar="NAME=VALUE", help="a make variable for both builds of the title")
+    parser.add_argument("--restricted-nat", action="store_true",
+                        help="with --separate-addresses: a console's router passes the other console's datagrams only once its own console "
+                             "has sent to that console, so the two meet through the service's request to open a NAT")
     arguments = parser.parse_args()
     if arguments.separate_addresses and not arguments.server_image:
         parser.error("--separate-addresses starts the service itself: name its image with --server-image")
@@ -163,8 +171,10 @@ def main():
     host_title = arguments.output / "host_title"
     guest_title = arguments.output / "guest_title"
     guest_settings = [] if arguments.no_host_file else ["LIVE_SESSIONS_HOST_FILE=yes"]
-    built = build_title("host", [f"LIVE_SESSIONS_DNS={dns}"], host_title) and build_title("guest", [f"LIVE_SESSIONS_DNS={dns}", *guest_settings],
-                                                                                         guest_title)
+    if arguments.no_quality_lookup:
+        guest_settings.append("LIVE_SESSIONS_NO_LOOKUP=yes")
+    common = [f"LIVE_SESSIONS_DNS={dns}", *arguments.make_setting]
+    built = build_title("host", common, host_title) and build_title("guest", [*common, *guest_settings], guest_title)
     check(built, "the title builds as the host and as the guest")
     if not built:
         print("live_pair: done, 0 passed, 1 failed", flush=True)
@@ -176,7 +186,7 @@ def main():
     try:
         if arguments.separate_addresses:
             network = PairNetwork(arguments.server_image, arguments.server_volume, arguments.server_setting, arguments.output / "relay.log",
-                                  arguments.server_name)
+                                  arguments.server_name, arguments.restricted_nat, arguments.blocked_direct)
             network.start(arguments.server_settle)
             print(f"live_pair: the service answers at {network.address}", flush=True)
         ready = host.start() and wait_for([host], READY_LINE, 300)

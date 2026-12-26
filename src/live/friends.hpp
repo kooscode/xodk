@@ -115,7 +115,9 @@ enum class RequestAnswer : uint8_t {
 // Invites friends to a session, which is the one the user's state names (live::SetUserState): the invitations end by
 // themselves when the user's state names another session or none. Entries that are no confirmed friends are left
 // out; with none left the call succeeds and nothing is sent. Each friend shows inviteSent at once, and
-// inviteAccepted or inviteRejected once the friend has answered.
+// inviteAccepted or inviteRejected once the friend has answered. A friend who is seen in the user's own session
+// (the friend's state names it) has none of the three marks any more: a friend who accepts and joins at once may
+// never show inviteAccepted, so a title takes the friend's session, not the mark, as the sign that the friend came.
 [[nodiscard]] Result InviteFriends(int port, const SessionId &session, std::span<const UserId> friends);
 
 // Takes back the invitations of these friends to the session the user is in; with no friend named, every

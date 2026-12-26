@@ -37,7 +37,7 @@ sys.path.insert(0, str(XODK / "tests" / "common"))
 sys.path.insert(0, str(XODK / "tests" / "online_logon"))
 import xemu_console  # noqa: E402
 from debugger_log import DebuggerLog  # noqa: E402
-from pair_network import PairNetwork, FIRST_SUBNET  # noqa: E402
+from pair_network import PairNetwork, FIRST_SUBNET, run_docker  # noqa: E402
 
 PREFIX = "live_friends: "
 DONE_LINE = "live_friends: done"
@@ -89,6 +89,7 @@ class Console:
         for file_name in ("bios.bin", "hdd.qcow2", "eeprom.bin"):
             shutil.copyfile(folder / file_name, self.work / file_name)
         self.log = None
+        self.debugger = None
         self.started = False
 
     def start(self):
@@ -99,9 +100,18 @@ class Console:
             check(False, f"the {self.name}'s xemu starts ({error})")
             return False
         self.log = DebuggerLog(status["discoveryAddresses"][1])
+        self.debugger = status["xodk.consoleAddress"]
+        print(f"friends_pair: the {self.name} console's debugger is at {self.debugger}", flush=True)
         code, output = tool("deploy", str(self.title), "--name", "live_friends", "--console", status["xodk.consoleAddress"], "--ftp",
                             status["xodk.ftpAddress"], "--active-address", status["xodk.ftpActiveAddress"], "--no-wait", "--timeout", "150", seconds=200)
         check(code == 0, f"the {self.name}'s title is deployed ({output.splitlines()[-1] if output else ''})")
+        return code == 0
+
+    def answers(self):
+        """Whether the console's debugger answers: a title that stands still leaves it answering, a console that stopped does not."""
+        if self.debugger is None:
+            return False
+        code, _ = tool("status", self.debugger, seconds=60)
         return code == 0
 
     def text(self):
@@ -148,13 +158,25 @@ def main():
     parser.add_argument("--server-setting", action="append", default=[], metavar="NAME=VALUE", help="an environment setting of the service")
     parser.add_argument("--server-name", default="xodk-live-friends-server", help="the name of the service's container, and of its networks")
     parser.add_argument("--server-settle", type=float, default=6.0, help="seconds the service takes to come up")
+    parser.add_argument("--watch-seconds", type=int, default=0,
+                        help="in place of the checks, both consoles stay signed in this long and write what they see (LIVE_FRIENDS_WATCH_SECONDS)")
+    parser.add_argument("--restart-service-after", type=int, default=0,
+                        help="with --watch-seconds and --server-image: this many seconds after the second console started, the service's "
+                             "container is stopped and, --service-outage seconds later, started again on the same data")
+    parser.add_argument("--kill-service", action="store_true", help="the service is killed instead of stopped (--restart-service-after)")
+    parser.add_argument("--service-outage", type=int, default=10, help="seconds the service stays stopped (--restart-service-after)")
+    parser.add_argument("--make-setting", action="append", default=[], metavar="NAME=VALUE", help="a make variable for both builds of the title")
+    parser.add_argument("--first-free-kb", type=int, default=0,
+                        help="the first console keeps all of its memory but this many KB from its sign-in on (0: its memory is left alone)")
     arguments = parser.parse_args()
 
     arguments.output.mkdir(parents=True, exist_ok=True)
     dns = f"{FIRST_SUBNET}.1" if arguments.server_image else arguments.dns
     first_title = arguments.output / "first_title"
     second_title = arguments.output / "second_title"
-    built = build_title("first", [f"LIVE_FRIENDS_DNS={dns}"], first_title) and build_title("second", [f"LIVE_FRIENDS_DNS={dns}"], second_title)
+    watch = [f"LIVE_FRIENDS_WATCH_SECONDS={arguments.watch_seconds}", *arguments.make_setting]
+    first_settings = [f"LIVE_FRIENDS_DNS={dns}", f"LIVE_FRIENDS_FREE_KB={arguments.first_free_kb}", *watch]
+    built = build_title("first", first_settings, first_title) and build_title("second", [f"LIVE_FRIENDS_DNS={dns}", *watch], second_title)
     check(built, "the title builds as the first and as the second console")
     if not built:
         print("friends_pair: done, 0 passed, 1 failed", flush=True)
@@ -171,13 +193,29 @@ def main():
             print(f"friends_pair: the service answers at {network.address}", flush=True)
         ready = first.start() and wait_for([first], READY_LINE, 300)
         check(ready, "the first console signs in and watches its user's friends list")
+        if not ready and first.started:
+            print(f"friends_pair: the first console's debugger {'still answers' if first.answers() else 'does not answer: the console has stopped'}",
+                  flush=True)
         user = FIRST_USER_LINE.search(first.text()) if ready else None
         gamertag = FIRST_GAMERTAG_LINE.search(first.text()) if ready else None
         check(user is not None and gamertag is not None, "the first console names its user")
         if user is not None and gamertag is not None:
             (second_title / PEER_FILE).write_text(f"{user.group(1)}\n{gamertag.group(1).strip()}\n")
-            finished = second.start() and wait_for([first, second], DONE_LINE, arguments.seconds)
+            started = second.start()
+            if started and arguments.restart_service_after > 0 and network is not None:
+                time.sleep(arguments.restart_service_after)
+                run_docker(["kill", network.name] if arguments.kill_service else ["stop", "-t", "2", network.name])
+                print(f"friends_pair: the service was stopped at {time.strftime('%H:%M:%S')}", flush=True)
+                time.sleep(arguments.service_outage)
+                run_docker(["start", network.name])
+                print(f"friends_pair: the service was started again at {time.strftime('%H:%M:%S')}", flush=True)
+            finished = started and wait_for([first, second], DONE_LINE, arguments.seconds)
             check(finished, f"both consoles finish within {arguments.seconds} s")
+            if not finished:
+                for console in (first, second):
+                    if DONE_LINE not in console.text():
+                        print(f"friends_pair: the {console.name} console's debugger "
+                              f"{'still answers' if console.answers() else 'does not answer: the console has stopped'}", flush=True)
     finally:
         second.stop()
         first.stop()

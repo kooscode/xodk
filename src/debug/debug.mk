@@ -4,6 +4,7 @@
 
 DEBUG_SOURCES := \
     src/debug/output/output.cpp \
+    src/debug/output/state_lines.cpp \
     src/debug/screen/screen.cpp \
     src/debug/c_api.cpp
 

@@ -559,7 +559,9 @@ bool AcceptInvite()
 - **The inviting user** sees `inviteSent` on the friend at once, and `inviteAccepted` or `inviteRejected` once the
   friend has answered. Entries that are no confirmed friends are left out of an invitation. `RevokeInvites(port,
   session, friends)` takes invitations back, all of the user's with no friend named. The invitations end by
-  themselves when the user's state names another session or none.
+  themselves when the user's state names another session or none. A friend whose state names the user's own
+  session loses the three marks: a friend who accepts and joins at once may never show `inviteAccepted`, so the
+  friend's `session` is the sign that the friend came, and the mark that the friend is on the way.
 - **The invited user** gets `INVITE_RECEIVED` once for each invitation, and the friend's entry shows
   `inviteReceived` with the invitation's session, title and time while the list is watched. A friend who is
   `joinable` can be joined without an invitation: `StartFindSession(friend.session, reply)`.
@@ -711,6 +713,7 @@ has the codes behind it, and `GetDiagnostics()` gives them with the counters:
 | `keyExchangesReceived`, `keyExchangesDropped` | key-exchange messages from other consoles, and the ones that failed a check |
 | `longestLockHoldMicroseconds` | the longest a Live call, `live::Update` included, has held the network's lock in this sign-in |
 | `longestNetworkWaitMicroseconds` | the longest the network's thread has waited for that lock in this sign-in: how long a packet's handling was put off |
+| `networkStackUsedBytes`, `networkStackBytes` | the most of its stack the network's thread has used, by Live, the network stack and the interrupts that arrived on it, and the stack's size; a stack that overflows stops the console without a bug check, so a title's statistics line is the place to watch the margin |
 | `lastKeyExchange` | what became of the last one (`DescribeKeyExchangeOutcome`): the first thing to read when two consoles do not connect |
 
 | Symptom | Check |

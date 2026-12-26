@@ -536,7 +536,10 @@ title at 720p and 60 fps has about 16 ms of CPU a frame for everything, so 100 d
   that card and every tab's text into kept strings and stack buffers brought the Dash to 0 on every tab. Keep
   a 3D title's in-game widgets small (hints, a short menu), and open full-screen panels where the scene can afford it.
 - **Stack:** the main thread has 256 KB, every other thread 128 KB (`XODK_THREAD_STACK_SIZE`); ports with large stack
-  buffers need more ([`docs/porting.md`](docs/porting.md)).
+  buffers need more ([`docs/porting.md`](docs/porting.md)). A stack has its whole size from the thread's start, does
+  not grow, and one that overflows stops the console without a bug check: `runtime::threads::GetStackUses` gives each
+  thread's deepest use and size, and `debug::output::StartStateLines(seconds)` prints them with the free memory and
+  the heap's use at a steady period ([debugging](docs/debugging.md)).
 
 ## 9. The NV2A's hardware rules
 
