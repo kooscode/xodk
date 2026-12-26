@@ -149,7 +149,7 @@ samples: sdk dash isonator
 	    $(MAKE) --no-print-directory -C $$sample || exit 1; \
 	done
 
-# Before a release: every sample booted in an xemu window on OXOS and photographed (build/sample_screenshots/index.html);
+# Before a release: every sample booted in an offscreen xemu on OXOS and photographed (build/sample_screenshots/index.html);
 # a black screen fails. Needs OXOS beside XODK (or XODK_TEST_OXOS) and ffmpeg.
 .PHONY: sample_screenshots
 sample_screenshots: samples
