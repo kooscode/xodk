@@ -9,7 +9,8 @@
 // directory and the temporary folder; what the console cannot do (links), which must fail with errc::not_supported;
 // and names: spaces, FATX's 42-character limit (and the drive's own, from pathconf, with safe saves), MAX_PATH,
 // characters FATX may not hold. Each check prints
-// "cxx_files: PASS ...", "FAIL ..." or "INFO ..." to the debug output.
+// "cxx_files: PASS ...", "FAIL ..." or "INFO ..." to the debug output, and the run ends with
+// "cxx_files: done, N passed, M failed".
 
 #include <algorithm>
 #include <array>
@@ -41,11 +42,14 @@ namespace status = tests::status;
 
 namespace {
 
+int passes = 0;
 int failures = 0;
 
 void Check(bool passed, const char *check, const std::string &detail = {})
 {
-    if (!passed)
+    if (passed)
+        passes++;
+    else
         failures++;
     status::Report(passed ? status::Verdict::PASS : status::Verdict::FAIL, "cxx_files: %s %s %s\n", passed ? "PASS" : "FAIL", check, detail.c_str());
 }
@@ -687,7 +691,7 @@ int main()
     } catch (const std::exception &thrown) {
         Check(false, "unexpected exception", thrown.what());
     }
-    std::printf("cxx_files: %s (%d failures)\n", failures == 0 ? "ALL PASS" : "DONE", failures);
+    std::printf("cxx_files: done, %d passed, %d failed\n", passes, failures);
     status::Finish();
     for (;;)
         std::this_thread::sleep_for(std::chrono::seconds(1));

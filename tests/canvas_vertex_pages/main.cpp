@@ -9,7 +9,8 @@
 // xemu 0.8.136 missed writes to a vertex page it was copying for draws already sent (21 of the 2 500 frames read in
 // 5 000 came out wrong, the first at frame 350, before the canvas kept such pages unwritten). Each check prints
 //     canvas_vertex_pages: PASS|FAIL <check> (<detail>)
-// then "canvas_vertex_pages: done, P passed, F failed".
+// then "canvas_vertex_pages: done, P passed, F failed". A console takes 13 minutes over the frames it reads back, so a
+// line every 100 frames says how far the run is.
 
 #include <chrono>
 #include <cstdint>
@@ -46,6 +47,7 @@ constexpr int TEXTURE_SIZE = 16;
 // The frames drawn, the frames between two that are read back, and the draws between two allocations.
 constexpr int FRAMES = 2000;
 constexpr int READ_EVERY = 2;
+constexpr int PROGRESS_EVERY = 100;  // frames between progress lines: under a minute on a console, where a read takes 0.8 s
 constexpr int ALLOCATE_EVERY = 16;
 constexpr size_t ALLOCATION_BYTES = 512 * 1024;
 constexpr canvas::Colour WHITE{1, 1, 1, 1};
@@ -212,6 +214,8 @@ int main()
         }
         canvas::Present();
         statistics = canvas::GetFrameStatistics();
+        if ((frame + 1) % PROGRESS_EVERY == 0 && frame + 1 < FRAMES)
+            std::printf("canvas_vertex_pages: frame %d of %d, %d read, %d wrong\n", frame + 1, FRAMES, framesRead, wrongFrames);
         if (frame % READ_EVERY != 0 || !canvas::ReadFrame(pixels.data(), width, height))
             continue;
         framesRead++;

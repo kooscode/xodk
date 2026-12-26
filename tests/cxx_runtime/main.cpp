@@ -4,7 +4,8 @@
 // C++ runtime test (the former hello++ sample): the C++ runtime on the console. Each check prints PASS or FAIL on
 // screen and to the debug output: exceptions, RTTI, threads with a mutex and a condition variable, thread_local, C11
 // condition variables with timed waits, system_clock's date, steady_clock past 12.6 s (where a 32-bit tick product
-// would overflow), floating-point formatting, std::format and iostreams.
+// would overflow), floating-point formatting, std::format and iostreams. The debug output ends with
+// "cxx_runtime: done, N passed, M failed"; the screen then counts steady_clock's seconds.
 
 #include <cfenv>
 #include <chrono>
@@ -24,11 +25,14 @@
 
 namespace {
 
+int passes = 0;
 int failures = 0;
 
 void Report(const char *check, bool passed, const std::string &detail = {})
 {
-    if (!passed)
+    if (passed)
+        passes++;
+    else
         failures++;
     xodk::debug::screen::Print("%s %s %s\n", passed ? "PASS" : "FAIL", check, detail.c_str());
     std::printf("cxx_runtime: %s %s %s\n", passed ? "PASS" : "FAIL", check, detail.c_str());
@@ -246,6 +250,7 @@ int main()
     CheckRoundingModes();
     CheckFormatting();
     xodk::debug::screen::Print("\n%d failed\n", failures);
+    std::printf("cxx_runtime: done, %d passed, %d failed\n", passes, failures);
 
     while (true) {
         std::this_thread::sleep_for(std::chrono::seconds(5));
