@@ -25,7 +25,9 @@
 #         bin/       cxbe, extract-xiso, vertex_program_assembler, the kernel import check, compiler wrappers,
 #                    xodk (deploying to a console, xemu for debugging, the VS Code files)
 #         share/     read-only data titles put on their discs: certificates/mozilla_ca_bundle.pem (MPL-2.0, from
-#                    third_party/ca_certificates; xodk.mk's XODK_CA_BUNDLE = yes copies it)
+#                    third_party/ca_certificates; xodk.mk's XODK_CA_BUNDLE = yes copies it) and fonts/vegur_regular.otf,
+#                    vegur_bold.otf and vegur_light.otf (CC0-1.0, from third_party/vegur), a font family for titles' text;
+#                    XODK Dash builds the regular cut in
 #         vscode/    the VS Code files `make vscode` copies into a title's .vscode/ (launch, tasks and settings for debugging)
 #         samples/   the samples by section (basics/, system/, graphics_opengl/, ...), each built with make in its folder
 #         tools/     the console-side tools, built like the samples: xodk_dash/ (XODK Dash, the debug dashboard), with its
@@ -193,7 +195,8 @@ XODK_THIRD_PARTY_NOTICES := \
     third_party/cglm/LICENSE=cglm.txt \
     third_party/stb/LICENSE=stb.txt \
     third_party/yyjson/LICENSE=yyjson.txt \
-    third_party/extract-xiso/LICENSE.TXT=extract-xiso.txt
+    third_party/extract-xiso/LICENSE.TXT=extract-xiso.txt \
+    third_party/vegur/LICENSE.txt=vegur.txt
 
 # The licences, the data files and the samples are whole folders, kept in step (a sample's own build/ stays out).
 # cxbe (GPL-2.0-or-later) ships its source beside its binary, in source/cxbe.
@@ -211,6 +214,10 @@ sdk_folders:
 	$(QUIET)$(SYNC) $(XODK)/tools/cxbe/ $(XODK_SDK)/source/cxbe/
 	$(QUIET)mkdir -p $(XODK_SDK)/share/certificates
 	$(QUIET)cp -p $(XODK)/third_party/ca_certificates/cacert.pem $(XODK_SDK)/share/certificates/mozilla_ca_bundle.pem
+	$(QUIET)mkdir -p $(XODK_SDK)/share/fonts
+	$(QUIET)cp -p $(XODK)/third_party/vegur/Vegur-Regular.otf $(XODK_SDK)/share/fonts/vegur_regular.otf
+	$(QUIET)cp -p $(XODK)/third_party/vegur/Vegur-Bold.otf $(XODK_SDK)/share/fonts/vegur_bold.otf
+	$(QUIET)cp -p $(XODK)/third_party/vegur/Vegur-Light.otf $(XODK_SDK)/share/fonts/vegur_light.otf
 	$(QUIET)$(SYNC) --exclude build/ --exclude .vscode/ $(XODK)/sdk/samples/ $(XODK_SDK)/samples/
 	$(QUIET)$(SYNC) $(XODK)/sdk/vscode/ $(XODK_SDK)/vscode/
 	$(QUIET)mkdir -p $(XODK_SDK)/docs/images

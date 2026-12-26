@@ -5,8 +5,8 @@
 // character): UTF-8 stepping (src/ui/utf8.h), FitScale and FitText (in the theme's font and a given one), SplitColumns
 // and Inset, FindFocus, PressForm, Transition and Approach, a dialog's answers, the translator, the sizes DrawChoices'
 // options give its pills, the selection bar's motion and stillness, the theme's flat shading and text shadows, the
-// sizes the widgets take from the font, the fonts of menus and dialog titles, and the sizes of the
-// parts a title centres in its own rows. Each check prints "ui_host: PASS name" or "ui_host: FAIL name" with what it
+// sizes the widgets take from the font, the fonts of menus, dialog titles and a tree's large labels, a status
+// block's spacing, and the sizes of the parts a title centres in its own rows. Each check prints "ui_host: PASS name" or "ui_host: FAIL name" with what it
 // got; the exit status is the number of failures.
 
 #include <array>
@@ -310,6 +310,29 @@ void TestAccents()
     keyboard.column = 0;
     static_cast<void>(ui::PressKeyboard(keyboard, full, Button::A));
     Check("keyboard counts its limit in characters", full.text == "\xC3\xA9\xC3\xA9", full.text);
+    // B deletes and BACK cancels, unless the keyboard has B cancel: then B deletes nothing and the hints say so.
+    auto hasHint = [](const ui::KeyboardState &state, Button button, std::string_view label) {
+        for (const ui::Hint &hint : ui::GetKeyboardHints(state)) {
+            if (hint.label == label)
+                return hint.glyph.round == ui::GamepadGlyph(button).round && hint.glyph.label == ui::GamepadGlyph(button).label;
+        }
+        return false;
+    };
+    ui::KeyboardState keypad;
+    ui::OpenKeyboard(keypad, ui::KeyboardLayout::IPV4);
+    ui::TextBoxState address{"10.0.2.15", 9, 15};
+    Check("B deletes by default", ui::PressKeyboard(keypad, address, Button::B) == ui::KeyboardResult::NONE && address.text == "10.0.2.1", address.text);
+    Check("BACK cancels", ui::PressKeyboard(keypad, address, Button::BACK) == ui::KeyboardResult::CANCEL);
+    Check("the hints name B DELETE and BACK CANCEL", hasHint(keypad, Button::B, "DELETE") && hasHint(keypad, Button::BACK, "CANCEL"));
+    keypad.cancelWithB = true;
+    Check("with cancelWithB, B cancels and deletes nothing",
+          ui::PressKeyboard(keypad, address, Button::B) == ui::KeyboardResult::CANCEL && address.text == "10.0.2.1", address.text);
+    Check("BACK still cancels", ui::PressKeyboard(keypad, address, Button::BACK) == ui::KeyboardResult::CANCEL);
+    Check("the hints then name B CANCEL alone", hasHint(keypad, Button::B, "CANCEL") && !hasHint(keypad, Button::B, "DELETE")
+                                                    && !hasHint(keypad, Button::BACK, "CANCEL"));
+    keypad.row = 3;
+    keypad.column = 2;
+    Check("the DEL key still deletes", ui::PressKeyboard(keypad, address, Button::A) == ui::KeyboardResult::NONE && address.text == "10.0.2.", address.text);
     ui::SetTheme(ui::PlainTheme());
     keyboard.row = 4;
     keyboard.column = 2;
@@ -1613,6 +1636,113 @@ void TestRoleFonts()
     Check("the dialog's detail stays in the theme's font", ReadFont("SLOT 2").font == body && ReadFont("SLOT 2").scale == 1);
     Check("the theme's font is back after them", ui::GetTheme().font == body);
     CheckNumber("the dialog is laid out by the title font's height", ReadFont("SLOT 2").y - ReadFont("LOADING").y, 22 + 4 + 8);
+    // A title too long for one line in the title font goes down to the theme's font before it takes more lines.
+    static const ui::Dialog longTitle{.kind = ui::DialogKind::QUESTION, .title = "DELETE LONG_FOLDER_NAME?", .detail = "SLOT 3"};
+    fake_platform::ResetDrawnBounds();
+    ui::DrawDialog(ui::Rect{0, 0, 854, 480}, longTitle);
+    Check("a title too long for the title font is drawn whole in the theme's font",
+          ReadFont("DELETE LONG_FOLDER_NAME?").font == body && ReadFont("DELETE LONG_FOLDER_NAME?").scale == 1);
+    CheckNumber("the dialog is then laid out by the theme's font's height", ReadFont("SLOT 3").y - ReadFont("DELETE LONG_FOLDER_NAME?").y, 14 + 4 + 8);
+    ui::SetTheme(saved);
+    ui::EndFrame();
+}
+
+// Shortening and capitals into storage the caller keeps give what the allocating versions give, and leave text that
+// already fits where it is.
+void TestKeptStorage()
+{
+    ui::Theme saved = ui::GetTheme();
+    ui::SetTheme(ui::PlainTheme());
+    std::string storage;
+    const std::string_view fits = "SHORT";
+    std::string_view shown = ui::ShortenToWidth(fits, 200, 1, storage);
+    Check("text that fits is returned as it is, storage untouched", shown.data() == fits.data() && shown == fits && storage.empty());
+    const std::string_view longText = "A NAME MUCH TOO LONG FOR ITS ROOM";
+    shown = ui::ShortenToWidth(longText, 80, 1, storage);
+    Check("text too long is shortened into storage as ShortenToWidth shortens it", shown == ui::ShortenToWidth(longText, 80) && shown.data() == storage.data(),
+          std::string(shown));
+    size_t room = storage.capacity();
+    shown = ui::ShortenToWidth("ANOTHER NAME TOO LONG AS WELL", 80, 1, storage);
+    Check("storage keeps its room from call to call", storage.capacity() == room && shown == ui::ShortenToWidth("ANOTHER NAME TOO LONG AS WELL", 80));
+    const ui::Font wide = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT + 2);
+    Check("shortened in another font as ShortenToWidth shortens it in that font",
+          ui::ShortenToWidth(longText, 200, 1, wide, storage) == ui::ShortenToWidth(longText, 200, 1, wide) && storage.size() < longText.size(), storage);
+    std::string capitals;
+    Check("capitals into storage are UpperCase's", ui::UpperCase("oxos_gdb \xC3\xA9", capitals) == ui::UpperCase(std::string("oxos_gdb \xC3\xA9")),
+          capitals);
+    ui::SetTheme(saved);
+}
+
+// A status block's lines stand 6 units under its name and 4 apart, with 6 under the last, unless the theme sets the
+// two spaces.
+void TestStatusSpacing()
+{
+    ui::Theme saved = ui::GetTheme();
+    ui::Theme theme = saved;
+    theme.glow = 0;
+    ui::SetTheme(theme);
+    ui::BeginFrame();
+    float textHeight = ui::GetTextHeight();
+    fake_platform::ResetDrawnBounds();
+    float after = ui::DrawStatus(10, 100, 300, "SERVER", ui::Lamp::ON, {{"FIRST", theme.text}, {"SECOND", theme.text}});
+    CheckNumber("a status block's first line is 6 units under its name", ReadFont("FIRST").y - ReadFont("SERVER").y, textHeight + 6);
+    CheckNumber("its lines are 4 units apart", ReadFont("SECOND").y - ReadFont("FIRST").y, textHeight + 4);
+    CheckNumber("it ends 6 units under its last line", after - ReadFont("SECOND").y, textHeight + 4 + 6);
+
+    theme.statusLineGap = 1;
+    theme.statusBlockGap = 5;
+    ui::SetTheme(theme);
+    fake_platform::ResetDrawnBounds();
+    after = ui::DrawStatus(10, 100, 300, "SERVER", ui::Lamp::ON, {{"FIRST", theme.text}, {"SECOND", theme.text}});
+    CheckNumber("statusLineGap is the space under the name", ReadFont("FIRST").y - ReadFont("SERVER").y, textHeight + 1);
+    CheckNumber("and between two lines", ReadFont("SECOND").y - ReadFont("FIRST").y, textHeight + 1);
+    CheckNumber("statusBlockGap is the space under the last line", after - ReadFont("SECOND").y, textHeight + 1 + 5);
+    Check("the plain theme leaves a status block's spacing unset", ui::PlainTheme().statusLineGap == 0 && ui::PlainTheme().statusBlockGap == 0);
+    ui::SetTheme(saved);
+    ui::EndFrame();
+}
+
+// A tree's large labels are the theme's font stretched by their labelScale unless the theme gives them a font of
+// their own, which is drawn at scale 1 and sizes the rows; the other rows keep the theme's font.
+void TestTreeLabelFont()
+{
+    const ui::Font body = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT + 1);
+    const ui::Font large = static_cast<ui::Font>(xodk::graphics::canvas::FONT_COUNT + 2);
+    ui::Theme saved = ui::GetTheme();
+    static const std::vector<ui::TreeNode> nodes{ui::TreeNode{.label = "FOLDER"}, ui::TreeNode{.label = "TITLE", .labelScale = 1.5f},
+                                                 ui::TreeNode{.label = "FILE"}};
+    static ui::ListState tree;
+    ui::Theme theme = saved;
+    theme.font = body;
+    theme.glow = 0;
+    ui::SetTheme(theme);
+    ui::BeginFrame();
+    fake_platform::ResetDrawnBounds();
+    ui::DrawTree(ui::Rect{0, 0, 600, 300}, nodes, -1, tree);
+    Check("a tree's large label is the theme's font stretched by default", ReadFont("TITLE").font == body && ReadFont("TITLE").scale == 1.5f);
+    CheckNumber("its rows are the stretched label and 4 units tall", ReadFont("FILE").y - ReadFont("FOLDER").y, 2 * (14 * 1.5f + 4));
+
+    theme.ownTreeLabelFont = true;
+    theme.treeLabelFont = large;
+    ui::SetTheme(theme);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawTree(ui::Rect{0, 0, 600, 300}, nodes, -1, tree);
+    Check("a tree label font draws the large label at scale 1", ReadFont("TITLE").font == large && ReadFont("TITLE").scale == 1);
+    Check("the other rows keep the theme's font", ReadFont("FOLDER").font == body && ReadFont("FILE").font == body);
+    CheckNumber("the rows are the tree label font and 4 units tall", ReadFont("FILE").y - ReadFont("FOLDER").y, 2 * (22 + 4));
+    CheckNumber("the large label is centred in its row", ReadFont("TITLE").y - ReadFont("FOLDER").y, 26 - (22 - 14) / 2.0f);
+    Check("the theme's font is back after the tree", ui::GetTheme().font == body);
+    theme.treeRowHeight = 30;
+    ui::SetTheme(theme);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawTree(ui::Rect{0, 0, 600, 300}, nodes, -1, tree);
+    CheckNumber("treeRowHeight is the rows' height", ReadFont("FILE").y - ReadFont("FOLDER").y, 2 * 30);
+    theme.treeRowHeight = 10;
+    ui::SetTheme(theme);
+    fake_platform::ResetDrawnBounds();
+    ui::DrawTree(ui::Rect{0, 0, 600, 300}, nodes, -1, tree);
+    CheckNumber("rows are never lower than their tallest label", ReadFont("FILE").y - ReadFont("FOLDER").y, 2 * 22);
+    Check("the plain theme has no tree label font", !ui::PlainTheme().ownTreeLabelFont);
     ui::SetTheme(saved);
     ui::EndFrame();
 }
@@ -1699,6 +1829,9 @@ int main()
     TestTextShadows();
     TestFontSizes();
     TestRoleFonts();
+    TestTreeLabelFont();
+    TestStatusSpacing();
+    TestKeptStorage();
     TestPartSizes();
     std::printf("ui_host: done, %d failed\n", failures);
     return failures;

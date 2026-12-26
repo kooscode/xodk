@@ -532,7 +532,8 @@ title at 720p and 60 fps has about 16 ms of CPU a frame for everything, so 100 d
   frame of widgets makes no heap allocation: a screen of tabs, a form, a keyboard and a dialog made 221, `ui_stress`'s
   long text tab 106 (a wrap measured a new string for each character) and XODK Dash's main screen 616 (its title tree
   and console card made again every frame); text passed as views, fits kept, and lists made when they change brought
-  the samples to 0 and the Dash to about 96 a second (its console card, remade four times a second). Keep
+  the samples to 0 and the Dash to about 96 a second (its console card, remade four times a second), and writing
+  that card and every tab's text into kept strings and stack buffers brought the Dash to 0 on every tab. Keep
   a 3D title's in-game widgets small (hints, a short menu), and open full-screen panels where the scene can afford it.
 - **Stack:** the main thread has 256 KB, every other thread 128 KB (`XODK_THREAD_STACK_SIZE`); ports with large stack
   buffers need more ([`docs/porting.md`](docs/porting.md)).

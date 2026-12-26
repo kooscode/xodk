@@ -49,6 +49,7 @@ struct DialogLayout {
     std::vector<std::string> alertLines;
     float bodyScale;
     std::vector<std::string> bodyLines;
+    bool titleInTextFont;   // the title in the theme's font: it needs more than one line in the larger dialogTitleFont
     float titleLineHeight;  // a line of the title and of the body, in the title's font at their scales
     float bodyLineHeight;
     float height;
@@ -114,17 +115,27 @@ DialogLayout LayOut(const Rect &area, const Dialog &dialog)
     float signRoom = dialog.kind == DialogKind::WARNING ? SIGN_WIDTH + 10 : 0;
     // Large, smaller when a long title needs it, down to scale 1; past that over several lines, never cut (FitText).
     constexpr int NEVER_CUT = 1000;
+    const Theme &theme = GetTheme();
+    const Font textFont = theme.font;
     {
         TitleFontScope titleFont;
         const FittedText &title = FitText(dialog.title, inner - signRoom, TitleScale(), 1, NEVER_CUT);
         layout.titleScale = title.scale;
         layout.titleLines = dialog.title.empty() ? std::vector<std::string>{} : title.lines;
         layout.titleLineHeight = GetTextHeight(layout.titleScale);
+        layout.titleInTextFont = theme.ownDialogTitleFont && title.lines.size() > 1 && GetTextHeight(1, textFont) < GetTextHeight();
         // A wait's body as large as the title, smaller to fit, over more lines past scale 1.
         const FittedText &body = FitText(dialog.body, inner, layout.titleScale, 1, NEVER_CUT);
         layout.bodyScale = body.scale;
         layout.bodyLines = dialog.kind == DialogKind::WAIT && !dialog.body.empty() ? body.lines : std::vector<std::string>{};
         layout.bodyLineHeight = GetTextHeight(layout.bodyScale);
+    }
+    // A title too long for one line in a dialogTitleFont larger than the theme's font goes down to the theme's font, as
+    // a stretched title goes down a scale, before it takes more lines.
+    if (layout.titleInTextFont) {
+        layout.titleLines = FitText(dialog.title, inner - signRoom, 1, 1, NEVER_CUT).lines;
+        layout.titleScale = 1;
+        layout.titleLineHeight = GetTextHeight();
     }
     layout.detailLines = dialog.detailRuns.empty() ? WrapToWidth(dialog.detail, inner) : std::vector<std::string>{};
     layout.detailRunLines = WrapRuns(dialog.detailRuns, inner);
@@ -318,7 +329,9 @@ void DrawDialog(const Rect &area, const Dialog &dialog)
     float titleHeight = layout.titleLineHeight;
     float y = box.y + TOP_SPACE;
     for (size_t index = 0; index < layout.titleLines.size(); index++) {
-        TitleFontScope titleFont;
+        std::optional<TitleFontScope> titleFont;
+        if (!layout.titleInTextFont)
+            titleFont.emplace();
         const std::string &line = layout.titleLines[index];
         float lineX = box.x + (box.w - MeasureText(line, layout.titleScale) - (index == 0 ? signRoom : 0)) / 2;
         // The sign stands 2 units above a title 16 units tall, its middle on the title's; a taller title has it lower by

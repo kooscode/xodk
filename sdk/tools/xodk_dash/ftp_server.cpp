@@ -1281,10 +1281,19 @@ void Restart()
     Start();
 }
 
-NetworkStatus GetNetworkStatus()
+NetworkState GetNetworkState()
 {
     std::lock_guard lock(networkLock);
-    return networkStatus;
+    return networkStatus.state;
+}
+
+void ReadNetworkStatus(NetworkStatus &status)
+{
+    std::lock_guard lock(networkLock);
+    status.state = networkStatus.state;
+    status.manualAddress = networkStatus.manualAddress;
+    status.attempt = networkStatus.attempt;
+    status.detail.assign(networkStatus.detail);
 }
 
 }  // namespace dash::ftp

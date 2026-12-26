@@ -69,14 +69,15 @@ DebuggerAddress LoadDebugger()
     ini::Document settings;
     if (ini::Document::LoadFile(console_status::DEBUGGER_SETTINGS_PATH, &settings) == ini::Result::READ_FAILED)
         return value;
-    std::string fixed = debugger_line::FirstAddress(settings.GetStringValue("", "static_ip", ""));
+    std::string staticAddress = settings.GetStringValue("", "static_ip", "");
+    std::string fixed(debugger_line::FirstAddress(staticAddress));
     std::optional<xodk::network::Ipv4Address> address = xodk::network::ParseAddress(fixed);
     if (address && IsSet(*address))
         return DebuggerAddress{true, *address};
     // On DHCP: the address it has now (from its status line), so the tab shows it and STATIC starts from it.
     const console_status::Debugger debugger = console_status::Get().debugger;
     debugger_line::Facts facts{true, debugger.statusText, debugger.name, debugger.staticAddress, debugger.ownBits};
-    std::string current = debugger_line::DescribeTransports(facts).address;
+    std::string current(debugger_line::DescribeTransports(facts).address);
     std::optional<xodk::network::Ipv4Address> now = xodk::network::ParseAddress(current.substr(0, current.find(':')));
     if (now)
         value.address = *now;

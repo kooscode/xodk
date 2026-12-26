@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // Menus and navigation (ui.hpp): directions from the D-pad or the stick, the tabs' buttons, menus of large buttons, and
-// the launch animation (XODK Dash's: a flash, the line, a fade to black).
+// the launch animation (a flash, the line, a fade to black).
 
 #include "ui/theme_private.h"
 #include <xodk/ui/ui.hpp>

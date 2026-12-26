@@ -86,6 +86,8 @@ xodk/
                   check_kernel_imports.py, compact_unwind_tables.py, xodk-cc / xodk-c++ / xodk-link / xodk-ar, xodk
   make/           toolchain.mk and rules.mk (xodk.mk includes them), print_flags.mk (for bin/xodk-cc)
   share/          certificates/mozilla_ca_bundle.pem: the certificate authorities for HTTPS (XODK_CA_BUNDLE = yes puts it on the disc)
+                  fonts/vegur_regular.otf, vegur_bold.otf, vegur_light.otf: Vegur (CC0-1.0), a font family for menus and
+                  tools (docs/ui.md, "Fonts")
   vscode/         the VS Code files `make vscode` puts in a title's .vscode/ (manual/: `make vscode_manual`, without the extension)
   samples/        one complete title per folder; make in its folder builds it
   tools/          XODK Dash, the debug dashboard (source and its prebuilt xodk_dash.xbe), and isonator/, the launcher `make iso` and

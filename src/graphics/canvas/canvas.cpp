@@ -1768,6 +1768,21 @@ void PrepareGlyphs(Font font, const char *text)
     }
 }
 
+bool SetLetterSpacing(Font font, float units)
+{
+    LoadedFont *loaded = FindLoadedFontToChange(font);
+    if (loaded == nullptr)
+        return false;
+    loaded->letterSpacing = SnapLetterSpacing(units, loaded->pixelsPerUnit);
+    return true;
+}
+
+float GetLetterSpacing(Font font)
+{
+    const LoadedFont *loaded = FindLoadedFont(font);
+    return loaded != nullptr ? loaded->letterSpacing / loaded->pixelsPerUnit : 0;
+}
+
 float GetFontHeight(Font font)
 {
     if (const LoadedFont *loaded = FindLoadedFont(font))
@@ -1784,9 +1799,9 @@ float MeasureText(const char *text, Font font)
         if (loaded == nullptr)
             width += GLYPH_WIDTH;
         else if (FindFallbackGlyph(*loaded, character, false, &fallback))
-            width += fallback.glyph.advance / loaded->pixelsPerUnit;
+            width += GetPenStep(*loaded, fallback.glyph);
         else
-            width += LoadedGlyphOf(*loaded, character).advance / loaded->pixelsPerUnit;
+            width += GetPenStep(*loaded, LoadedGlyphOf(*loaded, character));
     }
     return width;
 }
@@ -1818,7 +1833,7 @@ void DrawText(float x, float y, Colour colour, const char *text, Font font)
                 AddGlyph(atlas, Rect{glyph.x, glyph.y, glyph.width, glyph.height},
                          Rect{pen + glyph.left / unit, baseline - glyph.top / unit, glyph.width / unit, glyph.height / unit});
             }
-            pen += glyph.advance / unit;
+            pen += GetPenStep(*loaded, glyph);
         }
         DrawGlyphs(atlas, modulation);
         return;

@@ -45,7 +45,11 @@ Each was learned on a console or in a screenshot.
    buttons, tabs, selection bars and keys while the widgets keep their layout, labels and input; `buttonFont`,
    `headingFont`, `buttonText` and `litButtonText` set the lettering (`ui_skin` shows all of it). A loaded font is
    sharp only at scale 1: give the larger roles a font loaded at their size (`menuFont` with `menuTextScale = 1`,
-   `dialogTitleFont` with `dialogTitleScale = 1`, `buttonFont` with `buttonTextScale = 1`). `ui_menu` (an orange accent), `ui_fonts`
+   `dialogTitleFont` with `dialogTitleScale = 1`, `buttonFont` with `buttonTextScale = 1`, `treeLabelFont` for a tree's
+   large labels). A title without a font
+   of its own may use the SDK's Vegur (CC0-1.0; `share/fonts/vegur_regular.otf`, `share/fonts/vegur_bold.otf`,
+   `share/fonts/vegur_light.otf`): copied to its disc for
+   `canvas::LoadFontFile`, or built in with `#embed` for `canvas::LoadFont`. `ui_menu` (an orange accent), `ui_fonts`
    (Orbitron in every widget), XODK Dash (`DashTheme` in `tools/xodk_dash/screen.cpp`) and `neon_alley`'s options
    (`MakeNeonTheme`) are four looks from one set of widgets. Work the look out with the person, like a 3D title's. When
    a widget cannot do what the screen needs, say so and ask for it in XODK; a hand-drawn copy drifts from the theme.

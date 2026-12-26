@@ -44,6 +44,9 @@ void Stop();
 // Stops the server and the network as Stop does, then starts them again: the console's network settings changed.
 void Restart();
 
-[[nodiscard]] NetworkStatus GetNetworkStatus();
+// The network's state alone, and its whole status into status, whose detail's string is reused (the screen reads both
+// several times a second and must not allocate for them).
+[[nodiscard]] NetworkState GetNetworkState();
+void ReadNetworkStatus(NetworkStatus &status);
 
 }  // namespace dash::ftp

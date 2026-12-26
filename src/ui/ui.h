@@ -99,6 +99,11 @@ typedef struct xodk_ui_theme {
     uint8_t dialog_title_font;       // an xodk_canvas_font
     xodk_ui_colour lit_lamp_ring;    // flat_shading: a lit lamp's ring; alpha 0: text
     xodk_ui_colour on_lamp_fill;     // a lamp that is on; alpha 0: accent
+    bool own_tree_label_font;        // a tree's large labels in tree_label_font at scale 1
+    uint8_t tree_label_font;         // an xodk_canvas_font
+    float status_line_gap;           // a status block's space under its name and each line; 0: 6 and 4
+    float status_block_gap;          // the space under its last line; 0: 6
+    float tree_row_height;           // a tree's rows this tall (the tallest label at the least); 0: XODK_UI_TREE_ROW_HEIGHT, or that label + 4
 } xodk_ui_theme;
 
 typedef enum xodk_ui_background {
@@ -644,6 +649,7 @@ typedef struct xodk_ui_keyboard_state {
     int column;
     bool shifted;
     const char *enter_label;  // the word on the enter key and in START's hint in place of ENTER; null for ENTER
+    bool cancel_with_b;       // B cancels, as BACK does, in place of deleting (the DEL key deletes)
 } xodk_ui_keyboard_state;
 
 typedef enum xodk_ui_keyboard_result {

@@ -127,18 +127,21 @@ Colour GetLampTextColour(Lamp lamp)
 
 float DrawStatus(float x, float y, float width, std::string_view name, Lamp lamp, std::span<const StatusLine> lines)
 {
-    // Where the name's line starts under y, and the space between it and the first line.
+    // Where the name's line starts under y; the space between it and the first line, between two lines and under the
+    // last one, unless the theme's statusLineGap and statusBlockGap set them.
     constexpr float NAME_OFFSET = 4;
-    constexpr float LINES_GAP = 6;
     const Theme &theme = GetTheme();
+    const float linesGap = theme.statusLineGap > 0 ? theme.statusLineGap : 6;
+    const float lineGap = theme.statusLineGap > 0 ? theme.statusLineGap : 4;
+    const float blockGap = theme.statusBlockGap > 0 ? theme.statusBlockGap : 6;
     // The lamp is centred on the name's line and the lines start under it, in any font.
     float textHeight = GetTextHeight();
     DrawLamp(x + 6, y + NAME_OFFSET + textHeight / 2, lamp);
     DrawProminentText(x + 20, y + NAME_OFFSET, name, lamp == Lamp::OFF ? theme.dimText : theme.text);
     // A line too long for the room breaks after its label ("IP: ").
     float room = width - 22;
-    float lineHeight = textHeight + 4;
-    float lineY = y + NAME_OFFSET + textHeight + LINES_GAP;
+    float lineHeight = textHeight + lineGap;
+    float lineY = y + NAME_OFFSET + textHeight + linesGap;
     // The pieces of a line, kept between frames so a steady status panel allocates nothing.
     static std::string piece;
     static std::string shortened;
@@ -155,7 +158,7 @@ float DrawStatus(float x, float y, float width, std::string_view name, Lamp lamp
         }
         lineY += lineHeight;
     }
-    return lineY + 6;
+    return lineY + blockGap;
 }
 
 float DrawStatus(float x, float y, float width, std::string_view name, Lamp lamp, std::initializer_list<StatusLine> lines)

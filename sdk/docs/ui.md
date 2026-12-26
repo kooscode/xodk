@@ -225,7 +225,7 @@ The theme also holds the screen around the widgets:
 
 | Field | Does |
 |---|---|
-| `background` | what `BeginFrame` draws first: `NONE` (the title draws its own), `GRADIENT` (`backgroundTop` to `backgroundBottom`), `GRID` (the gradient, a perspective grid in the accent and rising sparks, as XODK Dash), `PICTURE` (`backgroundPicture`, a canvas texture, over the whole screen) |
+| `background` | what `BeginFrame` draws first: `NONE` (the title draws its own), `GRADIENT` (`backgroundTop` to `backgroundBottom`), `GRID` (the gradient, a perspective grid in the accent and rising sparks), `PICTURE` (`backgroundPicture`, a canvas texture, over the whole screen) |
 | `scanlines`, `darkSides` | what `EndFrame` draws over everything: a dark line every third row, the screen's edges shaded |
 | `capitals` | every widget's text in capitals (labels, names, dialogs); typed text stays as typed |
 | `dialogTitleScale`, `menuTextScale` | the largest size of a dialog's title and wait body, and of a menu's labels; 0 (the default) picks 2 and 3 at 720p, 1.5 and 2 at 480p, so a screen needs no per-mode sizes |
@@ -234,6 +234,7 @@ The theme also holds the screen around the widgets:
 | `ownButtonFont`, `buttonFont`, `ownHeadingFont`, `headingFont` | another font for box buttons' labels and for headings than `font`; a wider letter spacing is a bitmap font loaded with a larger gap |
 | `ownMenuFont`, `menuFont` | `DrawMenu`'s labels in a font of their own in place of `buttonFont` (or `font`): a font loaded at the menu's size, drawn with `menuTextScale = 1` |
 | `ownDialogTitleFont`, `dialogTitleFont` | a dialog's title and a wait's body in a font of their own: loaded at the title's size, drawn with `dialogTitleScale = 1`; the dialog is laid out by its height |
+| `ownTreeLabelFont`, `treeLabelFont` | a tree's large labels (`labelScale` above 1) in a font of their own: loaded at their size and drawn at scale 1, whatever the `labelScale`; the tree's rows are sized by its height |
 | `buttonText`, `litButtonText` | the labels of box buttons, unlit and lit, when their alpha is above 0 |
 | `buttonTextScale` | the largest scale of a box button's label where its options give no `textScale`; 0 (the default) is 2. A label is drawn smaller where its button is too narrow or too low for it |
 | `selectorFill`, `selectorText`, `selectorArrows` | a selector's look (`DrawSelector`, a form's `CHOICE`): the plate behind the value, the value, and the arrows that have a value their way. Alpha 0 (the default) keeps the accent's: a faint accent plate with an accent edge, the value in `accent`, the arrows in `accentLight`. A `selectorFill` is drawn without an edge, for a selector that does not outweigh its row |
@@ -241,9 +242,12 @@ The theme also holds the screen around the widgets:
 | `font` | every widget's text: a built-in font or one loaded from a file ("Fonts" below) |
 | `flatShading` | flat widgets ("Flat widgets" below): every part a widget draws by itself in one colour, with no gradient, highlight, rim or fading rule. Off by default |
 | `onLampFill`, `litLampRing` | a lamp's colours (`DrawLamp`, `DrawStatus`). `onLampFill` is the lamp that is on, shaded or flat; alpha 0 (the default) is `accent`. Shaded, its rim and highlight are shaded from it (the rim is `accentDark` while it is unset). `litLampRing` is, with `flatShading`, the ring of a lamp that is on, waiting or failed, for a ring quieter than the text colour; alpha 0 (the default) is `text`. A waiting lamp is `warning`, a failed one `error`, and a lamp that is off keeps its ring in `metal` |
+| `treeRowHeight` | the height of a tree's rows (`DrawTree`), for a denser tree: the rows are that tall, or as tall as the tallest label where that is more. 0 (the default) keeps `TREE_ROW_HEIGHT` (20), or the tallest label + 4 |
+| `statusLineGap`, `statusBlockGap` | a status block's spacing (`DrawStatus`): the space under its name and under each of its lines, and the space under its last line. 0 (the default) keeps 6 under the name, 4 under a line and 6 under the block; a card of several blocks and lines of its own sets both (1 and 5) for one line step |
 | `textShadows` | the dark shadow of `DrawShadowedText` under the widgets' prominent text: a status block's name, the selected tab's label, a dialog's title, a tree's large labels, a `ui::Screen`'s lines and `PlayLaunch`'s text. Off by default: that text is plain. `ui::DrawShadowedText` itself always draws its shadow |
 
-XODK Dash's green theme, with the grid, the scanlines and dark sides, is `DashTheme()` in `tools/xodk_dash/screen.cpp`.
+XODK Dash's theme is `DashTheme()` in `tools/xodk_dash/screen.cpp`: flat, in one green on a plain background, with a
+`drawSurface` for its panels' edges, its tabs' plates and its lists' selected row.
 
 ### Flat widgets
 
@@ -350,6 +354,7 @@ font once for each size and set the role's scale to 1.
 | box buttons' labels | `buttonFont` (`ownButtonFont`) | `buttonTextScale`, or a button's `textScale` |
 | `DrawMenu`'s labels | `menuFont` (`ownMenuFont`); else `buttonFont`, else `font` | `menuTextScale` |
 | a dialog's title and a wait's body | `dialogTitleFont` (`ownDialogTitleFont`) | `dialogTitleScale` |
+| a tree's large labels (`labelScale` above 1) | `treeLabelFont` (`ownTreeLabelFont`) | none: it is drawn at scale 1 |
 
 ```cpp
 std::optional<ui::Font> body = canvas::LoadFontFile("D:\\assets\\title_font.ttf", 11);
@@ -367,21 +372,20 @@ if (body && large) {
 }
 ```
 
-Three places still scale the theme's font and have no font of their own; with a loaded font, give them scale 1 or
-draw the text in another font: a tree's `labelScale` (the title sets it; leave it at 1, or draw the rows with
-`ui::BeginList` and `ui::DrawTextInFont`), `ui::PlayLaunch`'s line (scale 2 where it fits) and the title of
-`ui::Screen::Choose` (scale 2). Text a title draws itself takes any font with `ui::DrawTextInFont`.
+Two places still scale the theme's font and have no font of their own: `ui::PlayLaunch`'s line (scale 2 where it
+fits) and the title of `ui::Screen::Choose` (scale 2). Text a title draws itself takes any font with
+`ui::DrawTextInFont`.
 
 The widgets take their sizes from the theme's font, so a font of any height lines up as the built-in ones do. With
 the built-in fonts every size is the constant below; a taller font grows the part:
 
 | Part | Size |
 |---|---|
-| a status block (`DrawStatus`) | the lamp centred on the name's line, the lines a text height + 6 under the name's top, a line every text height + 4 |
+| a status block (`DrawStatus`) | the lamp centred on the name's line, the lines a text height + 6 under the name's top, a line every text height + 4 (the theme's `statusLineGap` in place of the 6 and the 4) |
 | hints (`DrawHint`, `DrawHints`, a dialog's and the keyboard's) | glyphs `ui::GetHintsHeight()` tall: 18, or the text height + 2 where that is more; the labels centred on them |
 | headings and sections | `ui::GetHeadingHeight()` and `ui::GetSectionHeight()`: `HEADING_HEIGHT` (22) and `SECTION_HEIGHT` (14), or the text height + 6 where that is more, in the theme's `headingFont` when set |
 | the tabs' row | `TAB_HEIGHT` (22), or the text height + 6 where that is more, unless `TabsOptions::height` is set; `ui::GetTabsPanelArea` gives the panel under it |
-| a tree's rows | `TREE_ROW_HEIGHT` (20), or the tallest label (the text height times its `labelScale`) + 4 where that is more |
+| a tree's rows | `TREE_ROW_HEIGHT` (20), or the tallest label (the text height times its `labelScale`, or the height of `treeLabelFont`) + 4 where that is more |
 | the keyboard's keys | 24, or the text height + 4 where that is more; `ui::PlaceKeyboard` gives the keyboard's size |
 | a form's text box | 22, or the text height + 6 where that is more |
 | a warning sign's "!" | 8 units tall in a sign 14 wide, whatever the font's height; a dialog's sign on its title's middle |
@@ -428,7 +432,16 @@ std::optional<ui::Font> font = canvas::LoadBitmapFont(lettering, 18);
 - The first font loaded links FreeType into the title: about 510 KB of XBE. A title on the built-in fonts pays nothing.
 - A font's glyphs take GPU memory (an atlas 512 texels wide, as tall as the size needs) until `canvas::UnloadFont` or
   `ui::Close`.
+- The canvas applies no kerning: each glyph stands where the font's advance widths put it. A font whose capitals
+  stand close (in Vegur F and T have no pixel between them at any size) reads better in capitals a pixel apart:
+  `canvas::SetLetterSpacing(font, 0.7f)` adds that after each letter of a loaded font, as whole output pixels (0.7
+  units is one at 480 and at 720 lines), in everything measured and drawn in it. XODK Dash sets it on its three sizes.
 - Check the font's licence: the sample `samples/ui/ui_fonts` ships Orbitron under the SIL Open Font License.
+- The SDK ships one font family free for any title: Vegur (CC0-1.0) in three cuts, `share/fonts/vegur_regular.otf`,
+  `vegur_bold.otf` and `vegur_light.otf` (ASCII and most Western European letters; it has no italic). Copy a cut to
+  the title's disc and load it with `canvas::LoadFontFile`, or build it into the XBE with `#embed`
+  (`XODK_CXXFLAGS_EXTRA := --embed-dir=/path/to/xodk/share/fonts -Wno-c23-extensions`) and load it with
+  `canvas::LoadFont`, as XODK Dash does with the regular cut at 11, 14 and 18 units.
 
 ## Widgets
 
@@ -646,11 +659,12 @@ selector) shows the focus with `ui::DrawFocusRing(rect)`. Lists and menus keep t
 
 ### Trees
 
-`ui::DrawTree(area, nodes, selected, listState)` draws `ui::TreeNode`s as rows 20 units tall (`ui::TREE_ROW_HEIGHT`; taller where the font or a large label needs it),
+`ui::DrawTree(area, nodes, selected, listState)` draws `ui::TreeNode`s as rows 20 units tall (`ui::TREE_ROW_HEIGHT`; taller where the font or a large label needs it, or as tall as the theme's `treeRowHeight`),
 scrolled to the selection; a selected label too long for its row scrolls as a marquee. A node has a `depth`, a `label`,
 an `icon` (`FOLDER`, `FILE` or `NONE`), an arrow when `expandable` (pointing down when `open`), and optional `detail`
 (dim, after the label), `note` (amber, after the label) and `info` (at the right). `labelScale = 1.5f` makes the rows that
-matter most larger; `highlighted` draws a folder's icon in the accent.
+matter most larger (in the theme's `treeLabelFont` at scale 1 where it is set, so a loaded font stays sharp);
+`highlighted` draws a folder's icon in the accent.
 
 The tree draws what it is given: the title keeps which folders are open, lists the visible nodes each frame (a closed
 folder's children left out), and opens or closes a folder on A or right and left.
@@ -725,8 +739,8 @@ show in every kind; what differs:
 | `WAIT` | `title` and `body` in large dim text, no hints, until the title stops drawing it; `progress` (0 to 1) adds a progress bar, `sweep` a sweeping band for work of unknown length; in the accent |
 | `WARNING` | a destructive question: red, a warning sign before the title, `alert` in red; `canConfirm = false` leaves only B |
 
-A title shown is never cut: a long one is drawn smaller, down to scale 1, then over more lines, and the box grows to
-what it holds. "\n" in the detail starts a new line. `detailRuns` (text runs, below) takes the detail's place where words need styles of their own (a save's
+A title shown is never cut: a long one is drawn smaller, down to scale 1 (with a `dialogTitleFont`, in the theme's
+font where that is the smaller one), then over more lines, and the box grows to what it holds. "\n" in the detail starts a new line. `detailRuns` (text runs, below) takes the detail's place where words need styles of their own (a save's
 name in the accent).
 
 **A third answer:** a QUESTION or WARNING with `dialog.alternative = "DON'T SAVE"` shows a third hint between the
@@ -776,7 +790,8 @@ the same keys with SDL or with the widgets:
 
 While the keyboard is open, give it every button press: the D-pad or the left stick moves over the keys, A presses the
 selected key, B deletes, X types a space (a dot on the address layouts), Y shifts, START enters, BACK cancels, the
-triggers move the caret. `keyboard.enterLabel = "SIGN IN"` puts the title's own word on the enter key and in START's
+triggers move the caret. `keyboard.cancelWithB = true` makes B cancel as BACK does (the DEL key then deletes, and
+the hints show B CANCEL), for a short entry on a keypad. `keyboard.enterLabel = "SIGN IN"` puts the title's own word on the enter key and in START's
 hint in place of ENTER (translated as the keyboard's other words are; the key keeps its width, so keep it short).
 
 ```cpp
@@ -861,7 +876,7 @@ ui::DrawRuns(x, y, {{"SLOT 1", theme.accentPale}, {", 49 BYTES", theme.dimText}}
 
 ## Leaving for another title
 
-`ui::PlayLaunch("STARTING " + name)` plays XODK Dash's launch animation (a flash, the line, a fade to black) and
+`ui::PlayLaunch("STARTING " + name)` plays a launch animation (a flash, the line, a fade to black) and
 returns; then `xodk::title::LaunchTitle` starts the title from the black frame it left. `ui::PlayLaunch(text, detail)`
 adds smaller lines under the text that stand with it to the end ("THE SETTINGS COULD NOT BE SAVED"). A dashboard
 that sets the launch type and the launching title's ID itself passes a `title::LaunchPage` in place of the data
@@ -931,12 +946,15 @@ reference), and the widgets shorten, wrap and put text in capitals in buffers th
 builds for them is the title's: `ui::Hint`, `ui::StatusLine`, `ui::TreeNode` and `ui::Dialog` hold their words as
 `std::string`, so one with a text longer than 10 characters allocates each time it is made (libc++ keeps shorter ones
 inside the string). Make those that do not change once (a `static const` list, rows made again when a folder opens),
-and write numbers into a `char` buffer with `snprintf` rather than joining strings; a legend made from the widgets' own
+write numbers into a `char` buffer with `snprintf` rather than joining strings, and shorten or capitalise text that
+changes into a string kept between frames (`ui::ShortenToWidth(text, width, scale, storage)`, `ui::UpperCase(text,
+storage)`: the versions that return a `std::string` allocate each time); a legend made from the widgets' own
 hints fills a kept list (`ui::GetKeyboardHints(keyboard, hints)`, `ui::GetDialogHints(dialog, hints)`). Text in the
 theme's capitals, translated words and a dialog's own answer labels of any length allocate nothing once seen.
-`ui_stress`, `ui_gallery`, `ui_file_browser` and `ui_saves` allocate nothing in a steady frame. XODK Dash's main screen
-makes about 96 allocations a second: it remakes its console card and subtitle (the address, the FTP clients, the
-debugger) four times a second from the network's live state, and the frames between allocate nothing.
+`ui_stress`, `ui_gallery`, `ui_file_browser` and `ui_saves` allocate nothing in a steady frame, and neither does XODK
+Dash on any of its tabs: it makes its console card and its addresses again four times a second from the network's
+live state, into strings and lists it keeps, reads the console's status on a thread of its own, and keeps its
+dialogs, its log lines and its extension rows until what they show changes (`tools/xodk_dash/screen.cpp`).
 
 Besides the state structures the title owns, the widgets keep those buffers, the fitted texts, the dialogs' layouts and
 the words translated. The two font atlases take about 220 KB of GPU memory while the canvas is open. A title links only

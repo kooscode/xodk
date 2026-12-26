@@ -145,6 +145,9 @@ float xodk_canvas_measure_text(const char *text, xodk_canvas_font font);
 // A loaded font's value in font; false when it could not be loaded.
 bool xodk_canvas_load_font(const void *data, size_t bytes, float height, xodk_canvas_font *font);
 bool xodk_canvas_load_font_file(const char *path, float height, xodk_canvas_font *font);
+// Space after each letter of a loaded font, in canvas units, taken as whole output pixels; 0 is the font's own.
+bool xodk_canvas_set_letter_spacing(xodk_canvas_font font, float units);
+float xodk_canvas_get_letter_spacing(xodk_canvas_font font);
 // A bitmap font (canvas.hpp's LoadBitmapFont): pixels is width x height of 0xAARRGGBB, glyphs has glyph_count entries from
 // first_character on, and every glyph is glyph_height texels tall.
 typedef struct xodk_canvas_bitmap_glyph {

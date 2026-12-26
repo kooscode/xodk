@@ -2,36 +2,23 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- SPDX-FileCopyrightText: 2026 XODK contributors -->
 <!-- XODK Dash's logo: XODK in the letters of OXOS's oxos_trainers_logo.svg (its X and O, relicensed MIT by its author for XODK; D and K drawn
-     to match) over "DEBUG DASHBOARD" in the same lettering. Loaded with SDL_image (nanosvg), which draws no filters and no fading strokes: the glow and the rules beside the
-     banner are drawn by screen.cpp. -->
-<defs>
-<linearGradient id="metal" x1="0" y1="284" x2="0" y2="426" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#C9D3C2"/><stop offset="0.45" stop-color="#5E6B58"/><stop offset="0.5" stop-color="#2A3326"/><stop offset="1" stop-color="#6F7D67"/>
-</linearGradient>
-<linearGradient id="xg" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#F4FFE6"/><stop offset="0.5" stop-color="#C9F58A"/><stop offset="0.5" stop-color="#8BE31F"/><stop offset="1" stop-color="#3C7A0C"/>
-</linearGradient>
-</defs>
+     to match) over "DEBUG DASHBOARD" in the same lettering, flat: the X, the banner and the diamonds in the dash's green, O, D and K in its light
+     grey, no gradients and no outlines. Drawn into PNG files by make dash_logo; the rules beside the banner are drawn by screen.cpp. -->
 <g transform="translate(190.40 8) scale(0.36) translate(-278 -289)">
-<g id="letters" fill="url(#metal)" stroke="#8BE31F" stroke-width="2" stroke-opacity="0.8">
+<g id="letters" fill="#C2CCC4">
 <path id="O" d="M567.5 329.1Q567.5 317.7 556.1 317.7H523.8Q512.4 317.7 512.4 329.1V389.9Q512.4 401.3 523.8 401.3H556.1Q567.5 401.3 567.5 389.9ZM601.8 389.9Q601.8 409.9 592.7 418.9Q583.7 427.9 563.8 427.9H516.2Q496.3 427.9 487.3 418.9Q478.2 409.9 478.2 389.9V329.1Q478.2 309.1 487.3 300.1Q496.3 291.1 516.2 291.1H563.8Q583.7 291.1 592.7 300.1Q601.8 309.1 601.8 329.1Z"/>
 <path id="D" d="M767.5 329.1Q767.5 317.7 756.1 317.7H712.4V401.3H756.1Q767.5 401.3 767.5 389.9ZM801.8 389.9Q801.8 409.9 792.7 418.9Q783.7 427.9 763.8 427.9H678.2V291.1H763.8Q783.7 291.1 792.7 300.1Q801.8 309.1 801.8 329.1Z"/>
 <polygon id="K" points="878.2,291.1 912.4,291.1 912.4,340.3 956.1,291.1 1001.8,291.1 941,359.5 1001.8,427.9 956.1,427.9 912.4,378.7 912.4,427.9 878.2,427.9"/>
 </g>
-<g id="X-metal" data-oxos-phase="start" fill="url(#metal)" stroke="#8BE31F" stroke-width="2" stroke-opacity="0.8">
-<polygon points="410.71,406.67 410.71,430.71 386.67,430.71 340.00,384.04 293.33,430.71 269.29,430.71 269.29,406.67 315.96,360 269.29,313.33 269.29,289.29 293.33,289.29 340.00,335.96 386.67,289.29 410.71,289.29 410.71,313.33 364.04,360"/>
-</g>
-<g id="X" data-oxos-phase="end" fill="url(#xg)" stroke="#0B1F04" stroke-width="3" stroke-linejoin="round">
-<polygon transform="translate(340 360) rotate(45)" points="-100,0 -83,-17 83,-17 100,0 83,17 -83,17" stroke="none"/>
-<polygon transform="translate(340 360) rotate(-45)" points="-100,0 -83,-17 83,-17 100,0 83,17 -83,17" stroke="none"/>
-<polygon transform="translate(340 360)" points="70.71,46.67 70.71,70.71 46.67,70.71 0,24.04 -46.67,70.71 -70.71,70.71 -70.71,46.67 -24.04,0 -70.71,-46.67 -70.71,-70.71 -46.67,-70.71 0,-24.04 46.67,-70.71 70.71,-70.71 70.71,-46.67 24.04,0" fill="none"/>
+<g id="X" fill="#4CC538">
+<polygon transform="translate(340 360)" points="70.71,46.67 70.71,70.71 46.67,70.71 0,24.04 -46.67,70.71 -70.71,70.71 -70.71,46.67 -24.04,0 -70.71,-46.67 -70.71,-70.71 -46.67,-70.71 0,-24.04 46.67,-70.71 70.71,-70.71 70.71,-46.67 24.04,0"/>
 </g>
 </g>
-<g id="DEBUG_DASHBOARD" fill="url(#xg)" fill-rule="evenodd">
+<g id="DEBUG_DASHBOARD" fill="#4CC538" fill-rule="evenodd">
 <path transform="translate(151.53 70) scale(1.15)" d="M0.00 0.00 L11.80 0.00 L15.00 3.20 L15.00 18.80 L11.80 22.00 L0.00 22.00 Z M4.60 4.60 L4.60 17.40 L10.40 17.40 L10.40 4.60 Z M23.20 0.00 L33.50 0.00 L33.50 4.60 L24.60 4.60 L24.60 8.70 L31.00 8.70 L31.00 13.30 L24.60 13.30 L24.60 17.40 L33.50 17.40 L33.50 22.00 L23.20 22.00 L20.00 18.80 L20.00 3.20 Z M40.00 0.00 L51.80 0.00 L55.00 3.20 L55.00 8.80 L53.40 11.00 L55.00 13.20 L55.00 18.80 L51.80 22.00 L40.00 22.00 Z M44.60 4.60 L44.60 8.70 L50.40 8.70 L50.40 4.60 Z M44.60 13.30 L44.60 17.40 L50.40 17.40 L50.40 13.30 Z M60.00 0.00 L64.60 0.00 L64.60 17.40 L70.40 17.40 L70.40 0.00 L75.00 0.00 L75.00 18.80 L71.80 22.00 L63.20 22.00 L60.00 18.80 Z M95.00 0.00 L83.20 0.00 L80.00 3.20 L80.00 18.80 L83.20 22.00 L91.80 22.00 L95.00 18.80 L95.00 9.40 L87.80 9.40 L87.80 13.80 L90.40 13.80 L90.40 17.40 L84.60 17.40 L84.60 4.60 L95.00 4.60 Z M118.00 0.00 L129.80 0.00 L133.00 3.20 L133.00 18.80 L129.80 22.00 L118.00 22.00 Z M122.60 4.60 L122.60 17.40 L128.40 17.40 L128.40 4.60 Z M138.00 22.00 L138.00 3.20 L141.20 0.00 L149.80 0.00 L153.00 3.20 L153.00 22.00 L148.40 22.00 L148.40 14.30 L142.60 14.30 L142.60 22.00 Z M142.60 9.70 L148.40 9.70 L148.40 4.60 L142.60 4.60 Z M173.00 0.00 L161.20 0.00 L158.00 3.20 L158.00 10.30 L161.20 13.30 L168.40 13.30 L168.40 17.40 L158.00 17.40 L158.00 22.00 L169.80 22.00 L173.00 18.80 L173.00 11.90 L169.80 8.70 L162.60 8.70 L162.60 4.60 L173.00 4.60 Z M178.00 0.00 L182.60 0.00 L182.60 8.70 L188.40 8.70 L188.40 0.00 L193.00 0.00 L193.00 22.00 L188.40 22.00 L188.40 13.30 L182.60 13.30 L182.60 22.00 L178.00 22.00 Z M198.00 0.00 L209.80 0.00 L213.00 3.20 L213.00 8.80 L211.40 11.00 L213.00 13.20 L213.00 18.80 L209.80 22.00 L198.00 22.00 Z M202.60 4.60 L202.60 8.70 L208.40 8.70 L208.40 4.60 Z M202.60 13.30 L202.60 17.40 L208.40 17.40 L208.40 13.30 Z M221.20 0.00 L229.80 0.00 L233.00 3.20 L233.00 18.80 L229.80 22.00 L221.20 22.00 L218.00 18.80 L218.00 3.20 Z M222.60 4.60 L222.60 17.40 L228.40 17.40 L228.40 4.60 Z M238.00 22.00 L238.00 3.20 L241.20 0.00 L249.80 0.00 L253.00 3.20 L253.00 22.00 L248.40 22.00 L248.40 14.30 L242.60 14.30 L242.60 22.00 Z M242.60 9.70 L248.40 9.70 L248.40 4.60 L242.60 4.60 Z M258.00 22.00 L258.00 0.00 L269.80 0.00 L273.00 3.20 L273.00 8.80 L269.80 12.00 L269.00 12.00 L273.00 22.00 L267.80 22.00 L266.10 12.00 L262.60 12.00 L262.60 22.00 Z M262.60 7.40 L268.40 7.40 L268.40 4.60 L262.60 4.60 Z M278.00 0.00 L289.80 0.00 L293.00 3.20 L293.00 18.80 L289.80 22.00 L278.00 22.00 Z M282.60 4.60 L282.60 17.40 L288.40 17.40 L288.40 4.60 Z"/>
 </g>
 <g id="rules">
-<polygon fill="#C9F58A" points="141.53,82.90 145.53,78.90 149.53,82.90 145.53,86.90"/>
-<polygon fill="#C9F58A" points="490.48,82.90 494.48,78.90 498.48,82.90 494.48,86.90"/>
+<polygon fill="#4CC538" points="141.53,82.90 145.53,78.90 149.53,82.90 145.53,86.90"/>
+<polygon fill="#4CC538" points="490.48,82.90 494.48,78.90 498.48,82.90 494.48,86.90"/>
 </g>
 </svg>

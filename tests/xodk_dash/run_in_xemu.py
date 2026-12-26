@@ -59,8 +59,9 @@ PAD = {"A": ("A", 1), "B": ("B", 1), "X": ("X", 1), "Y": ("Y", 1), "UP": ("HATY"
        "RIGHT": ("HATX", 1), "LT": ("LT", 255), "RT": ("RT", 255),
        "START": ("START", 1), "BACK": ("BACK", 1)}
 # The IPv4 keyboard's keys (src/input/screen_keyboard): row and column of each character, the selection starting on "1".
+# "<" is its DEL key: the dash's keyboard has B cancel, so deleting is the key's.
 IPV4_KEYS = {"1": (0, 0), "2": (0, 1), "3": (0, 2), "4": (1, 0), "5": (1, 1), "6": (1, 2), "7": (2, 0), "8": (2, 1), "9": (2, 2),
-             ".": (3, 0), "0": (3, 1)}
+             ".": (3, 0), "0": (3, 1), "<": (3, 2)}
 
 results = []
 
@@ -486,10 +487,8 @@ def debugger_address_checks(pad, shoot):
     press(pad, "RIGHT")
     press(pad, "A")  # STATIC
     press(pad, "DOWN")
-    press(pad, "A")  # type the address on the IPv4 keyboard: 0.0.0.0 deleted, 10.0.2.250 typed, START enters it
-    for _ in range(len("0.0.0.0")):
-        press(pad, "B")
-    type_address(pad, "10.0.2.250")
+    press(pad, "A")  # type the address on the IPv4 keyboard: 0.0.0.0 deleted with DEL, 10.0.2.250 typed, START enters it
+    type_address(pad, "<" * len("0.0.0.0") + "10.0.2.250")
     press(pad, "START")
     time.sleep(0.5)
     shoot("15_debugger_address.png")
@@ -813,17 +812,20 @@ def main_checks(xemu_pid, pad, serial, shoot, arguments):
     shoot("05_address_static.png")
     press(pad, "DOWN")
     press(pad, "A")
-    press(pad, "B")  # 10.0.2.1 left in the box
-    type_address(pad, "9")
+    type_address(pad, "<9")  # DEL leaves 10.0.2.1 in the box, then 10.0.2.19
     time.sleep(0.5)
     shoot("06_ip_editor.png")
-    press(pad, "BACK")  # cancelled: the address stays 10.0.2.15
+    press(pad, "B")  # cancelled: the address stays 10.0.2.15 and the keyboard closes
+    press(pad, "A")
+    type_address(pad, "<<7")
+    press(pad, "BACK")  # cancelled again, with BACK
+    # With the keyboard closed, five rows down is the buttons' row and A applies; left open, the presses would type.
     for _ in range(5):
         press(pad, "DOWN")
     mark = len(serial.text())
     press(pad, "A")
     saved = serial.wait_for("ftp: network settings saved: static 10.0.2.15, mask 255.255.255.0, gateway 10.0.2.2", 20, after=mark)
-    check("IP ADDRESS saves the static settings (the cancelled edit left 10.0.2.15)", saved)
+    check("B and BACK cancel an address being typed: the keyboard closes and the address stays 10.0.2.15", saved)
     restarted = serial.wait_for("ftp: ftp://10.0.2.15/ (fixed address", 60, after=mark)
     check("the network starts again with the fixed address", restarted)
     time.sleep(2)

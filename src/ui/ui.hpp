@@ -118,7 +118,8 @@ using SurfaceDrawer = bool (*)(const Rect *rect, float radius, Surface surface, 
 //
 // A loaded font's glyphs are made at the height it was loaded at, and text drawn at a scale above 1 stretches them. The
 // parts drawn larger have a font of their own, to be loaded at the size wanted and drawn at scale 1: headingFont,
-// buttonFont (with buttonTextScale 1), menuFont (with menuTextScale 1) and dialogTitleFont (with dialogTitleScale 1).
+// buttonFont (with buttonTextScale 1), menuFont (with menuTextScale 1), dialogTitleFont (with dialogTitleScale 1) and
+// treeLabelFont (a tree's large labels, whatever their labelScale).
 //
 // textShadows puts the dark shadow of DrawShadowedText under the widgets' prominent text: a status block's name, the
 // selected tab's label, a dialog's title, a tree's large labels, a Screen's lines and PlayLaunch's text. Off, that text
@@ -175,10 +176,15 @@ struct Theme {
     bool textShadows;           // the widgets' prominent text (a dialog's title, the selected tab) over a dark shadow
     bool ownMenuFont;           // DrawMenu's labels in menuFont in place of buttonFont (or font)
     Font menuFont;
-    bool ownDialogTitleFont;    // a dialog's title and wait body in dialogTitleFont in place of font
+    bool ownDialogTitleFont;    // a dialog's title and wait body in dialogTitleFont in place of font (a title too long for a line: in font)
     Font dialogTitleFont;
     Colour litLampRing;         // flatShading: the ring of a lamp that is on, waiting or failed; alpha 0: text
     Colour onLampFill;          // a lamp that is on, shaded or flat (its rim and highlight shaded from it); alpha 0: accent
+    bool ownTreeLabelFont;      // a tree's large labels (labelScale above 1) in treeLabelFont at scale 1 in place of font stretched
+    Font treeLabelFont;
+    float statusLineGap;        // DrawStatus: the space under the name and under each line; 0: 6 under the name, 4 under a line
+    float statusBlockGap;       // DrawStatus: the space under its last line, before what follows; 0: 6
+    float treeRowHeight;        // DrawTree: its rows this tall (the tallest label where that is more); 0: TREE_ROW_HEIGHT, or that label + 4
 };
 
 // A plain theme: grey-blue glass with a blue accent. The default until SetTheme is called.
@@ -422,8 +428,18 @@ void DrawSlantedText(float x, float y, std::string_view text, Colour colour);
 [[nodiscard]] std::string ShortenToWidth(std::string_view text, float width, float scale, Font font);
 [[nodiscard]] std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale, Font font);
 
+// The same in the theme's font, or in font, without a heap allocation in a steady frame, for rows shortened every frame: text itself
+// when it fits, else the shortened text written into storage, which keeps its room from call to call. The result is
+// valid until storage changes.
+[[nodiscard]] std::string_view ShortenToWidth(std::string_view text, float width, float scale, std::string &storage);
+[[nodiscard]] std::string_view ShortenToWidth(std::string_view text, float width, float scale, Font font, std::string &storage);
+
 // text with its small letters made capitals (ASCII, Latin-1, Latin Extended-A, Greek and Cyrillic).
 [[nodiscard]] std::string UpperCase(std::string text);
+
+// The same written into storage, which keeps its room from call to call, so text put in capitals every frame allocates
+// nothing once storage has grown. The result is storage's text.
+[[nodiscard]] std::string_view UpperCase(std::string_view text, std::string &storage);
 
 // A piece of text in a style of its own, for a line that mixes styles (a name in the accent inside dim text, a warning
 // word in amber). It takes the theme's capitals as DrawText does.
@@ -851,7 +867,8 @@ enum class TreeIcon : uint8_t {
 struct TreeNode {
     int depth = 0;
     std::string label;
-    float labelScale = 1;       // larger (1.5) for the rows that matter most, drawn in the text colour (shadowed with textShadows)
+    float labelScale = 1;       // larger (1.5) for the rows that matter most, drawn in the text colour (shadowed with textShadows);
+                                // with the theme's treeLabelFont, any scale above 1 draws the label in that font at scale 1
     TreeIcon icon = TreeIcon::NONE;
     bool expandable = false;    // an arrow: open (pointing down) or closed (pointing right)
     bool open = false;
@@ -862,8 +879,10 @@ struct TreeNode {
     bool infoInAccent = false;
 };
 
-// The height of a tree's rows, at the least: a tree whose tallest label (the font's height times its labelScale) and 4
-// units need more has rows that tall.
+// The height of a tree's rows, at the least: a tree whose tallest label (the font's height times its labelScale, or
+// the height of the theme's treeLabelFont for a large label) and 4 units need more has rows that tall. The theme's
+// treeRowHeight sets the rows' height in its place, for a denser tree: the rows are then that tall, or as tall as the
+// tallest label where that is more.
 inline constexpr float TREE_ROW_HEIGHT = 20;
 
 // A tree's nodes as rows in area, the selected one under the selection bar, scrolled to stay in view; a selected label
@@ -895,7 +914,8 @@ void DrawLamp(float x, float y, Lamp lamp);
 [[nodiscard]] Colour GetLampTextColour(Lamp lamp);
 
 // A lamp, a name and lines under them (a service's state); returns the y after them. The name starts 4 units under y
-// with the lamp centred on its line, and the lines follow 6 units under it, a line every text height + 4.
+// with the lamp centred on its line, and the lines follow 6 units under it, a line every text height + 4, with 6 units
+// under the last; the theme's statusLineGap and statusBlockGap set those spaces for a denser card.
 struct StatusLine {
     std::string text;
     Colour colour;
@@ -1259,6 +1279,9 @@ struct KeyboardState {
     // null for ENTER. It must stay valid while the keyboard is used. The key keeps its width: the word is drawn at
     // twice the size where it fits the key, else at the font's own size, and shortened past that.
     const char *enterLabel = nullptr;
+    // B cancels, as BACK does, in place of deleting: for a short entry on a keypad, where a player expects B to leave.
+    // Deleting is then the DEL key's, and the hints show B CANCEL in place of B DELETE and BACK CANCEL.
+    bool cancelWithB = false;
 };
 
 // Opens the keyboard on layout: the layout's first key selected, shifted when capitals is true (on the layouts with
@@ -1274,7 +1297,7 @@ enum class KeyboardResult : uint8_t {
 
 // Feeds a button press to the keyboard, typing into box: the D-pad or the left stick moves over the keys, A presses the
 // selected key, B deletes before the caret, X types a space (a dot on the address and IPv4 layouts), Y shifts, START
-// enters, BACK cancels, the triggers move the caret.
+// enters, BACK cancels, the triggers move the caret. With the keyboard's cancelWithB, B cancels and deletes nothing.
 KeyboardResult PressKeyboard(KeyboardState &keyboard, TextBoxState &box, input::gamepad::Button button);
 
 // Where the keyboard goes: centred in within with its top at y, as wide as its layout needs (620 units for letters, 280

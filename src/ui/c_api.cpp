@@ -43,6 +43,9 @@ static_assert(offsetof(xodk_ui_theme, menu_font) == offsetof(ui::Theme, menuFont
 static_assert(offsetof(xodk_ui_theme, dialog_title_font) == offsetof(ui::Theme, dialogTitleFont));
 static_assert(offsetof(xodk_ui_theme, lit_lamp_ring) == offsetof(ui::Theme, litLampRing));
 static_assert(offsetof(xodk_ui_theme, on_lamp_fill) == offsetof(ui::Theme, onLampFill));
+static_assert(offsetof(xodk_ui_theme, tree_label_font) == offsetof(ui::Theme, treeLabelFont));
+static_assert(offsetof(xodk_ui_theme, status_block_gap) == offsetof(ui::Theme, statusBlockGap));
+static_assert(offsetof(xodk_ui_theme, tree_row_height) == offsetof(ui::Theme, treeRowHeight));
 static_assert(XODK_UI_SURFACE_SELECTOR == static_cast<int>(ui::Surface::SELECTOR));
 static_assert(sizeof(xodk_ui_surface) == sizeof(ui::Surface) && sizeof(xodk_ui_surface_state) == sizeof(ui::SurfaceState));
 static_assert(XODK_UI_SURFACE_KEY == static_cast<int>(ui::Surface::KEY) && XODK_UI_SURFACE_CHOICE == static_cast<int>(ui::Surface::CHOICE));
@@ -74,6 +77,7 @@ static_assert(XODK_UI_TREE_ICON_FILE == static_cast<int>(ui::TreeIcon::FILE));
 static_assert(XODK_UI_LAMP_FAILED == static_cast<int>(ui::Lamp::FAILED));
 static_assert(sizeof(xodk_ui_keyboard_state) == sizeof(ui::KeyboardState) && offsetof(xodk_ui_keyboard_state, shifted) == offsetof(ui::KeyboardState, shifted));
 static_assert(offsetof(xodk_ui_keyboard_state, enter_label) == offsetof(ui::KeyboardState, enterLabel));
+static_assert(offsetof(xodk_ui_keyboard_state, cancel_with_b) == offsetof(ui::KeyboardState, cancelWithB));
 static_assert(XODK_UI_KEYBOARD_ALPHANUMERIC == static_cast<int>(ui::KeyboardLayout::ALPHANUMERIC));
 static_assert(XODK_UI_KEYBOARD_IPV4 == static_cast<int>(ui::KeyboardLayout::IPV4) && XODK_UI_KEYBOARD_CANCEL == static_cast<int>(ui::KeyboardResult::CANCEL));
 static_assert(XODK_UI_DIALOG_WARNING == static_cast<int>(ui::DialogKind::WARNING));

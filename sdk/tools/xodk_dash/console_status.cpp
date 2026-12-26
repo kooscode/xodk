@@ -11,7 +11,9 @@
 #include "debugger_line.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
+#include <thread>
 #include <optional>
 #include <sys/stat.h>
 #include <mutex>
@@ -158,8 +160,21 @@ void Refresh()
         fresh.kernel += " (OXOS)";
     fresh.drives = FindDriveSpace();
     std::lock_guard lock(statusLock);
+    if (revision.load() != 0 && fresh == status)
+        return;
     status = std::move(fresh);
     revision++;
+}
+
+void StartRefreshing()
+{
+    std::thread([] {
+        constexpr auto INTERVAL = std::chrono::seconds(5);
+        for (;;) {
+            std::this_thread::sleep_for(INTERVAL);
+            Refresh();
+        }
+    }).detach();
 }
 
 void RefreshExtensions()
@@ -201,6 +216,18 @@ ConsoleStatus Get()
 {
     std::lock_guard lock(statusLock);
     return status;
+}
+
+void Read(ConsoleStatus &target)
+{
+    std::lock_guard lock(statusLock);
+    target = status;
+}
+
+DebuggerState GetDebuggerState()
+{
+    std::lock_guard lock(statusLock);
+    return status.debugger.state;
 }
 
 uint32_t GetRevision()

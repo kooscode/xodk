@@ -312,6 +312,16 @@ struct BitmapFont {
 // Nothing without GPU memory for the picture.
 [[nodiscard]] std::optional<Font> LoadBitmapFont(const BitmapFont &font, float height);
 
+// Adds units canvas units of space after each letter of a loaded font, in what is measured and drawn from then on: a
+// font whose capitals stand close (its T against F, T or A) set in capitals reads better a pixel apart. The space is
+// taken as whole output pixels (0.7 units is a pixel at 480 and at 720 lines), so the glyphs stay sharp; 0, the
+// default, is the font's own spacing, and a negative value brings the letters closer. The canvas applies no kerning:
+// each glyph stands where the font's advance widths put it. False for a built-in font or a font not loaded.
+bool SetLetterSpacing(Font font, float units);
+
+// The letter spacing font has, in canvas units as it is applied (whole output pixels); 0 for a built-in font.
+[[nodiscard]] float GetLetterSpacing(Font font);
+
 // Frees a loaded font's glyphs (Close frees them all). The built-in fonts stay.
 void UnloadFont(Font font);
 

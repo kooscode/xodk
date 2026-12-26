@@ -230,6 +230,8 @@ KeyboardResult PressKeyboard(KeyboardState &keyboard, TextBoxState &box, Button 
         break;
     }
     case Button::B:
+        if (keyboard.cancelWithB)
+            return KeyboardResult::CANCEL;
         Backspace(box);
         break;
     case Button::X:
@@ -263,13 +265,14 @@ void GetKeyboardHints(const KeyboardState &keyboard, std::vector<Hint> &hints)
     std::array<std::pair<Button, std::string_view>, 6> shown{};
     size_t count = 0;
     shown[count++] = {Button::A, Translate("TYPE")};
-    shown[count++] = {Button::B, Translate("DELETE")};
+    if (!keyboard.cancelWithB)
+        shown[count++] = {Button::B, Translate("DELETE")};
     if (!keys.spaceText.empty())
         shown[count++] = {Button::X, Translate(keys.spaceText == " " ? "SPACE" : "DOT")};
     if (keys.shifts)
         shown[count++] = {Button::Y, Translate("SHIFT")};
     shown[count++] = {Button::START, EnterWordOf(keyboard)};
-    shown[count++] = {Button::BACK, Translate("CANCEL")};
+    shown[count++] = {keyboard.cancelWithB ? Button::B : Button::BACK, Translate("CANCEL")};
     hints.resize(count);
     for (size_t index = 0; index < count; index++)
         AssignHint(hints[index], shown[index].first, shown[index].second);

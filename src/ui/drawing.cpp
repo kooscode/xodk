@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // The widgets' colours, theme, frame time, shapes and text (ui.hpp), drawn with the canvas. The shapes and the text
-// effects come from XODK Dash, which took its look from OXOS's trainers menu (kernel/extensions/oxos_trainers/app in
+// effects come from XODK Dash, which first took its look from OXOS's trainers menu (kernel/extensions/oxos_trainers/app in
 // github.com/kooscode/oxos), relicensed under MIT by its author for XODK.
 
 #include "ui/theme_private.h"
@@ -868,6 +868,11 @@ std::string ShortenToWidth(std::string_view text, float width, float scale)
     return std::string(ShortenInto(text, width, scale, scratch));
 }
 
+std::string_view ShortenToWidth(std::string_view text, float width, float scale, std::string &storage)
+{
+    return ShortenInto(text, width, scale, storage);
+}
+
 std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale)
 {
     std::vector<std::string> lines;
@@ -907,6 +912,12 @@ std::string ShortenToWidth(std::string_view text, float width, float scale, Font
 {
     RoleFontScope measured(true, font);
     return ShortenToWidth(text, width, scale);
+}
+
+std::string_view ShortenToWidth(std::string_view text, float width, float scale, Font font, std::string &storage)
+{
+    RoleFontScope measured(true, font);
+    return ShortenInto(text, width, scale, storage);
 }
 
 std::vector<std::string> WrapToWidth(std::string_view text, float width, float scale, Font font)
@@ -1015,6 +1026,12 @@ void UpperCaseInto(std::string_view text, std::string &capitals)
     capitals.clear();
     for (size_t index = 0; index < text.size();)
         WriteCharacter(capitals, CapitalOf(ReadCharacter(text, index)));
+}
+
+std::string_view UpperCase(std::string_view text, std::string &storage)
+{
+    UpperCaseInto(text, storage);
+    return storage;
 }
 
 // --- Text runs

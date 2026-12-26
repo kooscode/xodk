@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
 // The screen and its frames (ui.hpp): opening the canvas and the gamepads for the widgets, the frame's time, the
-// theme's background and overlay. The grid, the sparks and the scanlines are XODK Dash's, from OXOS's trainers menu.
+// theme's background and overlay. The grid, the sparks and the scanlines were XODK Dash's first look,
+// from OXOS's trainers menu.
 
 #include <xodk/ui/ui.hpp>
 

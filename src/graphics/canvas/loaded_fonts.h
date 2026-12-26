@@ -7,6 +7,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <algorithm>
@@ -70,6 +71,8 @@ struct LoadedFont {
     // fallback has no such glyph or no room for it in this frame.
     // The size in pixels the font's glyphs were drawn at (0: not from a font file), which its fallback's are drawn at too.
     float sizePixels = 0;
+    // The space added after each glyph, in whole output pixels (SetLetterSpacing).
+    float letterSpacing = 0;
     FallbackGlyphs *fallback = nullptr;
     bool (*findFallbackGlyph)(FallbackGlyphs *fallback, uint32_t character, uint32_t frame, bool draw, FallbackGlyph *found) = nullptr;
     void (*freeFallbackGlyphs)(FallbackGlyphs *fallback) = nullptr;
@@ -81,6 +84,19 @@ struct LoadedFont {
     if (character <= LAST_LOADED_CHARACTER)
         return true;
     return std::binary_search(font.extraCharacters.begin(), font.extraCharacters.end(), character);
+}
+
+// A letter spacing of units canvas units as output pixels: whole pixels, so glyphs drawn one texel a pixel stay on
+// the pixels they were made for.
+[[nodiscard]] inline float SnapLetterSpacing(float units, float pixelsPerUnit)
+{
+    return std::round(units * pixelsPerUnit);
+}
+
+// How far glyph moves the pen in font, in canvas units: its advance as FreeType gives it and the font's letter spacing.
+[[nodiscard]] inline float GetPenStep(const LoadedFont &font, const LoadedGlyph &glyph)
+{
+    return (glyph.advance + font.letterSpacing) / font.pixelsPerUnit;
 }
 
 // The loaded font font names, to change it, or null (canvas.cpp).

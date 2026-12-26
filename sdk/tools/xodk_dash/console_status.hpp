@@ -40,6 +40,8 @@ struct Debugger {
     std::string failure;        // FAILED: why, in words
     std::string statusText;     // its status line from the kernel (OXOS 1.2: "NAME.local ADDRESS:PORT"), empty when none
     uint32_t ownBits;           // its own bits in the extension list (extensions::GDB_*), 0 when none
+
+    bool operator==(const Debugger &other) const = default;
 };
 
 // Where the debugger's own network settings are changed (the dash only shows them).
@@ -49,6 +51,8 @@ struct DriveSpace {
     char letter;
     uint64_t freeBytes;
     uint64_t totalBytes;
+
+    bool operator==(const DriveSpace &other) const = default;
 };
 
 struct ConsoleStatus {
@@ -60,16 +64,30 @@ struct ConsoleStatus {
     bool extensionsReported;  // the kernel reports its extensions (else extensions is what the files on C: say)
     std::vector<extensions::Extension> extensions;
     std::vector<DriveSpace> drives;  // C, E, F and G, those that are mapped
+
+    bool operator==(const ConsoleStatus &other) const = default;
 };
 
-// Reads everything again; the main thread calls it at start and every few seconds.
+// Reads everything again (the debugger's settings file, the extensions, the drives' free space) and takes it as the
+// status when it differs from the last one: the main thread calls it at the start.
 void Refresh();
+
+// Calls Refresh every few seconds on a thread of its own, so the main thread reads no file and allocates nothing for
+// it in a frame; the status and its revision change only when something did.
+void StartRefreshing();
 
 // Reads the kernel's extension list again (cheap, no side effects), and with it the debugger's state: the main thread
 // calls it every frame, so gdb attaching and detaching show at once.
 void RefreshExtensions();
 
 [[nodiscard]] ConsoleStatus Get();
+
+// The same into status, whose strings and lists are reused: the screen takes a changed status (a drive's free space
+// during an upload) without allocating once its copy has grown.
+void Read(ConsoleStatus &status);
+
+// The debugger's state alone.
+[[nodiscard]] DebuggerState GetDebuggerState();
 
 // A number that changes each time the status does: a screen keeps its copy of Get until it changes.
 [[nodiscard]] uint32_t GetRevision();

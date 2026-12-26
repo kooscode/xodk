@@ -86,6 +86,8 @@ void MarkChanged()
 namespace {
 
 constexpr size_t LOG_LINES_KEPT = 400;
+// The longest text of a line, with its NUL.
+constexpr size_t LOG_TEXT_SIZE = 400;
 
 std::mutex logLock;
 std::deque<LogLine> logLines;  // oldest first
@@ -106,7 +108,7 @@ std::string FormatClock()
 
 void Log(LogKind kind, const char *format, ...)
 {
-    char text[400];
+    char text[LOG_TEXT_SIZE];
     va_list arguments;
     va_start(arguments, format);
     std::vsnprintf(text, sizeof(text), format, arguments);
@@ -122,12 +124,20 @@ void Log(LogKind kind, const char *format, ...)
     MarkChanged();
 }
 
-std::vector<LogLine> GetLogLines(size_t count, size_t skipNewest)
+void ReadLogLines(size_t count, size_t skipNewest, std::vector<LogLine> &lines)
 {
     std::lock_guard lock(logLock);
     size_t end = logLines.size() - std::min(skipNewest, logLines.size());
     size_t begin = end - std::min(count, end);
-    return std::vector<LogLine>(logLines.begin() + static_cast<ptrdiff_t>(begin), logLines.begin() + static_cast<ptrdiff_t>(end));
+    lines.resize(end - begin);
+    for (size_t index = begin; index < end; index++) {
+        LogLine &line = lines[index - begin];
+        // Room for the longest line there is, so that a new line read into this entry never allocates.
+        line.text.reserve(LOG_TEXT_SIZE);
+        line.time.assign(logLines[index].time);
+        line.text.assign(logLines[index].text);
+        line.kind = logLines[index].kind;
+    }
 }
 
 size_t GetLogLineCount()
@@ -195,13 +205,15 @@ void TransferInProgress::Count(uint32_t bytes)
         direction.knownDone.fetch_add(bytes);
 }
 
-TransferTotals GetTransferTotals(bool upload)
+void ReadTransferTotals(bool upload, TransferTotals &totals)
 {
     Direction &direction = DirectionOf(upload);
-    TransferTotals totals{direction.running.load(), direction.movedBytes.load(), direction.knownDone.load(), direction.knownTotal.load(), {}};
+    totals.running = direction.running.load();
+    totals.movedBytes = direction.movedBytes.load();
+    totals.knownDone = direction.knownDone.load();
+    totals.knownTotal = direction.knownTotal.load();
     std::lock_guard lock(direction.nameLock);
-    totals.lastName = direction.lastName;
-    return totals;
+    totals.lastName.assign(direction.lastName);
 }
 
 // --- Clients
@@ -233,10 +245,10 @@ void RemoveClient(const std::string &address)
     MarkChanged();
 }
 
-std::vector<std::string> GetClients()
+size_t CountClients()
 {
     std::lock_guard lock(clientLock);
-    return clients;
+    return clients.size();
 }
 
 // --- Requests to the main thread
