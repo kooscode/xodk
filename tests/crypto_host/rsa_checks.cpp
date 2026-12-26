@@ -59,10 +59,21 @@ std::string DescribeBytes(std::span<const std::byte> bytes)
     return hash::FormatDigestHex(bytes);
 }
 
-// Runs openssl in the test's folder with a time limit; whether it succeeded.
+// How a command line runs openssl and where it sends output nobody reads, for the system's command interpreter: a
+// POSIX shell with a time limit, or Windows's, whose timeout is another program (the Makefile's limit on the whole
+// test holds there).
+#ifdef _WIN32
+const char *const OPENSSL_COMMAND = "openssl ";
+const char *const DISCARDED_OUTPUT = " >NUL 2>&1";
+#else
+const char *const OPENSSL_COMMAND = "timeout 60 openssl ";
+const char *const DISCARDED_OUTPUT = " >/dev/null 2>&1";
+#endif
+
+// Runs openssl in the test's folder, which is the working directory while the RSA checks run; whether it succeeded.
 bool RunOpenSSL(const std::string &arguments)
 {
-    std::string command = "cd '" + folder.string() + "' && timeout 60 openssl " + arguments + " >/dev/null 2>&1";
+    std::string command = OPENSSL_COMMAND + arguments + DISCARDED_OUTPUT;
     return std::system(command.c_str()) == 0;
 }
 
@@ -463,6 +474,8 @@ void TestRSA()
 {
     folder = std::filesystem::temp_directory_path() / ("xodk_crypto_host_rsa_" + std::to_string(getpid()));
     std::filesystem::create_directories(folder);
+    std::filesystem::path startFolder = std::filesystem::current_path();
+    std::filesystem::current_path(folder);
     bool made = MakeFixtures();
     Check("RSA: openssl makes the keys and signatures", made);
     if (made) {
@@ -474,6 +487,7 @@ void TestRSA()
         TestPKCS1Encryption();
         TestRSAFromC();
     }
+    std::filesystem::current_path(startFolder);
     std::filesystem::remove_all(folder);
 }
 
