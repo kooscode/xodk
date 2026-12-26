@@ -27,13 +27,13 @@ HEADERS := $(HASH)/hash.hpp $(HASH)/hash.h $(CIPHER)/cipher.hpp $(CIPHER)/cipher
     $(RSA)/rsa.hpp $(RSA)/rsa.h
 PRIVATE_HEADERS := $(RSA)/platform.h $(TEST)/checks.hpp
 # The same switches as make/mbedtls/mbedtls.mk. The link drops what the area does not reach; the PSA functions those
-# parts name are stubs (tests/common/mbedtls_psa_stubs.cpp). The key
+# parts name are stubs (tests/common/mbedtls_psa_stubs.cpp). platform.c holds the snprintf Mbed TLS calls on Windows. The key
 # encodings bring Mbed TLS's other key types and PEM's ciphers with them.
 MBEDTLS := $(XODK)/third_party/mbedtls
 MBEDTLS_FLAGS := -isystem $(MBEDTLS)/include -I$(XODK)/make/mbedtls -DMBEDTLS_CONFIG_FILE='"xodk_mbedtls_config.h"'
 MBEDTLS_OBJECTS := $(addprefix $(BUILD)/c/,sha256.o sha1.o md5.o sha512.o md.o des.o bignum.o bignum_core.o constant_time.o \
     platform_util.o rsa.o rsa_alt_helpers.o threading.o oid.o pk.o pk_wrap.o pk_ecc.o pkparse.o asn1parse.o asn1write.o pem.o \
-    base64.o aes.o ecp.o ecp_curves.o ecdsa.o)
+    base64.o aes.o ecp.o ecp_curves.o ecdsa.o platform.o)
 MBEDTLS_OBJECTS += $(BUILD)/c/mbedtls_psa_stubs.o
 FLAGS := -O1 -g -Wall -Wextra -Werror -I$(BUILD)/include -I$(XODK)/src -I$(XODK)/tests/common $(MBEDTLS_FLAGS)
 
