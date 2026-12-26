@@ -735,7 +735,14 @@ void TestSixteenBitDither(SDL_Window *window)
     std::snprintf(detail, sizeof(detail), "vertical steps: %d dithered, %d with GL_DITHER off", dithered, flat);
     std::printf("gl_context: 16-bit dither: %s\n", detail);
     Report(flat == 0, "a 16-bit gradient without GL_DITHER has identical rows", detail);
-    Report(dithered > SAMPLE_WIDTH, "a 16-bit gradient with GL_DITHER (the default) is dithered", detail);
+    // xemu does not dither (sdk/PERFORMANCE.md, section 1): rows that are all alike with GL_DITHER on are its deviation,
+    // while some dithering that is too little is a failure anywhere.
+    if (dithered == 0) {
+        status::Report(status::Verdict::DEVIATION, "gl_context: DEVIATION a 16-bit gradient with GL_DITHER (the default) is not dithered (%s; xemu does not dither)\n",
+                       detail);
+    } else {
+        Report(dithered > SAMPLE_WIDTH, "a 16-bit gradient with GL_DITHER (the default) is dithered", detail);
+    }
 
     std::printf("gl_context: 16-bit gradients on screen for 4 seconds: dithered above, GL_DITHER off below\n");
     Uint64 end = SDL_GetTicks() + 4000;
