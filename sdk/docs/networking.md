@@ -52,7 +52,8 @@ POSIX and Windows code builds without changes.
 - `xodk::network::Shutdown` stops it; close every socket first. `Shutdown(true)` gives a DHCP address back to the
   server first, without waiting for an answer: for a launcher whose next title asks for its own.
 - `xodk::network::SetDnsServers(primary, secondary)` changes the DNS servers while the network runs, for a title
-  pointed at another service's DNS; they stay over a DHCP renewal, and `ANY_ADDRESS` goes back to DHCP's.
+  pointed at another service's DNS; they stay over a DHCP renewal, and `ANY_ADDRESS` goes back to the server the
+  network started with (the console's settings' when they name one, else DHCP's).
   `ClearNameCache()` forgets the names looked up so far. `ResolveHostThrough(server, name, &address)` asks one server
   for one name and leaves the system's servers and cache alone.
 - `GetAddresses()` gives the address, mask, gateway, DNS servers, MAC address, whether a cable is in and whether the

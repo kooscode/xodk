@@ -101,9 +101,10 @@ struct InterfaceAddresses {
 // --- The DNS servers while the network runs
 
 // Looks names up with these servers from now on, without a Shutdown and Initialize: for a title that is pointed at
-// another service's DNS at run time. ANY_ADDRESS for one goes back to the server DHCP gave for it (none with a static
-// address). The servers stay over a DHCP lease's renewal, and names already looked up are forgotten (ClearNameCache).
-// False when the network is not started.
+// another service's DNS at run time. ANY_ADDRESS for one goes back to the server the network started with for it: the
+// one the console's settings or Initialize's settings name, else the one DHCP gave (none with a static address and no
+// server named). The servers stay over a DHCP lease's renewal, and names already looked up are forgotten
+// (ClearNameCache). False when the network is not started.
 [[nodiscard]] bool SetDnsServers(Ipv4Address primary, Ipv4Address secondary);
 
 // Forgets every name looked up so far, so the next look-up of each asks the DNS servers again.

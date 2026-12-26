@@ -79,8 +79,8 @@ void xodk_network_get_addresses(xodk_network_interface_addresses *addresses);
 
 // --- The DNS servers while the network runs
 
-// Looks names up with these servers from now on; all zeros for one goes back to the server DHCP gave. False when the
-// network is not started.
+// Looks names up with these servers from now on; all zeros for one goes back to the server the network started with
+// (the console's settings' or the start's own, else DHCP's). False when the network is not started.
 bool xodk_network_set_dns_servers(xodk_ipv4_address primary, xodk_ipv4_address secondary);
 // Forgets every name looked up so far.
 void xodk_network_clear_name_cache(void);

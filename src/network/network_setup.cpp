@@ -74,6 +74,10 @@ constexpr int DNS_SERVER_COUNT = 2;
 std::array<Ipv4Address, DNS_SERVER_COUNT> chosenDnsServers{};
 std::array<Ipv4Address, DNS_SERVER_COUNT> dhcpDnsServers{};
 
+// The servers the network started with (the console's settings' or Initialize's; ANY_ADDRESS: none named, so DHCP's):
+// what SetDnsServers goes back to for ANY_ADDRESS. Written by Initialize and read by SetDnsServers under startLock.
+std::array<Ipv4Address, DNS_SERVER_COUNT> startDnsServers{};
+
 // Gives lwIP the server of each index. The caller holds lwIP's core lock.
 void ApplyDnsServers()
 {
@@ -276,6 +280,7 @@ InitializeResult Initialize(const Ipv4Settings *settings)
             KeDelayExecutionThread(KernelMode, FALSE, &second);
         }
     }
+    startDnsServers = {plan.addresses.primaryDns, plan.addresses.secondaryDns};
     ChooseDnsServers(plan.addresses.primaryDns, plan.addresses.secondaryDns);
     networkStarted = true;
     return InitializeResult::SUCCESS;
@@ -325,7 +330,7 @@ bool SetDnsServers(Ipv4Address primary, Ipv4Address secondary)
     std::lock_guard<std::mutex> locked(startLock);
     if (!networkStarted)
         return false;
-    ChooseDnsServers(primary, secondary);
+    ChooseDnsServers(primary != ANY_ADDRESS ? primary : startDnsServers[0], secondary != ANY_ADDRESS ? secondary : startDnsServers[1]);
     return true;
 }
 

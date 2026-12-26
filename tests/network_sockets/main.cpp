@@ -226,11 +226,16 @@ void TestNameServers()
     network::InterfaceAddresses changed = network::GetAddresses();
     Check(set && changed.primaryDns == first && changed.secondaryDns == second, "SetDnsServers while running",
           std::format("{} and {}", network::FormatAddress(changed.primaryDns), network::FormatAddress(changed.secondaryDns)));
+    // ANY_ADDRESS is the server the network started with: the console's settings' where they name one, else DHCP's.
+    bool half = network::SetDnsServers(first, network::ANY_ADDRESS);
+    network::InterfaceAddresses mixed = network::GetAddresses();
+    Check(half && mixed.primaryDns == first && mixed.secondaryDns == before.secondaryDns, "ANY_ADDRESS for one server keeps the start's",
+          std::format("{} and {}", network::FormatAddress(mixed.primaryDns), network::FormatAddress(mixed.secondaryDns)));
     bool restored = network::SetDnsServers(network::ANY_ADDRESS, network::ANY_ADDRESS);
     network::InterfaceAddresses after = network::GetAddresses();
     Check(restored && after.primaryDns == before.primaryDns && after.secondaryDns == before.secondaryDns,
-          "the servers DHCP gave come back", std::format("{} and {}", network::FormatAddress(after.primaryDns),
-                                                           network::FormatAddress(after.secondaryDns)));
+          "the servers the network started with come back",
+          std::format("{} and {}", network::FormatAddress(after.primaryDns), network::FormatAddress(after.secondaryDns)));
     network::ClearNameCache();
     network::Ipv4Address address{};
     network::Result literal = network::ResolveHostThrough(before.primaryDns, "192.0.2.7", &address);
