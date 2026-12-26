@@ -75,7 +75,7 @@ Actions on a console:
   `xodk screenshot`, below). The title pauses while the picture is read and then runs on.
   Needs OXOS 0.6.8 or later with its debugger (oxos_gdb 1.2.0) on the network.
 - **Profiler** (on a console or xemu): records a capture of the running title and opens it in the profile view
-  ([profiler](profiler.md)). Needs OXOS 0.6.11-BETA or later (oxos_gdb 1.2.3). The title runs without gdb: start it
+  ([profiler](profiler.md)). Needs OXOS 0.6.11 or later (oxos_gdb 1.2.3). The title runs without gdb: start it
   with Deploy & Start Without Debugging, and end a debug session first.
 - One action at a time per console: a second deploy while one is under way (or a session runs) is refused.
 
@@ -148,7 +148,7 @@ For a title:
   ([frame statistics](opengl.md#frame-statistics)), to the debug output and to a log file for runs without gdb.
 - `make profile` (or `xodk profile capture HOST --for quick --out FILE.xprof --symbols build/bin/main.exe`, then
   `xodk profile report FILE.xprof`): records the running title and prints the verdict and the findings
-  ([profiler](profiler.md)); OXOS 0.6.11-BETA or later.
+  ([profiler](profiler.md)); OXOS 0.6.11 or later.
 - **Attaching by hand while another title runs:** every title is linked at 0x10000, so tell the debugger which title your
   symbols belong to: `monitor title NAME` in gdb (or VS Code's Debug Console) before setting breakpoints, or `title =` in
   `oxos_gdb.ini`. F5 does it for you.

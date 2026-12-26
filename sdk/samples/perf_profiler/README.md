@@ -20,7 +20,7 @@ First time with a profiler? Start with `cpu_hot_function`, then `file_stalls`.
 ## Before you start
 
 - **Build:** `make` in a sample's folder. `make run` sends the title to the console and starts it.
-- **A console** running OXOS 0.6.11-BETA or later with its debugger on, for steps 1, 2, 5 and 6.
+- **A console** running OXOS 0.6.11 or later with its debugger on, for steps 1, 2, 5 and 6.
   [Debugging](../../docs/debugging.md) has the set-up, and installs the VS Code extension that opens `.xprof` files.
   With no console, read steps 3, 4 and 6 on the shipped captures.
 - **`HOST`** in a command is the console's name or address: `oxos-gdb.local`, or its IP address.

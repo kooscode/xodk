@@ -30,7 +30,7 @@ Hover anything for its numbers. Click a span, file call, flame bar, card or call
 
 ## Before you start
 
-- **A console** running OXOS 0.6.11-BETA or later with its debugger on. [Debugging](debugging.md) sets up both it
+- **A console** running OXOS 0.6.11 or later with its debugger on. [Debugging](debugging.md) sets up both it
   and the VS Code extension.
 - **`HOST`** is the console's name or IP address. `make profile` uses `oxos-gdb.local` unless `XODK_CONSOLE` names
   another.

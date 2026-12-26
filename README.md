@@ -72,7 +72,7 @@ Debugging over the network or serial needs the **[OXOS](https://github.com/koosc
 - **Screenshots:** VS Code or `xodk screenshot` (OXOS 0.6.8 or later)
 - **Virtual Controller:** VS Code or `xodk pad`, any port, buttons held for chords (a console needs OXOS 0.6.10's remote pad)
 - **Logs and status without stopping the title:** `xodk log`, `xodk status` (OXOS 0.6.9)
-- **Performance Profiler:** VS Code or `xodk profile` (OXOS 0.6.11-BETA or later); [below](#xodk-performance-profiler)
+- **Performance Profiler:** VS Code or `xodk profile` (OXOS 0.6.11 or later); [below](#xodk-performance-profiler)
 - **Console set-up from the PC:** `xodk doctor` says what is missing, `xodk console setup` installs the dash, and the
   debugger is turned on through XODK Dash
 
