@@ -2,7 +2,7 @@
     "name": "xodk",
     "displayName": "XODK",
     "description": "Debug XODK titles on original Xbox consoles and xemu through OXOS's debugger: the consoles, their dev builds, F5.",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "publisher": "xodk",
     "license": "MIT",
     "engines": {
