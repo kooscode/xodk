@@ -1242,9 +1242,11 @@ void TestSlowDisk()
     // The stored accounts and the machine's account are read, the sign-in times, the combined ticket and the service
     // ticket are each read and written, and both ticket caches are looked into before that.
     Check("the sign-in read and wrote the disk at least ten times", operations >= 10);
-    // With the lock held across the disk's work the calls would stop for each step's operations together.
-    Check("the network thread's periodic call kept coming while the disk was busy: once in two milliseconds at least",
-          callsWhileDiskBusy >= operations * static_cast<int>(DISK_DELAY.count()) / 2);
+    // With the lock held across the disk's work the calls would stop for each step's operations together, and none would
+    // come while the disk is busy. How many come in an operation depends on the build machine's shortest sleep (a
+    // millisecond on Linux, a timer tick of 15.6 ms on Windows), so the check asks for one in each.
+    Check("the network thread's periodic call kept coming while the disk was busy: once in each disk operation at least",
+          callsWhileDiskBusy >= operations);
     Check("it never waited for the lock for half a disk operation", longestWaitMicroseconds.load() < DISK_DELAY.count() * 500);
     Check("and the title's thread never held the lock that long", longestHold.count() < DISK_DELAY.count() * 500);
     std::printf("live_host: note: %d disk operations of %lld ms; the title's thread held the lock for %lld us at most, the network thread "
