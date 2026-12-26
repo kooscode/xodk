@@ -78,6 +78,20 @@ void Inform(const std::string &line)
     status::Report(status::Verdict::INFO, "video_playback: INFO %s\n", line.c_str());
 }
 
+// Whether OXOS's boot video is on the disc: the build copies it only where it finds OXOS's sources (the Makefile), and
+// without it the checks on that clip are skipped.
+bool bootVideoPresent = false;
+
+void FindBootVideo()
+{
+    std::FILE *file = std::fopen(BOOT_VIDEO_CLIP, "rb");
+    bootVideoPresent = file != nullptr;
+    if (file != nullptr)
+        std::fclose(file);
+    else
+        status::Report(status::Verdict::SKIP, "video_playback: SKIP %s is not on the disc: its checks are left out\n", BOOT_VIDEO_CLIP);
+}
+
 std::string Text(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 std::string Text(const char *format, ...)
@@ -270,6 +284,8 @@ void TestOpening()
         {BOOT_VIDEO_CLIP, 848, 480, 30.0, video::AudioCodec::MP2, 48000, 8.0, video::VideoCodec::MPEG2, false, 1.0},
     };
     for (const Clip &each : clips) {
+        if (!bootVideoPresent && std::strcmp(each.path, BOOT_VIDEO_CLIP) == 0)
+            continue;
         video::Video *clip = nullptr;
         video::OpenResult result = video::Open(each.path, &clip);
         if (result != video::OpenResult::SUCCESS) {
@@ -1712,6 +1728,7 @@ int main()
         for (;;)
             std::this_thread::sleep_for(std::chrono::seconds(1));
     }
+    FindBootVideo();
     status::Begin("opening");
     TestOpening();
     status::Begin("decoding");
@@ -1725,11 +1742,13 @@ int main()
     TestBitExact(MP3_CLIP);
     TestBitExact(BIDIRECTIONAL_CLIP);
     status::Begin("MPEG-2 decoding");
-    TestDecoding(BOOT_VIDEO_CLIP, 240);
+    if (bootVideoPresent)
+        TestDecoding(BOOT_VIDEO_CLIP, 240);
     TestDecoding(MPEG2_BARS_CLIP, 300);
     TestDecoding(MPEG2_PATTERN_CLIP, 300);
     status::Begin("MPEG-2, SIMD against portable");
-    TestSIMDAgainstPortable(BOOT_VIDEO_CLIP);
+    if (bootVideoPresent)
+        TestSIMDAgainstPortable(BOOT_VIDEO_CLIP);
     TestSIMDAgainstPortable(MPEG2_BARS_CLIP);
     TestSIMDAgainstPortable(MPEG2_PATTERN_CLIP);
     TestSIMDAgainstPortable(MPEG2_SYNC_CLIP);
@@ -1740,7 +1759,8 @@ int main()
     BenchmarkDecoding(PATTERN_CLIP, true);
     BenchmarkDecoding(BIDIRECTIONAL_CLIP, true);
     status::Begin("MPEG-2 decode benchmark");
-    BenchmarkDecoding(BOOT_VIDEO_CLIP, true);
+    if (bootVideoPresent)
+        BenchmarkDecoding(BOOT_VIDEO_CLIP, true);
     BenchmarkDecoding(MPEG2_BARS_CLIP, false);
     BenchmarkDecoding(MPEG2_PATTERN_CLIP, true);
     status::Begin("colour conversion");
@@ -1760,7 +1780,8 @@ int main()
     status::Begin("play 640 x 480, MP3");
     TestPlaying(MP3_CLIP, 200);
     status::Begin("play MPEG-2: 848 x 480, 720 x 480 interlaced, 1280 x 720");
-    TestPlaying(BOOT_VIDEO_CLIP, 240);
+    if (bootVideoPresent)
+        TestPlaying(BOOT_VIDEO_CLIP, 240);
     TestPlaying(MPEG2_BARS_CLIP, 300);
     TestPlaying(MPEG2_PATTERN_CLIP, 300);
     status::Begin("MPEG-2 drift over a minute, interlaced");

@@ -20,9 +20,10 @@ $(PL_MPEG_REFERENCE): $(TEST_ROOT)/third_party/pl_mpeg/pl_mpeg.h Makefile
 # seen and heard as well as measured; so does the one-minute interlaced MPEG-2 one. The 720p ones with bidirectional
 # pictures (two between each pair of references, as most encoders make them) are for the decode benchmark. The two
 # small MPEG-2 ones (MPEG-2 and MPEG-1 packs) must open, the 4:2:2 one and the one with only AC-3 sound must be refused.
-# OXOS's boot video (848 x 480 MPEG-2 with MP2 sound) is copied from OXOS_BOOT_VIDEO when it is there.
+# OXOS's boot video (848 x 480 MPEG-2 with MP2 sound) is copied from OXOS_BOOT_VIDEO when it is there (OXOS beside XODK, or
+# XODK_TEST_OXOS); without it the title skips its checks on that clip.
 FFMPEG ?= ffmpeg
-OXOS_BOOT_VIDEO ?= $(abspath $(TEST_ROOT)/../OXOS/kernel/splash/oxos_boot_video.mpg)
+OXOS_BOOT_VIDEO ?= $(abspath $(or $(XODK_TEST_OXOS),$(TEST_ROOT)/../OXOS)/kernel/splash/oxos_boot_video.mpg)
 VIDEO_TEST_CLIPS := $(addprefix $(XBOX_DIR)/clips/,bars_640x480.mpg pattern_1280x720.mpg mandelbrot_640x480_mp3.mpg sync_320x240_5min.mpg \
     pattern_1280x720_bidirectional.mpg mpeg2_program_stream.mpg mpeg2_video.mpg mpeg2_422.mpg mpeg2_ac3_sound.mpg mpeg2_bars_720x480.mpg \
     mpeg2_pattern_1280x720.mpg mpeg2_sync_720x480_1min.mpg) $(if $(wildcard $(OXOS_BOOT_VIDEO)),$(XBOX_DIR)/clips/oxos_boot_video.mpg)

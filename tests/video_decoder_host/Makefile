@@ -98,7 +98,7 @@ TONE := -f lavfi -i sine=frequency=440:sample_rate=48000
 FIELDS_SOURCE := -f lavfi -i testsrc2=size=720x480:rate=60000/1001
 WEAVE_TOP := -vf tinterlace=mode=interleave_top
 WEAVE_BOTTOM := -vf tinterlace=mode=interleave_bottom
-OXOS_BOOT_VIDEO ?= $(XODK)/../OXOS/kernel/splash/oxos_boot_video.mpg
+OXOS_BOOT_VIDEO ?= $(or $(XODK_TEST_OXOS),$(XODK)/../OXOS)/kernel/splash/oxos_boot_video.mpg
 GSTREAMER ?= gst-launch-1.0
 HAVE_MPEG2ENC := $(shell gst-inspect-1.0 mpeg2enc >/dev/null 2>&1 && echo yes)
 WRITER_STREAMS := writer_fields_720x496 writer_dual_prime_352x288 writer_frames_352x240 writer_repeats_320x240 writer_large_4112x2832
